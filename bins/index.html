@@ -156,6 +156,8 @@ a{color:var(--cyan)}
 .restored button{background:none;border:1px solid var(--line);color:var(--cyan);
   border-radius:6px;padding:3px 11px;font:inherit;cursor:pointer}
 .restored button:hover{border-color:var(--cyan)}
+/* As .kofi below: .restored's display beats the UA rule that hides [hidden]. */
+.restored.news[hidden]{display:none}
 /* ---- saved drawers (src/shared-ui/drawers.js) ----
    One control in the header on both tools: the open drawer's name, which opens the list.
    Small on a desktop, and a full 40 px target on a phone, where the blanket control rule
@@ -242,7 +244,7 @@ html.returning header .quickstart span{display:none}
    inside it — three scrollbars, and the bottom of both columns parked below the fold.
 
    No number replaces it. On a tool page the body becomes a grid exactly one window
-   tall: header and banner take what they need, .app takes the rest, and the footer
+   tall: header and banners take what they need, .app takes the rest, and the footer
    sits in a zero-height last row with align-self:start, so it overflows the body
    rather than claiming any of the window — the page still scrolls down to it, by its
    own height and no more. Whatever changes the header (the banner coming and going,
@@ -262,11 +264,12 @@ html.returning header .quickstart span{display:none}
    container, so its automatic minimum height is zero and it fits the row and scrolls
    rather than stretching it. */
 body:has(> .app){display:grid;grid-template-columns:minmax(0,1fr);
-  grid-template-rows:auto auto minmax(420px,1fr) 0;height:100vh;height:100dvh}
+  grid-template-rows:auto auto auto minmax(420px,1fr) 0;height:100vh;height:100dvh}
 body:has(> .app) > header{grid-row:1}
 body:has(> .app) > .restored{grid-row:2}
-body:has(> .app) > .app{grid-row:3}
-body:has(> .app) > footer{grid-row:4;align-self:start}
+body:has(> .app) > .restored.news{grid-row:3}
+body:has(> .app) > .app{grid-row:4}
+body:has(> .app) > footer{grid-row:5;align-self:start}
 .app{display:grid;grid-template-columns:400px 1fr;grid-template-rows:auto minmax(0,1fr);gap:0}
 .app > .rail,.app > .stage{grid-row:2}
 .rail{border-right:1px solid var(--line);padding:14px 16px 40px;overflow-y:auto}
@@ -1031,6 +1034,13 @@ body.binfocus.focuscarve .stagetop{grid-template-columns:auto minmax(340px,1fr)}
   <span id="setAsideMsg"></span>
   <button type="button" id="putBack" style="display:none">Put my layout back</button>
   <button type="button" id="tryAnyway" style="display:none">Try it anyway</button>
+</div>
+<!-- Shown when another tab saved into the drawer open here: what this tab did about it
+     (src/shared-ui/drawers.js, tell). A row of its own, so it never sits on top of the
+     banner above. -->
+<div id="drawerNews" class="restored news" role="status" hidden>
+  <span id="drawerNewsMsg"></span>
+  <button type="button" id="drawerNewsOk">OK</button>
 </div>
 <!-- Right-click menu for a bin, on the map and in the preview. Built fresh each time
      it opens, because half its entries depend on the bin under the cursor — which layer
@@ -7864,15 +7874,56 @@ const DRAWERS = (function () {
      key only when it has changed it, meaning its value differs from `base`, the value
      the page arrived with or last saved. The last page to CHANGE the drawer's size or
      printer wins, and a page that has not changed them leaves whatever is stored. With
-     no base, every owned key is written. */
-  function mergeDesign(stored, mine, owns, base) {
+     no base, every owned key is written.
+
+     A page's own settings need the same rule, because two tabs of one tool can have the
+     same drawer open: a tab left open, and the one you are working in. Written whole, the
+     older tab's half put back every setting it had not seen change, and the other tab's
+     change was gone from the drawer without a word. So with `own`, the page's own
+     settings as it last saved them or arrived with them, a page writes an own setting
+     only when it has changed it, and keeps the rest as stored, including a setting
+     another tab has added since or taken out. A setting both have changed is this page's:
+     the last save to change it wins, as for the size. With no `own`, the page writes its
+     whole half, as it always did.
+
+     The result says what the page needs to know besides the design: whether it kept
+     any of another tab's own settings, which this page then does not show (`kept`), and
+     which settings both had changed (`clashed`), so that the page can catch up and say
+     so (see wrote). */
+  function mergeInto(stored, mine, owns, base, own) {
     const was = parsePairs(stored) || [];
     const now = new Map(was);
     const theirs = was.filter(([k]) => !owns(k));
-    const ours = (parsePairs(mine) || []).filter(([k]) => owns(k)).map(([k, v]) =>
-      (base && SHARED.has(k) && base.get(k) === v && now.has(k) ? [k, now.get(k)] : [k, v]));
-    return encodePairs(theirs.concat(ours));
+    const pairs = (parsePairs(mine) || []).filter(([k]) => owns(k));
+    const has = new Set(pairs.map(([k]) => k));
+    const clashed = [];
+    let kept = false;
+    const ours = [];
+    for (const [k, v] of pairs) {
+      const s = now.get(k);
+      if (SHARED.has(k)) {
+        const b = base ? base.get(k) : undefined;
+        if (b !== undefined && s !== undefined && v !== b && s !== b && s !== v) clashed.push(k);
+        ours.push(base && b === v && now.has(k) ? [k, s] : [k, v]);
+      } else if (!own) ours.push([k, v]);
+      else if (v !== own.get(k)) {          // this page changed it, or added it
+        if (s !== own.get(k) && s !== v) clashed.push(k);
+        ours.push([k, v]);
+      } else if (s !== undefined) {         // it did not: as stored
+        if (s !== v) kept = true;
+        ours.push([k, s]);
+      } else kept = true;                   // and another tab has taken it out since
+    }
+    if (own) {
+      for (const [k, s] of was) {
+        if (!owns(k) || SHARED.has(k) || has.has(k)) continue;
+        if (!own.has(k)) { ours.push([k, s]); kept = true; }      // another tab added it since
+        else if (s !== own.get(k)) clashed.push(k);   // this page took out one the other changed
+      }
+    }
+    return { hash: encodePairs(theirs.concat(ours)), kept, clashed };
   }
+  const mergeDesign = (stored, mine, owns, base, own) => mergeInto(stored, mine, owns, base, own).hash;
   // the shared keys of a design string, in the form `base` above takes
   const sharedOf = (h) => new Map((parsePairs(h) || []).filter(([k]) => SHARED.has(k)));
 
@@ -8086,6 +8137,17 @@ const DRAWERS = (function () {
     const other = o.tool === 'plates' ? 'Bins' : 'Baseplates';
     let attached = null;     // the drawer this page saves into, or null for an unsaved design
     let base = null;         // its shared keys as this page arrived with or last saved them
+    /* This tool's own settings, the rest of its half, as the page last saved them into the
+       drawer or arrived with them: what the page's own changes are counted from, as `base`
+       is for the shared keys (see mergeInto). Null when that is not known, and the page then
+       writes its whole half, as it always did. Not moved by a save the drawer refused, so a
+       change held back by a full storage is still a change when there is room. */
+    let baseOwn = null;
+    // the page holds drawer, bed or infill settings that are still someone's link's
+    let linkHeld = false;
+    // the catch-up the page's last save called for, by what it will say (see soon)
+    let due = '';
+    let reloading = false;   // go() has started the page's reload
     let failing = false;     // the browser refused the last save into it
     /* The page arrived as a page whose change the drawer refused left it (see attach), and
        nothing it has saved since has gone through: the change is still the address's alone. */
@@ -8230,7 +8292,8 @@ const DRAWERS = (function () {
                  link: (more && more.link) || [], open: !!(more && more.open),
                  marks: (more && more.marks) || {},
                  ...(more && more.refused ? { refused: true, base: more.base, rids: more.rids, bases: more.bases }
-                   : {}) };
+                   : {}),
+                 ...(more && more.told ? { told: more.told } : {}) };
       return writeNote('sessionStorage', TAB, n);
     }
     /* With it, the record of the address this tool's last save left (see wrote), which is
@@ -8326,6 +8389,7 @@ const DRAWERS = (function () {
        navigation: the design being replaced is not a page you went back from, and the
        back button should not offer it. */
     function go(h) {
+      reloading = true;
       o.stop();
       try { history.replaceState(null, '', '#' + h); location.reload(); }
       catch (err) { location.replace('#' + h); }   // the page reloads on hashchange
@@ -8336,9 +8400,9 @@ const DRAWERS = (function () {
        over, since a download would use them too, so the page reloads onto the stored ones
        instead. The note marks that reload as a catch-up, and a catch-up is never followed
        by another, so this cannot loop. A change of the page's that the drawer refused goes
-       with it, counted from the base as it moves on with the drawer. True if the page is
-       reloading. */
-    function catchUp(h, d) {
+       with it, counted from the base as it moves on with the drawer. `told`: what the
+       reloaded page says about it, if anything (see tell). True if the page is reloading. */
+    function catchUp(h, d, told) {
       const stored = sharedOf(d.hash);
       const moved = [...stored.keys()].filter((k) => o.owns(k) && base.get(k) !== stored.get(k));
       if (!moved.length) return false;
@@ -8359,7 +8423,7 @@ const DRAWERS = (function () {
         if (m) markHere(h, m.link, m.note);
         return false;
       }
-      const more = { open: true, marks: marksFor(ours), ...carry(refused(), caught, caughtEach) };
+      const more = { open: true, marks: marksFor(ours), ...carry(refused(), caught, caughtEach), told };
       // without the note the reloaded page could not tell it is this drawer, so stay put
       if (!handOver(d.id, merged, true, more)) return false;
       go(merged);
@@ -8375,12 +8439,12 @@ const DRAWERS = (function () {
        every save is in the address and nowhere else, and reopening lost it. `link`, for a
        reload that raced the save (see leaving): the settings the page held as someone's
        link's. The page goes back to the drawer as a hand-over carrying them, so they stay
-       the link's, not as the drawer opened from the list, which made them yours. True if
-       the page is reloading. */
-    function reopen(d, link) {
+       the link's, not as the drawer opened from the list, which made them yours. `told`,
+       as for catchUp. True if the page is reloading. */
+    function reopen(d, link, told) {
       const held = strings(link);
-      if (!handOver(d.id, d.hash, true, held.length ? { link: held, marks: d.marks }
-        : { open: true, marks: d.marks })) return false;
+      if (!handOver(d.id, d.hash, true, held.length ? { link: held, marks: d.marks, told }
+        : { open: true, marks: d.marks, told })) return false;
       go(d.hash);
       return true;
     }
@@ -8401,6 +8465,8 @@ const DRAWERS = (function () {
     // this tool's half of the design `s`, in one order, so two halves compare as strings
     const halfPairs = (s) => (parsePairs(s) || []).filter(([k]) => half(k))
       .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+    // this tool's own settings in the design `s`, those it writes besides the shared keys
+    const ownOf = (s) => new Map((parsePairs(s) || []).filter(([k]) => o.owns(k) && !SHARED.has(k)));
     function restore(h, d, link, seen) {
       if (seen === d.marks[o.tool]) return false;
       const stored = halfPairs(d.hash);
@@ -8420,6 +8486,50 @@ const DRAWERS = (function () {
       el.msg.textContent = text || '';
       el.msg.className = 'exfit ' + (kind || 'ok');
       el.msg.hidden = !text;
+    }
+    /* What the page says, under the header, when another tab has saved into the drawer open
+       here: that it caught up with it (caught), that its own save kept the other tab's
+       changes and it now shows them (merged), that both tabs had changed some of the same
+       settings and this tab's save is the one kept (clash, and both when it also kept
+       others), or that it kept the other tab's changes but cannot show them until it is
+       reloaded (stay). Said rather than done quietly: the page changing by itself, or a
+       change of yours being written over, is otherwise a mystery. */
+    const same = o.tool === 'bins' ? 'some of the same bins or settings' : 'some of the same settings';
+    const NEWS = {
+      caught: (n) => `“${n}” was changed in another tab, so this tab has caught up with it.`,
+      merged: (n) => `“${n}” was changed in another tab as well. Both tabs’ changes are saved, ` +
+        'and this tab now shows them.',
+      clash: (n) => `“${n}” was changed in another tab as well, in ${same}. This tab’s ` +
+        'changes are the ones saved for those.',
+      both: (n) => `“${n}” was changed in another tab as well, in ${same}. This tab’s ` +
+        'changes are the ones saved for those; the other tab’s other changes are saved too, ' +
+        'and shown here.',
+      stay: (n) => `“${n}” was changed in another tab as well. Both tabs’ changes are saved; ` +
+        'reload this tab to see them.',
+    };
+    function tell(what) {
+      if (!el.news) return;
+      const d = what && attached && find(loadAll(), attached);
+      el.newsMsg.textContent = d && NEWS[what] ? NEWS[what](d.name) : '';
+      el.news.hidden = !el.newsMsg.textContent;
+    }
+    if (el.newsOk) el.newsOk.addEventListener('click', () => { el.news.hidden = true; });
+    /* After a save that kept another tab's changes to this tool's half (see wrote): once
+       the page has finished saving, it reloads onto the drawer, as one shown again after
+       another tab saved does (follow), so what it shows, downloads and hands on is what
+       the drawer holds. A microtask, so it comes after the rest of the page's save, which
+       marks the address, and before anything else can happen: going to the other page
+       straight after the save hands the drawer on instead (handoff calls it off), and a
+       link pasted over the page as it saved is that link's address now (see forget). */
+    function soon(h, what) {
+      due = what;
+      Promise.resolve().then(() => {
+        const t = due;
+        due = '';
+        if (!t || reloading || !attached || (location.hash || '').replace(/^#/, '') !== h) return;
+        const d = find(loadAll(), attached);
+        if (d && !reopen(d, null, t)) tell('stay');
+      });
     }
     function paintBar() {
       const d = attached && find(loadAll(), attached);
@@ -8562,6 +8672,7 @@ const DRAWERS = (function () {
       }
       attached = d.id; armed = ''; renaming = '';
       base = sharedOf(h); sealedAt = base; failing = false; refusedIn = false; drop();
+      baseOwn = ownOf(h);
       ours = d.marks[o.tool];
       theirs = undefined;   // the other tool has no mark in a new drawer
       savedInto(d.id);
@@ -8629,7 +8740,7 @@ const DRAWERS = (function () {
 
     /* The open drawer is exported as it stands this moment, not as of its last save,
        which may be a debounce behind the last edit. */
-    const live = (d) => (d.id === attached ? mergeDesign(d.hash, o.design(), o.owns, base) : d.hash);
+    const live = (d) => (d.id === attached ? mergeDesign(d.hash, o.design(), o.owns, base, baseOwn) : d.hash);
     /* What an export or an import left out, and why. The first reason is given in full,
        since one bad drawer is the usual case and its reason says what to fix. */
     const leftOut = (why, because) => (why.length === 1
@@ -8758,6 +8869,31 @@ const DRAWERS = (function () {
       else catchUp(h, d);
     });
 
+    /* A tab left open on the drawer while another tab saves into it is behind the drawer:
+       its own half, or the size the other page set. Its saves no longer write that older
+       half back (see mergeInto), but it still shows it, and a download there would use it.
+       So when the tab is shown again, which is when you come back to it, a page with
+       nothing unsaved catches up with the drawer, as one coming Back does (pageshow), and
+       says why. Not the moment the other tab saves: reloading a page you are looking at,
+       in the middle of a drag or a typed number, every time the other tab saved, would
+       be worse than the old copy; a tab in the background would rebuild on every save of
+       the other's; and a page you go on working in catches up as its next save lands
+       (see wrote). A page holding a change the drawer refused, or someone's link's
+       settings, stays as it is, as it would anyway: reopened, the change was gone, and
+       the link's settings became yours. */
+    function follow() {
+      if (document.hidden || reloading || !attached || refused() || linkHeld) return;
+      const d = find(loadAll(), attached);
+      if (!d) { paintBar(); return; }       // deleted since: the bar says so
+      let h = null;
+      try { h = o.design(); } catch (err) { return; }
+      // a change not saved yet keeps the other tab's as it saves, and catches up then
+      if (fingerprint(h) !== ours) return;
+      if (movedOn(d, h, ours)) reopen(d, null, 'caught');   // another tab saved this half
+      else catchUp(h, d, 'caught');                          // or the size, on the other page
+    }
+    document.addEventListener('visibilitychange', follow);
+
     return {
       /* The note left for this page, if the design `h` it arrives with is the one the
          note is about: with `link` and `open` as handOver writes them. Read every time, so
@@ -8782,6 +8918,7 @@ const DRAWERS = (function () {
       /* The page is about to reload onto an address someone chose, not as it stands:
          the next page is not a reload that a save raced (see leaving). */
       forget() {
+        due = '';
         const n = readNote('sessionStorage', TAB);
         if ('left' in n) { delete n.left; writeNote('sessionStorage', TAB, n); }
       },
@@ -8845,6 +8982,7 @@ const DRAWERS = (function () {
         ours = undefined;
         theirs = undefined;
         refusedIn = false;
+        baseOwn = null; linkHeld = false; due = '';
         drop();
         const { next, left } = takeOnce();   // read every time, so a stale note never lingers
         if (arrivedWith) {
@@ -8872,6 +9010,7 @@ const DRAWERS = (function () {
           }
           if (d) {
             attached = d.id;
+            const at = d.hash;   // the drawer as stored when the page arrived
             base = sharedOf(arrivedWith); sealedAt = base;
             // the record the design came with: the note, this tab's own mark, or a raced reload's
             const from = noted ? next : mine && mine.id === d.id ? mine
@@ -8910,15 +9049,28 @@ const DRAWERS = (function () {
                drawer, and the page came back unsaved. The half goes in with the mark, as
                a save does: the mark alone fits in a full storage, and then it named a
                half the drawer did not have. */
+            let wrote = false;
             if (noted) {
               d.hash = mergeDesign(d.hash, arrivedWith, o.owns, base);
               d.marks[o.tool] = fp;
               if (saveAll(s)) {
                 if (refused()) land();
                 ours = fp; base = sharedOf(arrivedWith); sealedAt = base; refusedIn = false;
+                wrote = true;
               }
               savedInto(d.id);
             }
+            /* What the page's own settings are counted from (see mergeInto): the drawer's,
+               which hold this page's last save that went through, or the save it arrived
+               with just written. With a change refused since, that save is the one before
+               it, so the change is still the page's to save. But a page the drawer has moved
+               on from that could not reload onto it counts from what it shows: those
+               settings are older than the drawer's, not changes of its own. */
+            baseOwn = !noted && movedOn(d, arrivedWith, str(came[o.tool])) ? ownOf(arrivedWith)
+              : ownOf(wrote ? d.hash : at);
+            linkHeld = !!(arriving && strings(arriving.link).length) || !!(mine && mine.link === true);
+            /* Reloaded onto the drawer because another tab had saved into it: why. */
+            if (noted && typeof next.told === 'string') tell(next.told);
           }
           /* And the address it arrived at is marked now, with the note, rather than at the
              page's first save: a reload before that save is this arrival again, not
@@ -8935,6 +9087,7 @@ const DRAWERS = (function () {
          address bar, which is still the address the save is leaving (see leaving). `link`:
          the settings in `h` still someone's link's, as handoff takes them. */
       wrote(h, link) {
+        linkHeld = strings(link).length > 0;
         if (!attached) { savedInto(''); leaving('', '', ours, link); return; }
         const s = loadAll();
         const d = find(s, attached);
@@ -8945,13 +9098,22 @@ const DRAWERS = (function () {
         // nothing of this page's own to save, and a reload reopens onto the drawer
         if (behind(d, h)) { leaving(d.id, d.marks[o.tool], ours, link); return; }
         const was = d.marks[o.tool], had = ours;
-        d.hash = mergeDesign(d.hash, h, o.owns, base);
-        d.marks[o.tool] = fingerprint(h);
+        const m = mergeInto(d.hash, h, o.owns, base, baseOwn);
+        d.hash = m.hash;
+        /* A save that kept another tab's changes to this tool's half: the drawer's half is
+           not the page's, so the mark is not the page's design, and the page is behind the
+           drawer, as one is when another tab has saved since and it has changed nothing
+           (see behind). So anything that goes by the mark, a reload of this address, the
+           other page handed this half, Back from the cache, takes the drawer's half rather
+           than the page's older copy of it. Its own changes are in the drawer already. */
+        d.marks[o.tool] = m.kept ? fingerprint(d.hash) : fingerprint(h);
         d.saved = Date.now();
         const ok = saveAll(s);
         if (ok) {
           if (refused()) land();
-          base = sharedOf(h); sealedAt = base; ours = d.marks[o.tool]; refusedIn = false;
+          base = sharedOf(h); sealedAt = base; refusedIn = false;
+          ours = m.kept ? fingerprint(h) : d.marks[o.tool];
+          baseOwn = ownOf(h);
         } else if (sealed) {
           /* A refusal of this page's own, apart from any it arrived with (see rids), counted
              from the page as it last sealed. The first the page holds counts from its base,
@@ -8975,6 +9137,14 @@ const DRAWERS = (function () {
           paintBar();
           if (el.dialog.open) render();
         }
+        /* Another tab had saved into the drawer since this page last did. The page shows
+           what it has, so having kept the other tab's changes it catches up with the
+           drawer now (see soon), and says so; one holding someone's link's settings stays,
+           as it would on being shown again (see follow), and says to reload. Having
+           written over a setting the other tab changed too, it says that. */
+        if (ok && m.kept && !linkHeld) soon(h, m.clashed.length ? 'both' : 'merged');
+        else if (ok && m.kept) tell('stay');
+        else if (ok && m.clashed.length) tell('clash');
       },
       /* Before the page navigates to the other tool or the guide with `h` in the address.
          Also saves: the debounced save may not have run yet, and this is the last chance.
@@ -8982,6 +9152,8 @@ const DRAWERS = (function () {
          drawer it is if any, which settings in it are still someone's link's, and which
          saves of each half they were current with. */
       handoff(h, link) {
+        due = '';   // the page is going: the other page takes the drawer as it is (see restore)
+        linkHeld = strings(link).length > 0;
         const s = attached && loadAll();
         const d = s && find(s, attached);
         /* `h` is the address for the other page, which can carry more than this one's
@@ -8990,11 +9162,15 @@ const DRAWERS = (function () {
         let mine = null;
         try { mine = o.design(); } catch (err) { mine = null; }
         if (d && typeof mine === 'string' && !behind(d, mine)) {
-          d.hash = mergeDesign(d.hash, h, o.owns, base);
+          const m = mergeInto(d.hash, h, o.owns, base, baseOwn);
+          d.hash = m.hash;
+          // kept another tab's changes: this half is behind the drawer's, as in wrote
+          if (m.kept) d.marks[o.tool] = fingerprint(d.hash);
           d.saved = Date.now();
           if (saveAll(s)) {
             if (refused()) land();
             base = sharedOf(h);
+            baseOwn = ownOf(h);
           }
         }
         /* Behind or not, the note says which save this page's half is: one the drawer has
@@ -9006,7 +9182,7 @@ const DRAWERS = (function () {
     };
   }
 
-  return { create, readDesignFile, designFile, exportProblem, mergeDesign, parsePairs, encodePairs,
+  return { create, readDesignFile, designFile, exportProblem, mergeDesign, mergeInto, parsePairs, encodePairs,
            fingerprint, cleanName, binNotes, FileError, CAP, SHARED, STORE, KIND, VERSION };
 })();
 
@@ -19640,6 +19816,7 @@ const drawers = DRAWERS.create({
     list: $('drawersList'), now: $('drawersNow'), msg: $('drawersMsg'),
     exportOne: $('drawersExport'), exportAll: $('drawersExportAll'),
     importBtn: $('drawersImportBtn'), importInput: $('drawersImport'),
+    news: $('drawerNews'), newsMsg: $('drawerNewsMsg'), newsOk: $('drawerNewsOk'),
   },
 });
 /* Each hand-over leaves one note in this tab for the page at the other end to read once

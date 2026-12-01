@@ -91,6 +91,13 @@ if (window.matchMedia && matchMedia('(max-width: 980px)').matches)
   <button type="button" id="putBack" style="display:none">Put my layout back</button>
   <button type="button" id="tryAnyway" style="display:none">Try it anyway</button>
 </div>
+<!-- Shown when another tab saved into the drawer open here: what this tab did about it
+     (src/shared-ui/drawers.js, tell). A row of its own, so it never sits on top of the
+     banner above. -->
+<div id="drawerNews" class="restored news" role="status" hidden>
+  <span id="drawerNewsMsg"></span>
+  <button type="button" id="drawerNewsOk">OK</button>
+</div>
 <!-- On a phone the page is one long column: the panels, then the map, the preview, the
      tables and the download, and getting from the settings to the map and back was a long
      scroll each way. This bar comes down at the top of the screen there once the header

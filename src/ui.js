@@ -2597,6 +2597,7 @@ const drawers = DRAWERS.create({
     list: $('drawersList'), now: $('drawersNow'), msg: $('drawersMsg'),
     exportOne: $('drawersExport'), exportAll: $('drawersExportAll'),
     importBtn: $('drawersImportBtn'), importInput: $('drawersImport'),
+    news: $('drawerNews'), newsMsg: $('drawerNewsMsg'), newsOk: $('drawerNewsOk'),
   },
 });
 // Hand the drawer across to the bins tool. Only the shared keys travel; the bins

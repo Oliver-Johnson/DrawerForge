@@ -5655,6 +5655,7 @@ const drawers = DRAWERS.create({
     list: $('drawersList'), now: $('drawersNow'), msg: $('drawersMsg'),
     exportOne: $('drawersExport'), exportAll: $('drawersExportAll'),
     importBtn: $('drawersImportBtn'), importInput: $('drawersImport'),
+    news: $('drawerNews'), newsMsg: $('drawerNewsMsg'), newsOk: $('drawerNewsOk'),
   },
 });
 /* Each hand-over leaves one note in this tab for the page at the other end to read once
