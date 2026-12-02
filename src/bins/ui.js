@@ -5656,6 +5656,7 @@ const drawers = DRAWERS.create({
   stop: () => { clearTimeout(hashSaveT); hashReady = false; },
   // an edit still waiting for its pass, and the save after it, both land now
   flush: () => { landEdit(); if (hashReady) saveNow(); },
+  busy: () => timer !== null || !!drag,
   els: {
     name: $('drawerName'), button: $('drawersBtn'), dialog: $('drawersDlg'),
     close: $('drawersClose'), form: $('drawersSaveForm'), input: $('drawersNewName'),

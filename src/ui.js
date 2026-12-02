@@ -2597,6 +2597,7 @@ const drawers = DRAWERS.create({
   design: () => encodeDesc(descriptor()),
   stop: () => { clearTimeout(hashSaveT); hashReady = false; },
   flush: () => { if (hashReady) saveNow(); },   // the save still waiting lands now
+  busy: () => mapHeld,
   els: {
     name: $('drawerName'), button: $('drawersBtn'), dialog: $('drawersDlg'),
     close: $('drawersClose'), form: $('drawersSaveForm'), input: $('drawersNewName'),

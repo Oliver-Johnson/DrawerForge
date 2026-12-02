@@ -360,6 +360,8 @@ const DRAWERS = (function () {
    * o.design  () => this page's design string, exactly as its share link carries it
    * o.stop    () => cancel any save still pending, before the page is replaced
    * o.flush   () => run any save still pending now (optional)
+   * o.busy    () => true while a change is still on its way into the design: an edit
+               waiting for its pass, a press held on the map (optional)
    * o.els     the elements, looked up by the tool's ui.js
    */
   function create(o) {
@@ -757,7 +759,12 @@ const DRAWERS = (function () {
       try { if (o.flush) o.flush(); } catch (err) { /* the save says its own failure */ }
       if (reloading || failing || refused()) return;
       const d = attached && find(loadAll(), attached);
-      if (d) reopen(d, keptLink);
+      if (!d) return;
+      // the link's settings that the drawer still has as the page has them, as for a raced reload
+      let now = null;
+      try { now = sharedOf(o.design()); } catch (err) { now = null; }
+      const stored = sharedOf(d.hash);
+      reopen(d, now ? keptLink.filter((k) => stored.get(k) === now.get(k)) : []);
     });
     function paintBar() {
       const d = attached && find(loadAll(), attached);
@@ -1113,6 +1120,10 @@ const DRAWERS = (function () {
        is: reopened, the change was gone, and the link's settings became yours. */
     function follow() {
       if (document.hidden || reloading || restoring || !attached || refused() || linkHeld) return;
+      /* Nor with the drawers dialog open, as when the file picker for an import closes and
+         gives the window back its focus while the file is still being read; nor while a
+         change is on its way into the design, which would not count it as unsaved yet. */
+      if ((el.dialog && el.dialog.open) || (o.busy && o.busy())) return;
       const d = find(loadAll(), attached);
       if (!d) { paintBar(); return; }       // deleted since: the bar says so
       let h = null;
@@ -1384,10 +1395,12 @@ const DRAWERS = (function () {
            design, which no drawer holds any more, a visit later came back unsaved, and a
            hand-over back set it aside, offering to put the other tab's change back out.
            Said once: the page's next save keeps the same changes again, and while no tab
-           has saved in between (keptAt), that is nothing new. */
+           has saved in between (keptAt), that is nothing new. A setting the other tab
+           changed that this page then changes too is, though: the page still showed the
+           old value, and its save has just written over the other tab's. */
         if (!ok) return '';
         if (m.kept) {
-          if (was !== keptAt) tell(m.clashed.length ? 'both' : 'merged');
+          if (was !== keptAt || m.clashed.length) tell(m.clashed.length ? 'both' : 'merged');
           keptAt = d.marks[o.tool];
           return d.hash;
         }
