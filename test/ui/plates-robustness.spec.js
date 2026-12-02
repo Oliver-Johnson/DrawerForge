@@ -855,6 +855,91 @@ test('a failed build says so in the checks, the table and the dialog, and Downlo
     expect(await text(page, 'warnings')).not.toMatch(/could not be built/);
   });
 
+/* A piece that builds with gaps in its mesh: edges an odd number of its faces use. The page
+   never looked, so the designs in #95 downloaded with open edges and nothing said. Checks
+   names the piece now, as do the piece table and the dialog, and Download stays on: the
+   gaps are slivers that most slicers close, and refusing would take away a plate that
+   prints. The gaps are made here, one face left out of the second piece, rather than taken
+   from a design that has them, for the reason the test above gives: a fix to the engine
+   would take the design away and this test with it. test/plate-audit.js has those designs,
+   and the count on them. */
+test('a piece with gaps in its mesh is named in the checks, the table and the dialog, and Download stays on',
+  async ({ page }) => {
+    const pageErrors = [];
+    page.on('pageerror', (e) => pageErrors.push(String(e)));
+    await H.openPlates(page);
+    expect(await text(page, 'warnings'), 'the page as it opens has no gaps').not.toMatch(/gaps/);
+    expect(await page.locator('#pieceRows .gaps').count()).toBe(0);
+    await page.locator('#openExport').click();
+    await page.evaluate(() => {
+      window.realBuildPiece = buildPiece;
+      let n = 0;
+      window.buildPiece = (...a) => {
+        const res = window.realBuildPiece(...a);
+        if (++n !== 2) return res;
+        // the four sides of one face lose their second face: four open edges
+        window.gapped = { id: a[2].id, edges: res.polys[0].verts.length };
+        return Object.assign({}, res, { polys: res.polys.slice(1) });
+      };
+    });
+    /* "ready" alone is not enough to wait for: until the timer runs out the table counts the
+       old design's pieces, and says "4 ready" of them. So it waits for a build to start after
+       the change, and finish. */
+    const rebuilt = (after) => page.waitForFunction((t) => buildToken > t &&
+      layout.pieces.every((pc) => builds[pc.id]) && /ready/.test(document.getElementById('pieceTail').textContent),
+    after, { timeout: 30000 });
+    let token = await page.evaluate(() => buildToken);
+    await H.setField(page, 'drawerW', '300');
+    await rebuilt(token);
+    const s = await page.evaluate(() => ({
+      gapped: window.gapped,
+      checks: [...document.querySelectorAll('#warnings .w')].map((w) => ({ err: w.classList.contains('err'), t: w.textContent })),
+      marked: [...document.querySelectorAll('#pieceRows tr')].filter((tr) => tr.querySelector('.gaps'))
+        .map((tr) => tr.querySelector('b').textContent),
+      fit: document.getElementById('exFit').textContent,
+      fitCls: document.getElementById('exFit').className,
+      rows: [...document.querySelectorAll('#exFiles [data-ex="piece"]')]
+        .map((b) => b.closest('.exrow').textContent),
+      zipOff: document.querySelector('#exFiles [data-ex="zip"]').disabled,
+      off: document.getElementById('openExport').disabled,
+    }));
+    const id = s.gapped.id;
+    expect(s.gapped.edges).toBe(4);
+    const gap = s.checks.filter((c) => /small gaps/.test(c.t));
+    expect(gap.length, 'one check, naming the piece').toBe(1);
+    expect(gap[0].t).toMatch(new RegExp(`^Piece ${id}'s mesh has small gaps in it \\(4 open edges\\)`));
+    // the advice names the pitch, and the default plate has no magnets or screws to name
+    expect(gap[0].t).toMatch(/try the pitch 0\.01 mm smaller/);
+    expect(gap[0].err, 'a warning, not an error').toBe(false);
+    expect(s.marked, 'the piece table marks that piece and no other').toEqual([id]);
+    expect(s.fitCls).toMatch(/\bwarn\b/);
+    expect(s.fit).toMatch(new RegExp(`Piece ${id} has small gaps in the mesh`));
+    expect(s.rows.filter((r) => /small gaps/.test(r)).length, 'one row in the dialog says so').toBe(1);
+    expect(s.rows.find((r) => /small gaps/.test(r))).toMatch(new RegExp(`Piece ${id}`));
+    expect(s.zipOff).toBe(false);
+    expect(s.off, 'Download stays on').toBe(false);
+
+    // a change takes the note away at once, before the pieces are built again: they are
+    // the old design's pieces until then
+    await page.evaluate(() => { window.buildPiece = window.realBuildPiece; });
+    token = await page.evaluate(() => buildToken);
+    const stale = await page.evaluate(() => {
+      const e = document.getElementById('drawerW');
+      e.value = '306';
+      e.dispatchEvent(new Event('input', { bubbles: true }));
+      e.dispatchEvent(new Event('change', { bubbles: true }));
+      return { checks: document.getElementById('warnings').textContent,
+               marked: document.querySelectorAll('#pieceRows .gaps').length };
+    });
+    expect(stale.checks).not.toMatch(/small gaps/);
+    expect(stale.marked).toBe(0);
+    await rebuilt(token);
+    expect(await text(page, 'warnings')).not.toMatch(/small gaps/);
+    expect(await text(page, 'exFit')).not.toMatch(/small gaps/);
+    expect(await page.locator('#pieceRows .gaps').count()).toBe(0);
+    expect(pageErrors).toEqual([]);
+  });
+
 /* #76: B1 of this plate threw in the engine's seam repair (healCsgSeams), so only A1 was
    ever listed and Download stayed off. At 2.33 or 2.35 mm it built; plate-audit.js has the
    rows either side. */

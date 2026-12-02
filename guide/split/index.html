@@ -432,6 +432,7 @@ table.pieces th{color:var(--dim);font-weight:500;font-size:11.5px;letter-spacing
 table.pieces td.mono{font-family:var(--mono)}
 table.pieces .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:7px;vertical-align:-1px}
 table.pieces .bad{color:var(--red)}
+table.pieces .gaps{color:var(--amber);font-size:12px}
 table.pieces button{padding:5px 10px;font-size:12px}
 #warnings{padding:0 14px}
 #warnings .w{font-size:12px;padding:8px 0;border-bottom:1px solid var(--line);display:flex;gap:8px}
@@ -719,6 +720,8 @@ dialog.sheet::backdrop{background:rgba(8,11,15,.72)}
 .exfit.bad{background:rgba(232,123,106,.09);border-color:rgba(232,123,106,.5)}
 .exfit.bad::before{content:"✕";color:var(--red)}
 .exfit.wait::before{content:"…";color:var(--dim)}
+.exfit.warn{background:rgba(232,179,79,.08);border-color:rgba(232,179,79,.45)}
+.exfit.warn::before{content:"⚠";color:var(--amber)}
 /* the file list: 1px gaps over the border colour make the rules, so a row can carry
    its own background without a second border rule per side */
 .exfiles{display:grid;gap:1px;background:var(--line);border:1px solid var(--line);
