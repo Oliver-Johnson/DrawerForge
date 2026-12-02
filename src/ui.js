@@ -816,7 +816,11 @@ function warningsList() {
 const hasErrors = () => warningsList().some(w => w.err);
 function drawWarnings() {
   const ws = warningsList();
-  $('warnings').innerHTML = ws.map(w => `<div class="w${w.err || w.failed ? ' err' : ''}">${w.t}</div>`).join('');
+  /* The text is one span, as on the bins page. The row is a flex box with the icon in front,
+     and a bare string with a link in it — the leftover warning — became three flex items:
+     the sentence, the link in a column of its own, and a stray full stop. */
+  $('warnings').innerHTML = ws.map(w =>
+    `<div class="w${w.err || w.failed ? ' err' : ''}"><span>${w.t}</span></div>`).join('');
   /* The Download button stops being the primary action when there is nothing behind it.
      It was enabled through all of this: type -50 into the drawer width and the page
      said "resolve the errors above to generate" and offered you the download in the
