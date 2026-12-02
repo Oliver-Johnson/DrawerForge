@@ -2518,7 +2518,8 @@ function saveNow() {
   if (unkept && h !== bootDesc) unkept = false;
   // not a save another tab has moved on from, nor one the boot could not set aside (unkept)
   if (!drawers.isBehind(h) && !unkept) saveLocal(h);
-  try { drawers.wrote(h, linkKeys(h, heldLink)); }   // and into the saved drawer this is, if it is one
+  let both = '';
+  try { both = drawers.wrote(h, linkKeys(h, heldLink)) || ''; }   // and into the saved drawer this is, if it is one
   finally {
     /* Marked as this tab's own, or as someone's link's while the page still holds it as
        it arrived (see ownMark). After the drawer's save, so the mark names the save in the
@@ -2536,6 +2537,10 @@ function saveNow() {
       catch (err) { /* not kept, Back offers nothing: no worse than before */ }
     }
   }
+  /* The drawer kept another tab's changes along with this page's: its design, not this
+     page's, is the one this browser keeps, as it is the one the drawer holds. Kept as the
+     page's own, a visit later came back to a layout no drawer holds, unsaved. */
+  if (both && !unkept) saveLocal(both);
 }
 /* The address as this page last left it: as it arrived, then as each save wrote it. One
    that differs, with a layout in it, is a link gone to over this page, pasted or picked
@@ -2591,6 +2596,7 @@ const drawers = DRAWERS.create({
   owns: (k) => OWNED.has(k) && k !== 'ph',
   design: () => encodeDesc(descriptor()),
   stop: () => { clearTimeout(hashSaveT); hashReady = false; },
+  flush: () => { if (hashReady) saveNow(); },   // the save still waiting lands now
   els: {
     name: $('drawerName'), button: $('drawersBtn'), dialog: $('drawersDlg'),
     close: $('drawersClose'), form: $('drawersSaveForm'), input: $('drawersNewName'),
@@ -2598,6 +2604,7 @@ const drawers = DRAWERS.create({
     exportOne: $('drawersExport'), exportAll: $('drawersExportAll'),
     importBtn: $('drawersImportBtn'), importInput: $('drawersImport'),
     news: $('drawerNews'), newsMsg: $('drawerNewsMsg'), newsOk: $('drawerNewsOk'),
+    newsShow: $('drawerNewsShow'),
   },
 });
 // Hand the drawer across to the bins tool. Only the shared keys travel; the bins
