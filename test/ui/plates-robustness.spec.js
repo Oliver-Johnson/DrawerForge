@@ -1190,3 +1190,118 @@ test.describe('half cells from a link', () => {
     expect(errors).toEqual([]);
   });
 });
+
+/* ---- a change takes the old build away at once ------------------------------------ */
+test.describe('a change takes the old build away at once', () => {
+  /* The rebuild starts 260 ms after a change. Until it did, the page went on showing the
+     old design's pieces as "ready" with their STL buttons on, so a quick change then
+     Download handed out a part for settings that were no longer on screen: with the
+     joint just switched to Puzzle tabs, the Dovetail plate's file. Each case changes a
+     setting and reads the page in that same task, before any timer can run — the only
+     moment the old code was wrong, and the one a test that waits first never sees.
+     __change is installed in the page so the change and the reading share a task. */
+  async function open(page, hash = '') {
+    const errors = await H.openPlates(page, H.PLATES_URL + hash);
+    await page.evaluate(() => {
+      window.__change = (id, value) => {
+        const el = document.getElementById(id);
+        el.value = value;
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+    });
+    return errors;
+  }
+  const settle = (page, timeout = 60000) => page.waitForFunction(
+    () => /ready/.test(document.getElementById('pieceTail').textContent), null, { timeout });
+
+  test('the piece table, the plan and the preview stop describing the old design', async ({ page }) => {
+    const errors = await open(page);
+    const s = await page.evaluate(() => {
+      window.__change('connector', 'puzzle');
+      const t = (id) => document.getElementById(id).textContent;
+      const btns = [...document.querySelectorAll('#pieceRows button[data-dl]')];
+      return {
+        tail: t('pieceTail'), rows: btns.length, enabled: btns.filter((b) => !b.disabled).length,
+        builds: Object.keys(builds).length, plan: printPlan, planText: t('platesRow'),
+        meshes: threeOk ? root.children.length : 0,
+      };
+    });
+    expect(s.rows, 'fixture: the default drawer is more than one piece').toBeGreaterThan(1);
+    expect(s.tail, 'the table said the old pieces were ready').not.toMatch(/ready/);
+    expect(s.tail).toMatch(/building 0\//);
+    expect(s.enabled, 'a piece of the old design could still be downloaded').toBe(0);
+    expect(s.builds).toBe(0);
+    expect(s.plan, 'the old print plan was still on offer').toBeNull();
+    expect(s.planText).toMatch(/appears when all pieces are built/);
+    expect(s.meshes, 'the preview still drew the old pieces').toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('a download clicked in that moment gives nothing; the rebuilt file is the new joint', async ({ page }) => {
+    const errors = await open(page);
+    const bytes = () => page.evaluate(() => stlBinary(builds.A1.polys, 'A1').byteLength);
+    const dovetail = await bytes();
+    const saved = await page.evaluate(() => {
+      const names = [], real = window.saveBlob;
+      window.saveBlob = (buf, name) => names.push(name);
+      try {
+        window.__change('connector', 'puzzle');
+        document.querySelectorAll('#pieceRows button[data-dl]').forEach((b) => b.click());
+      } finally { window.saveBlob = real; }
+      return names;
+    });
+    expect(saved, 'the old design was handed out after the joint was changed').toEqual([]);
+    await settle(page);
+    await expect(page.locator('#pieceRows button[data-dl="A1"]')).toBeEnabled();
+    expect(await bytes(), 'the rebuilt plate is not the puzzle plate').not.toBe(dovetail);
+    expect(errors).toEqual([]);
+  });
+
+  test('an open export dialog drops its downloads and says the pieces are building', async ({ page }) => {
+    const errors = await open(page);
+    await page.locator('#openExport').click();
+    await expect(page.locator('#exFiles button[data-ex="zip"]')).toBeEnabled();
+    const s = await page.evaluate(() => {
+      // focus inside the list defers the dialog's redraw, as it should; take it out first
+      if (document.activeElement) document.activeElement.blur();
+      window.__change('connector', 'puzzle');
+      const on = (sel) => [...document.querySelectorAll(`#exFiles ${sel}`)].filter((b) => !b.disabled).length;
+      return { fit: document.getElementById('exFit').textContent, zip: on('button[data-ex="zip"]'),
+               plates: on('button[data-ex="allplates"]'), pieces: on('button[data-ex="piece"]') };
+    });
+    expect(s.fit).toMatch(/Still building/);
+    expect(s.zip, 'the ZIP of the old design could be downloaded').toBe(0);
+    expect(s.plates).toBe(0);
+    expect(s.pieces, 'a piece of the old design could be downloaded').toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  /* A change between two pieces of a running build used to leave that build going: it
+     checks its token before each piece, and nothing moved the token until the rebuild
+     started 260 ms on. It then built the next piece with the NEW settings and layout but
+     the OLD piece, which is no longer in layout.pieces; the preview asked for that
+     piece's colour by index -1 and three.js warned. */
+  test('a change in the middle of a build stops it and builds no piece of the old layout', async ({ page }) => {
+    const warnings = [];
+    page.on('console', (m) => { if (m.type() === 'warning') warnings.push(m.text()); });
+    const errors = await open(page, '#w=450&d=500');
+    await page.evaluate(() => {
+      window.__stale = 0;
+      const real = window.buildPiece;
+      window.buildPiece = function (cfg, lay, pc) {
+        if (!lay.pieces.includes(pc)) window.__stale++;
+        return real.apply(this, arguments);
+      };
+      window.__change('connector', 'puzzle');
+    });
+    // the first piece of that build is in; the second is next, and the joint changes again
+    await page.waitForFunction(() => Object.keys(builds).length === 1, null, { timeout: 30000 });
+    await page.evaluate(() => window.__change('connector', 'bowtie'));
+    await settle(page);
+    expect(await page.evaluate(() => window.__stale),
+      'a piece that is not in the layout was built').toBe(0);
+    expect(warnings.filter((w) => /THREE|colou?r/i.test(w)),
+      'three.js was handed a piece it could not colour').toEqual([]);
+    expect(errors).toEqual([]);
+  });
+});

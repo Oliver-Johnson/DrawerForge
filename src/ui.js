@@ -543,9 +543,13 @@ function recomputeLayout(ev) {
     state.rowCuts = layout.rowCuts.slice();
     state.colCuts = layout.colCuts.map(c => c.slice());
   }
+  /* First, before the draws: they show what the build holds, and it holds the last
+     design's pieces until this says otherwise. */
+  dropBuild();
   drawMap();
   drawWarnings();
   drawPieceTable();
+  renderPrintPlan();
   scheduleBuild();
   /* Here rather than in readControls: this is where a change has settled into a layout,
      and readControls also runs on paths that are only reading the panel back. */
@@ -1123,6 +1127,20 @@ function updatePreviewLabel(blocked) {
 
 // ---------- async build ----------
 let buildTimer = null;
+/* The pieces built so far are the last design's, and the moment a setting changes they
+   stop being worth anything: the piece table would call them "ready", the STL buttons
+   would hand them out, and a build still working through them would go on building
+   pieces of a layout that no longer exists. That moment is the change, not the rebuild
+   260 ms later — a quick change then Download shipped the old part under the new
+   settings, silently. So they go at once, and only the CSG waits for the debounce.
+   Bumping the token is what stops a build in flight: it checks it before every piece. */
+function dropBuild() {
+  ++buildToken;
+  builds = {};
+  buildFailed = null;
+  printPlan = null;
+  clearThree();
+}
 function scheduleBuild() {
   clearTimeout(buildTimer);
   buildTimer = setTimeout(runBuild, 260);
@@ -1133,12 +1151,7 @@ function scheduleBuild() {
    build that had already given up. */
 let buildFailed = null;
 async function runBuild() {
-  const token = ++buildToken;
-  builds = {};
-  if (buildFailed) { buildFailed = null; drawWarnings(); }
-  printPlan = null; renderPrintPlan();
-  drawPieceTable();
-  clearThree();
+  const token = buildToken;   // recomputeLayout has dropped the old build; see dropBuild
   if (hasErrors()) { $('status').textContent = 'resolve the errors above to generate'; return; }
   for (const pc of layout.pieces) {
     $('status').textContent = `building ${pc.id}…`;
@@ -1314,6 +1327,7 @@ function addPieceToThree(pc, res) {
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.computeVertexNormals();
   const i = layout.pieces.indexOf(pc);
+  if (i < 0) return;   // a piece of a layout that has been replaced; there is nothing to draw it as
   const mat = new THREE.MeshStandardMaterial({
     color: PIECE_COLORS[i % PIECE_COLORS.length], flatShading: true,
     metalness: 0.05, roughness: 0.75 });
