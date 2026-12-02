@@ -6560,7 +6560,14 @@ function checkManifold(polys) {
    every piece the page builds: each point is welded to a number once, and each edge is
    keyed by its two numbers rather than by a string of six. Two numbers share a key only
    past 2^26 points, about 80 times the most a piece the page builds can have (576 cells,
-   about 1,500 points a cell with corner pockets, magnets and screws). */
+   about 1,500 points a cell with corner pockets, magnets and screws).
+
+   And only a polygon's outline is walked. polysToTriangles fans each polygon from its
+   first point, so every diagonal of the fan is used by the two triangles either side of
+   it and every side of the outline by one: the diagonals never change whether an edge is
+   used an odd number of times, welded points or not, so a set that each side of an
+   outline goes in and out of ends up holding exactly the open edges. A polygon of fewer
+   than three points has no triangle, and no edge. */
 function openEdges(polys) {
   const ids = new Map();
   const id = (v) => {
@@ -6569,19 +6576,18 @@ function openEdges(polys) {
     if (i === undefined) { i = ids.size; ids.set(k, i); }
     return i;
   };
-  const uses = new Map();
-  const use = (a, b) => {
-    const k = a < b ? a * 67108864 + b : b * 67108864 + a;
-    uses.set(k, (uses.get(k) || 0) + 1);
-  };
-  // the same fan polysToTriangles makes, and the same three edges of each triangle
+  const odd = new Set();
   for (const p of polys) {
+    const n = p.verts.length;
+    if (n < 3) continue;
     const ix = p.verts.map(id);
-    for (let i = 2; i < ix.length; i++) { use(ix[0], ix[i - 1]); use(ix[i - 1], ix[i]); use(ix[i], ix[0]); }
+    for (let i = 0; i < n; i++) {
+      const a = ix[i], b = ix[(i + 1) % n];
+      const k = a < b ? a * 67108864 + b : b * 67108864 + a;
+      if (odd.has(k)) odd.delete(k); else odd.add(k);
+    }
   }
-  let open = 0;
-  for (const c of uses.values()) if (c & 1) open++;
-  return open;
+  return odd.size;
 }
 
 // ---------- connector fit sample ----------
@@ -9493,17 +9499,19 @@ function warningsList() {
       'there and Download is off. That is a fault in this tool, not in the design; moving a cut ' +
       'through the piece or picking another joint may get past it.' });
   /* Not `err`: the files download as they are. The advice is measured on the designs that
-     have gaps today: a hundredth of a millimetre off the pitch or a pocket size closed each
-     of them (test/plate-audit.js), and smaller rather than larger, since a pitch a hair
-     larger can lose a drawer its last cell. Which size it was differed from design to
-     design, so the pitch and every pocket that is on are named, and the note going away is
-     how you know one worked. */
+     have gaps today, at sizes this page takes (test/plate-audit.js): a hundredth of a
+     millimetre off the rim cutoff, the pitch or a pocket size closed each of them. Which
+     one differed from design to design, and on one of them the magnet is held at exactly
+     the size it has, so all of them that are on are named, and the note going away is how
+     you know one worked. Smaller rather than larger, since a pitch a hair larger can lose
+     a drawer its last cell. */
   const gaps = gapPieces();
   if (gaps.length) {
     const ids = gaps.map((pc) => pc.id), counts = gaps.map((pc) => builds[pc.id].open);
     const sizes = [state.magnets && 'magnet', state.screws && 'screw'].filter(Boolean);
-    const what = sizes.length ? `the pitch, or ${sizes.length > 1 ? 'a' : 'the'} ${sizes.join(' or ')} size,`
-      : 'the pitch';
+    const what = sizes.length
+      ? `the rim cutoff, the pitch, or ${sizes.length > 1 ? 'a' : 'the'} ${sizes.join(' or ')} size`
+      : 'the rim cutoff or the pitch';
     const one = gaps.length === 1;
     out.push({ t: (one ? `Piece ${ids[0]}'s mesh has small gaps in it (${plural(counts[0], 'open edge')})`
         : `Pieces ${andList(ids)} have small gaps in their meshes (${andList(counts.map(String))} open edges)`) +

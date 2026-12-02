@@ -908,8 +908,8 @@ test('a piece with gaps in its mesh is named in the checks, the table and the di
     const gap = s.checks.filter((c) => /small gaps/.test(c.t));
     expect(gap.length, 'one check, naming the piece').toBe(1);
     expect(gap[0].t).toMatch(new RegExp(`^Piece ${id}'s mesh has small gaps in it \\(4 open edges\\)`));
-    // the advice names the pitch, and the default plate has no magnets or screws to name
-    expect(gap[0].t).toMatch(/try the pitch 0\.01 mm smaller/);
+    // the default plate has no magnets or screws to name
+    expect(gap[0].t).toMatch(/try the rim cutoff or the pitch 0\.01 mm smaller/);
     expect(gap[0].err, 'a warning, not an error').toBe(false);
     expect(s.marked, 'the piece table marks that piece and no other').toEqual([id]);
     expect(s.fitCls).toMatch(/\bwarn\b/);

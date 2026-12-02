@@ -651,17 +651,19 @@ function warningsList() {
       'there and Download is off. That is a fault in this tool, not in the design; moving a cut ' +
       'through the piece or picking another joint may get past it.' });
   /* Not `err`: the files download as they are. The advice is measured on the designs that
-     have gaps today: a hundredth of a millimetre off the pitch or a pocket size closed each
-     of them (test/plate-audit.js), and smaller rather than larger, since a pitch a hair
-     larger can lose a drawer its last cell. Which size it was differed from design to
-     design, so the pitch and every pocket that is on are named, and the note going away is
-     how you know one worked. */
+     have gaps today, at sizes this page takes (test/plate-audit.js): a hundredth of a
+     millimetre off the rim cutoff, the pitch or a pocket size closed each of them. Which
+     one differed from design to design, and on one of them the magnet is held at exactly
+     the size it has, so all of them that are on are named, and the note going away is how
+     you know one worked. Smaller rather than larger, since a pitch a hair larger can lose
+     a drawer its last cell. */
   const gaps = gapPieces();
   if (gaps.length) {
     const ids = gaps.map((pc) => pc.id), counts = gaps.map((pc) => builds[pc.id].open);
     const sizes = [state.magnets && 'magnet', state.screws && 'screw'].filter(Boolean);
-    const what = sizes.length ? `the pitch, or ${sizes.length > 1 ? 'a' : 'the'} ${sizes.join(' or ')} size,`
-      : 'the pitch';
+    const what = sizes.length
+      ? `the rim cutoff, the pitch, or ${sizes.length > 1 ? 'a' : 'the'} ${sizes.join(' or ')} size`
+      : 'the rim cutoff or the pitch';
     const one = gaps.length === 1;
     out.push({ t: (one ? `Piece ${ids[0]}'s mesh has small gaps in it (${plural(counts[0], 'open edge')})`
         : `Pieces ${andList(ids)} have small gaps in their meshes (${andList(counts.map(String))} open edges)`) +

@@ -3619,21 +3619,27 @@ console.log('\nplates without half cells build the same bytes:');
  * counted the way checkManifold keys them, as strings to a thousandth, since the page's
  * figure and this file's have to be the same figure.
  *
- * #94 builds closed on main (0385888, 6d514da): a corner-pocket plate at 32.52 mm with a
- * 4.3 x 1 mm magnet, which left 3 open edges where two bosses meet on the back edge. It has
- * no row, so it is pinned here: no open edge, no fold, and no more than the 37 edges used
- * four times on the boss lines that it has today.
+ * #94 builds closed on main since 6d514da (its parent still left them): a corner-pocket
+ * plate at 32.52 mm with a 4.3 x 1 mm magnet, which left 3 open edges where two bosses meet
+ * on the back edge. It has no row, so it is pinned here: no open edge, no fold, and no more
+ * than the 37 edges used four times on the boss lines that it has today.
  *
- * Then the designs still open or folded, each as its issue links it, and each built to the
- * same bytes as the page builds that link. They are a quarantine, as the cases at the head
+ * Then the designs still open or folded, each as its issue links it: the settings here, put
+ * to the page, build the same STL bytes as the link does there, and every count below is
+ * the same either way (built here in Node, a few pieces differ from the page's in the last
+ * bits of a coordinate, about 1e-14 mm). They are a quarantine, as the cases at the head
  * of this file are: each piece is held to the open edges, edges used four times, folds and
  * edges wound the same way twice that it has on file, and fails past any of them; and a
  * design that comes out with none of them fails too, as fixed, to be taken off this list
  * (and its issue closed). Their geometry is not attempted here: each is a near-coincidence
  * of its own, the kind #85, #91 and #92 took a pull request each to fix.
  *
- * And for the ones the page now warns about, the advice it gives: one of the pitch or a
- * pocket size that is on, 0.01 mm smaller, has to build every piece with no open edge. */
+ * And for the ones the page now warns about, the advice it gives: one of the rim cutoff, the
+ * pitch, or a pocket size that is on, 0.01 mm smaller, has to build every piece with no open
+ * edge, as a size the page takes (in its range, and for a pocket under mountLimits' cap and
+ * out of its gaps, at the pitch) and with the same cells. A size the page refuses is no
+ * advice: on the 35.52 mm design the magnet is held at exactly 1 mm, and at a pitch a
+ * hundredth smaller there is no room for one at all. */
 console.log('\nopen edges, as the page counts them after a build, and the designs still open or folded:');
 {
   // the reference count: edges keyed as checkManifold keys them, as strings
@@ -3736,15 +3742,26 @@ console.log('\nopen edges, as the page counts them after a build, and the design
         : clean ? '   NOW CLEAN — take it off this list, and see whether its issue can close' : '   known'));
     if (past.length || clean) bad++;
     if (!ps.some((p) => p.open)) continue;
-    // the warning's advice
-    const tries = [['pitch', 'pitch'], ...(over.magnets ? [['magnet', 'magnetD']] : []),
+    // the warning's advice, as the page would take it
+    const R = G.PLATE_RANGES, L0 = G.computeLayout(designCfg(over));
+    const takes = (cfg) => {
+      const L = G.computeLayout(cfg), lim = G.mountLimits(cfg, L);
+      const inRange = (f) => cfg[f] >= R[f].min - 1e-9 && !(cfg[f] > R[f].max + 1e-9);
+      const pockets = (cfg.magnets ? ['magnetD'] : []).concat(cfg.screws ? ['screwHoleD', 'screwHeadD'] : []);
+      return L.nx === L0.nx && L.ny === L0.ny && L.pieces.length === L0.pieces.length &&
+        ['pitch', 'topCutoff'].every(inRange) && pockets.every((f) => inRange(f) && cfg[f] <= lim[f] + 1e-9 &&
+          !lim.gaps[f].some(([a, b]) => cfg[f] >= a - 1e-9 && cfg[f] <= b + 1e-9));
+    };
+    const tries = [['rim cutoff', 'topCutoff'], ['pitch', 'pitch'], ...(over.magnets ? [['magnet', 'magnetD']] : []),
                    ...(over.screws ? [['screw head', 'screwHeadD'], ['screw hole', 'screwHoleD']] : [])];
-    const closes = tries.filter(([, f]) => {
+    const said = tries.map(([n, f]) => {
       const v = (over[f] !== undefined ? over[f] : G.DEFAULTS[f]) - 0.01;
-      return measure({ ...over, [f]: Math.round(v * 1000) / 1000 }).every((p) => !p.open);
-    }).map(([n]) => n);
-    console.log(`  ${''.padEnd(58)} 0.01 mm smaller closes it: ${closes.join(', ') || 'NOTHING   FAIL: the warning\'s advice does not hold'}`);
-    if (!closes.length) bad++;
+      const at = { ...over, [f]: Math.round(v * 1000) / 1000 };
+      return !takes(designCfg(at)) ? `${n} refused` : measure(at).every((p) => !p.open) ? `${n} CLOSES` : `${n} open`;
+    });
+    const closes = said.some((t) => / CLOSES$/.test(t));
+    console.log(`  ${''.padEnd(58)} 0.01 mm smaller: ${said.join(', ')}${closes ? '' : '   FAIL: the warning\'s advice does not hold'}`);
+    if (!closes) bad++;
   }
   console.log(`  openEdges against the edges counted as strings, every piece above: ${disagree ? `${disagree} DISAGREE` : 'the same'}`);
   if (disagree) bad++;
