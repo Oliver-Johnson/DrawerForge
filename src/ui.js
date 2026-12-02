@@ -616,6 +616,26 @@ const MAX_CELLS = PLATE_MAX_CELLS, MAX_PIECES = 60, MAX_PIECE_CELLS = 576;
 const overCap = () => !!layout &&
   (layout.nx * layout.ny > MAX_CELLS || layout.pieces.length > MAX_PIECES);
 
+/* Whether the page is holding a drawer that no grid can be laid in, and why: a size field
+   that is blank, out of range or under one cell leaves state with the clamp rather than
+   what was typed, and custom margins can leave less than a cell between them. warningsList
+   says each of these in words; the map and the grid summary use the same two questions to
+   draw nothing, since a grid of the clamped drawer is one nobody asked for, and its margins
+   come out negative. */
+const drawerUnderCell = () => !fieldErrors.has('drawerW') && !fieldErrors.has('drawerD') &&
+  (layout.nx < 1 || layout.ny < 1 || state.drawerW < state.pitch || state.drawerD < state.pitch);
+const marginRoom = () => [state.drawerW - state.mLeft - state.mRight,
+                          state.drawerD - state.mFront - state.mBack];
+const marginsLeaveNoCell = () => customMargins() &&
+  marginRoom().some((room) => room < state.pitch - 1e-6);
+/* The words for the grid summary, or '' when there is a grid to describe. */
+function noGridText() {
+  if (fieldErrors.has('drawerW') || fieldErrors.has('drawerD') || drawerUnderCell())
+    return 'Grid: enter a valid drawer size first.';
+  if (marginsLeaveNoCell()) return 'Grid: the margins leave no room for a cell.';
+  return '';
+}
+
 /* `err` marks a check that stops the build. `stop` is the narrower kind that also
    takes the Download button away: there is no design at all, so the dialog would have
    nothing to describe. A piece that overflows the bed is an `err` but not a `stop` —
@@ -657,16 +677,14 @@ function warningsList() {
   }
   // suppressed when the drawer fields are already complaining: "smaller than one cell"
   // is true of the clamped value and useless as a diagnosis of a blank or negative one
-  const tooSmall = !fieldErrors.has('drawerW') && !fieldErrors.has('drawerD') &&
-      (layout.nx < 1 || layout.ny < 1 || state.drawerW < state.pitch || state.drawerD < state.pitch);
+  const tooSmall = drawerUnderCell();
   if (tooSmall)
     out.push({ err: true, stop: true, t: `Drawer smaller than one ${state.pitch} mm cell — nothing to generate.` });
   /* Each custom margin can be inside the drawer while the pair of them leaves no room
      for a cell. computeLayout puts one there regardless and hands the far margin what
      is left, which is then a negative width. */
   else if (customMargins()) {
-    const freeW = state.drawerW - state.mLeft - state.mRight;
-    const freeD = state.drawerD - state.mFront - state.mBack;
+    const [freeW, freeD] = marginRoom();
     if (freeW < state.pitch - 1e-6)
       out.push({ err: true, stop: true, t: `The left and right margins leave ${roundMm(freeW)} mm ` +
         `of the drawer's width — not enough for one ${state.pitch} mm cell.` });
@@ -814,8 +832,11 @@ function drawMap() {
   const svg = $('cutmap');
   const pitch = state.pitch;
   const Wmm = state.drawerW, Dmm = state.drawerD;
+  // set when no grid can be laid in the drawer as it stands (see noGridText); '' otherwise
+  const noGrid = noGridText();
   // first, because it is in the heading the map's height is measured against
-  $('mapTail').textContent = `${cellsOf({ nx: layout.nx, ny: layout.ny, hR: layout.hX, hB: layout.hY })} ` +
+  $('mapTail').textContent = noGrid ? '' :
+    `${cellsOf({ nx: layout.nx, ny: layout.ny, hR: layout.hX, hB: layout.hY })} ` +
     `cells · ${plural(layout.pieces.length, 'piece')}`;
   /* Beside the preview or above it, by the bins map's rules and through the same
      helper (see DF.stageRow in widgets.js for the two traps it exists to avoid). A
@@ -874,6 +895,8 @@ function drawMap() {
                                  (roomW - padW) / Math.max(1, Wmm),
                                  (Math.max(300, row.room - fixed) - padD) / Math.max(1, Dmm)));
     w = padW + Wmm * sc; h = padD + Dmm * sc;
+    // with no grid the box is the sentence's, whatever size the clamp gave the drawer
+    if (noGrid) { w = Math.max(w, 300); h = Math.max(h, 120); }
     svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
     svg.setAttribute('width', w); svg.setAttribute('height', h);
     if (row.two) DF.pairColumns(top, w + 30, PREVIEW_MIN);
@@ -881,6 +904,17 @@ function drawMap() {
   const fixed = chrome();
   size(fixed);
   if (row.two) { const paired = chrome(); if (paired > fixed) size(paired); }
+  /* Nothing is drawn for a drawer with no grid in it: not the outline, whose sides would be
+     the clamped size and not the one typed, and not the hit lines. The summary says what is
+     wrong instead of quoting a grid and margins of a drawer nobody asked for. */
+  if (noGrid) {
+    svg.innerHTML = `<text x="${w / 2}" y="${h / 2}" text-anchor="middle" font-size="13" ` +
+      'fill="var(--red)">no grid to draw — see the checks below</text>';
+    $('gridSummary').textContent = noGrid;
+    svg.setAttribute('aria-label',
+      'Cut map: not drawn — there is no grid for this drawer. See the checks below.');
+    return;
+  }
   const X = (mm) => ox + mm * sc;
   const Y = (mm) => oy + (Dmm - mm) * sc;     // front of drawer at the bottom
   let s = '';

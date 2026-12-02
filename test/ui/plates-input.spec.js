@@ -88,6 +88,68 @@ test.describe('nonsense in the size fields', () => {
   });
 });
 
+/* While a drawer size is invalid — a field blank half way through retyping it, "0." on the
+   way to 0.5, a size under one cell, or custom margins that leave no room for one — the
+   page holds a clamped size nobody asked for. It laid a grid in it all the same: "Grid: 1 × 9
+   cells (42 × 378 mm) · margins L -20.5 / R -20.5", hit lines to click cuts on, and a count
+   of pieces of a drawer that does not exist. A negative margin is never a thing to print. */
+test.describe('an invalid drawer draws no grid', () => {
+  const read = (page) => page.evaluate(() => ({
+    summary: document.getElementById('gridSummary').textContent,
+    tail: document.getElementById('mapTail').textContent,
+    hits: document.querySelectorAll('#cutmap .hitline').length,
+    label: document.getElementById('cutmap').getAttribute('aria-label'),
+    drawn: document.getElementById('cutmap').textContent,
+  }));
+  const cases = [
+    ['a blank width', 'drawerW', ''], ['a zero width', 'drawerW', '0'], ['a negative width', 'drawerW', '-3'],
+    ['a width past the limit', 'drawerW', '99999'], ['a blank depth', 'drawerD', ''],
+    ['a width under one cell', 'drawerW', '30'], ['a depth under one cell', 'drawerD', '10'],
+  ];
+  for (const [what, id, value] of cases) {
+    test(`${what}`, async ({ page }) => {
+      const errors = await H.openPlates(page);
+      await H.setField(page, id, value);
+      const s = await read(page);
+      expect(s.summary, 'a negative margin was printed').not.toMatch(/-\d/);
+      expect(s.summary).toBe('Grid: enter a valid drawer size first.');
+      expect(s.hits, 'cut lines were drawn for a drawer nobody asked for').toBe(0);
+      expect(s.tail, 'pieces were counted for it').not.toMatch(/piece/);
+      expect(s.label, 'the map still described a grid').not.toMatch(/by \d+ cell grid/);
+      expect(s.drawn, 'the map labelled a drawer size nobody asked for').not.toMatch(/\d+ mm/);
+      // and the grid comes back with a good size
+      await H.setField(page, id, '306');
+      const back = await read(page);
+      expect(back.summary).toMatch(/^Grid: \d+ × \d+ cells/);
+      expect(back.hits).toBeGreaterThan(0);
+      expect(errors).toEqual([]);
+    });
+  }
+
+  test('inches: 0.5 in is under a cell', async ({ page }) => {
+    const errors = await H.openPlates(page);
+    await page.locator('#unitIn').click();
+    await H.setField(page, 'drawerW', '0.5');
+    const s = await read(page);
+    expect(s.summary).toBe('Grid: enter a valid drawer size first.');
+    expect(s.hits).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('custom margins that leave no room for a cell', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(String(e)));
+    // this design never reaches "ready": the checks refuse it, which is the point
+    await page.goto(H.PLATES_URL + '#w=306&d=306&mm=custom&ml=200&mr=200');
+    await page.waitForFunction(() => /not building/.test(document.getElementById('pieceTail').textContent));
+    const s = await read(page);
+    expect(s.summary).not.toMatch(/-\d/);
+    expect(s.summary).toBe('Grid: the margins leave no room for a cell.');
+    expect(s.hits).toBe(0);
+    expect(errors).toEqual([]);
+  });
+});
+
 /* No ceiling at all: 9999 × 9999 gave a 238 × 238 grid and 1600 pieces, and started
    building them one real CSG at a time. */
 test('an absurd drawer is capped rather than attempted', async ({ page }) => {
