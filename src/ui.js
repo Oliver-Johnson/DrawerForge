@@ -1069,6 +1069,10 @@ function drawMap() {
       `${plural(layout.pieces.length, 'piece')}. ` +
       'Front of the drawer is at the bottom.');
 
+  /* How wide a finger's target for a cut line is (style.css, for a coarse pointer): as wide
+     as the next line is close, so a tap lands on the nearest, and never under the 11 px a
+     mouse gets or over 24. */
+  svg.style.setProperty('--hit', `${Math.max(11, Math.min(24, pitch * sc))}px`);
   svg.querySelectorAll('.hitline').forEach(el => el.addEventListener('click', onMapClick));
 }
 

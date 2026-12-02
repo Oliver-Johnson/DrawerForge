@@ -530,3 +530,85 @@ test.describe('at 1440 × 1000 with a mouse', () => {
     expect(await after()).toBe('thickRow');
   });
 });
+
+/* ---- the cut map and the pieces table are for a finger --------------------------------- */
+
+/* The cut map's click targets were 11 px wide whatever the screen, and a 306 mm drawer at
+   320 px puts its grid lines 14.8 px apart: a tap meant for one line landed on its
+   neighbour or on nothing, on the one interaction the page is built around. For a coarse
+   pointer each line's target is as wide as the gap to the next, up to 24 px, so a tap
+   finds the nearest line. A mouse keeps the thin one. */
+for (const width of [320, 390]) {
+  test.describe(`at ${width} px`, () => {
+    test.use({ viewport: { width, height: 700 } });
+
+    test(`the cut map's targets are as wide as the lines are close, at ${width}`, async ({ page }) => {
+      const errors = await H.openPlates(page);
+      const s = await page.evaluate(() => {
+        const cols = [...document.querySelectorAll('#cutmap .hitline[data-col]')]
+          .filter((l) => l.dataset.band === '0')
+          .map((l) => l.getBoundingClientRect().left + l.getBoundingClientRect().width / 2);
+        const line = document.querySelector('#cutmap .hitline');
+        return { pitch: cols[1] - cols[0], lines: cols.length,
+                 stroke: parseFloat(getComputedStyle(line).strokeWidth),
+                 coarse: matchMedia('(pointer:coarse)').matches };
+      });
+      expect(s.coarse, 'fixture: this context is a touch screen').toBe(true);
+      expect(s.lines, 'fixture: the default drawer has several lines to tell apart').toBeGreaterThan(3);
+      // contiguous where the lines are closer than 24 px, 24 where they are further apart
+      expect(s.stroke).toBeGreaterThanOrEqual(Math.min(24, s.pitch) - 0.5);
+      expect(s.stroke, 'wider than the gap would make two lines overlap').toBeLessThanOrEqual(24 + 0.01);
+      expect(errors).toEqual([]);
+    });
+
+    /* Six columns do not fit 278 px, so on a phone each piece is a short card: the piece
+       and its size and fit, then its joints, material and the STL button. The button was at
+       x = 385 to 433 on a 390 px screen, scrolled off with no cue, and the Material heading
+       cut in half beside it. */
+    test(`every piece's STL button and material are on screen, at ${width}`, async ({ page }) => {
+      const errors = await H.openPlates(page, H.PLATES_URL + '#w=450&d=500');
+      const s = await page.evaluate(() => {
+        const t = document.getElementById('pieceTable');
+        const edge = t.getBoundingClientRect().right;
+        const rows = [...document.querySelectorAll('#pieceRows tr')];
+        const right = (sel) => rows.map((r) => r.querySelector(sel).getBoundingClientRect().right);
+        return { rows: rows.length, edge, vw: innerWidth, over: t.scrollWidth - t.clientWidth,
+                 btn: right('button[data-dl]'), mat: right('td:nth-child(6)'), fit: right('td:nth-child(5)'),
+                 visible: rows.every((r) => [...r.children].filter((c) => getComputedStyle(c).display !== 'none').length === 6) };
+      });
+      expect(s.rows, 'fixture: several pieces').toBeGreaterThan(2);
+      expect(s.over, 'the table scrolls sideways').toBeLessThanOrEqual(1);
+      for (const x of [...s.btn, ...s.mat, ...s.fit]) {
+        expect(x, 'a column sits past the edge of the card').toBeLessThanOrEqual(s.edge + 0.5);
+        expect(x).toBeLessThanOrEqual(s.vw);
+      }
+      expect(s.visible, 'every column but the one that repeats Size is shown').toBe(true);
+      // and the button is still the one that downloads the piece
+      await expect(page.locator('#pieceRows button[data-dl="A1"]')).toBeEnabled();
+      expect(errors).toEqual([]);
+    });
+  });
+}
+
+/* A mouse keeps what it had: thin lines, and the table a table; so does the bins page, whose
+   own pieces table shares the stylesheet and is not this one. */
+test.describe('with a mouse, and on the other page', () => {
+  test.use({ viewport: { width: 1440, height: 1000 }, hasTouch: false, isMobile: false });
+  test('baseplates: thin hit lines and a table of rows', async ({ page }) => {
+    const errors = await H.openPlates(page);
+    const s = await page.evaluate(() => ({
+      stroke: parseFloat(getComputedStyle(document.querySelector('#cutmap .hitline')).strokeWidth),
+      row: getComputedStyle(document.querySelector('#pieceRows tr')).display,
+      grid: getComputedStyle(document.querySelector('#pieceRows td:nth-child(2)')).display }));
+    expect(s).toEqual({ stroke: 11, row: 'table-row', grid: 'table-cell' });
+    expect(errors).toEqual([]);
+  });
+  test('bins: the plates table is still a table on a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const errors = await H.openBins(page);
+    const rows = await page.evaluate(() => [...document.querySelectorAll('table.pieces tbody tr')]
+      .map((r) => getComputedStyle(r).display));
+    expect(rows.every((d) => d === 'table-row'), rows.join()).toBe(true);
+    expect(errors).toEqual([]);
+  });
+});
