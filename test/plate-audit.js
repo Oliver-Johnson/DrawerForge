@@ -3601,6 +3601,155 @@ console.log('\nplates without half cells build the same bytes:');
   if (moved.length) bad++;
 }
 
+/* What the page warns about after it builds a piece, and the designs it warns on.
+ *
+ * The page never looked at a finished piece's mesh: buildPiece returned it, and Download
+ * stayed on whatever it held. Eight designs found by the sweeps for #85, #91 and #92 (#89,
+ * #95) build with open or folded faces, and every one of them downloaded with nothing said.
+ * So each piece the page builds is now counted for open edges, those an odd number of its
+ * triangles use (openEdges in core.js), and Checks names a piece that has any. Not every
+ * bad edge: an edge used four times is two closed shells touching, which is what corner
+ * pockets have by design wherever neighbouring bosses abut (quarantined at the head of this
+ * file), and a warning on those would be on every such plate.
+ *
+ * First the count itself, on meshes made for it: a closed box has no open edge; the same
+ * box with one face left out has four, which checkManifold counts too; and two boxes that
+ * share a face have none, where checkManifold counts that face's four edges as bad. Then on
+ * every piece of every design below, openEdges has to give the same number as the edges
+ * counted the way checkManifold keys them, as strings to a thousandth, since the page's
+ * figure and this file's have to be the same figure.
+ *
+ * #94 builds closed on main (0385888, 6d514da): a corner-pocket plate at 32.52 mm with a
+ * 4.3 x 1 mm magnet, which left 3 open edges where two bosses meet on the back edge. It has
+ * no row, so it is pinned here: no open edge, no fold, and no more than the 37 edges used
+ * four times on the boss lines that it has today.
+ *
+ * Then the designs still open or folded, each as its issue links it, and each built to the
+ * same bytes as the page builds that link. They are a quarantine, as the cases at the head
+ * of this file are: each piece is held to the open edges, edges used four times, folds and
+ * edges wound the same way twice that it has on file, and fails past any of them; and a
+ * design that comes out with none of them fails too, as fixed, to be taken off this list
+ * (and its issue closed). Their geometry is not attempted here: each is a near-coincidence
+ * of its own, the kind #85, #91 and #92 took a pull request each to fix.
+ *
+ * And for the ones the page now warns about, the advice it gives: one of the pitch or a
+ * pocket size that is on, 0.01 mm smaller, has to build every piece with no open edge. */
+console.log('\nopen edges, as the page counts them after a build, and the designs still open or folded:');
+{
+  // the reference count: edges keyed as checkManifold keys them, as strings
+  const edgeUses = (polys) => {
+    const key = (v) => v.map((x) => Math.round(x * 1000) / 1000).join(',');
+    const uses = new Map();
+    for (const t of G.polysToTriangles(polys))
+      for (let i = 0; i < 3; i++) {
+        const a = key(t[i]), b = key(t[(i + 1) % 3]);
+        const k = a < b ? a + '|' + b : b + '|' + a;
+        uses.set(k, (uses.get(k) || 0) + 1);
+      }
+    let open = 0, four = 0;
+    for (const c of uses.values()) if (c % 2) open++; else if (c !== 2) four++;
+    return { open, four };
+  };
+  let disagree = 0;
+  // every piece of a design, each with its open edges as the page counts them and as checked
+  const measure = (over) => {
+    const r = buildAll(over);
+    return r.L.pieces.map((pc, i) => {
+      const u = edgeUses(r.pieces[i]), o = checkOrientation(r.pieces[i]), open = G.openEdges(r.pieces[i]);
+      if (open !== u.open) {
+        disagree++;
+        console.log(`    ${pc.id}: openEdges says ${open}, the edges counted as strings ${u.open}   FAIL`);
+      }
+      return { id: pc.id, open: u.open, four: u.four, folds: o.folds, wind: o.wind, inverted: o.inverted.length };
+    });
+  };
+  const box = (x0) => G.extrudePoly([[x0, 0], [x0 + 1, 0], [x0 + 1, 1], [x0, 1]], 0, 1);
+  const shapes = [
+    ['a closed box', box(0), 0, 0],
+    ['the box, one face left out', box(0).slice(1), 4, 4],
+    ['two boxes sharing a face', box(0).concat(box(1)), 0, 4],
+  ];
+  for (const [name, polys, open, man] of shapes) {
+    const got = G.openEdges(polys), all = G.checkManifold(polys).bad;
+    const good = got === open && all === man;
+    console.log(`  ${name.padEnd(46)} ${got} open, ${all} bad to checkManifold${good ? '' : `   FAIL: wants ${open} and ${man}`}`);
+    if (!good) bad++;
+  }
+
+  const P94 = { pitch: 32.52, drawerW: 66.462, drawerD: 66.698, mLeft: 0.802, mRight: 0.62, mFront: 1.658, mBack: 0,
+    bedW: 400, bedD: 400, connector: 'none', baseMode: 'bosses', magnets: true, magnetD: 4.3, magnetH: 1,
+    tolerance: 'tight', topCutoff: 0.7, outerRadius: 3 };
+  {
+    const ps = measure(P94);
+    const good = ps.length === 1 && !ps[0].open && !ps[0].folds && !ps[0].wind && !ps[0].inverted && ps[0].four <= 37;
+    console.log(`  ${'#94: 32.52 mm, 4.3 x 1 magnet, corner pockets'.padEnd(46)} ${ps.map((p) =>
+      `${p.id}: ${p.open} open, ${p.four} used four times, ${p.folds} folds`).join('; ')}` +
+      `${good ? '' : '   FAIL: has to be closed, unfolded, and no more than 37 used four times'}` +
+      `${good && ps[0].four < 37 ? '   (fewer used four times than on file: lower the 37)' : ''}`);
+    if (!good) bad++;
+  }
+
+  /* [issue: what, the link as settings, { piece: [open, used four times, folds, wound twice] }].
+     Pieces not named have none of them. */
+  const KNOWN = [
+    ['#89: 37.5 mm, wall bowtie from above, 7.8 mm magnet', { pitch: 37.5, drawerW: 150, drawerD: 75, bedW: 90,
+      bedD: 400, connector: 'bowtie', keyMount: 'wall', keyInsert: 'top', magnets: true, magnetD: 7.8,
+      tolerance: 'tight' }, { B1: [0, 2, 0, 1] }],
+    ['#89: 39.5 mm, wall puzzle key from above, 11.2 mm magnet', { pitch: 39.5, drawerW: 158, drawerD: 79, bedW: 95,
+      bedD: 400, connector: 'puzzlekey', keyMount: 'wall', keyInsert: 'top', magnets: true, magnetD: 11.2,
+      tolerance: 'loose' }, { B1: [0, 0, 2, 0] }],
+    ['#89: 42.5 mm, wall puzzle key from above, 5.8 mm magnet', { pitch: 42.5, drawerW: 170, drawerD: 85, bedW: 100,
+      bedD: 400, connector: 'puzzlekey', keyMount: 'wall', keyInsert: 'top', magnets: true, magnetD: 5.8,
+      tolerance: 'loose' }, { A1: [0, 0, 2, 0] }],
+    // the 6 x 2 magnet's pocket roof, 2 mm up, where the 3 mm deep counterbore runs past it
+    ['#95: 42 mm, 6 x 2 magnet, 3 mm hole under a 3.909 head', { pitch: 42, drawerW: 42, drawerD: 42, bedW: 400,
+      bedD: 400, connector: 'none', magnets: true, screws: true, screwHoleD: 3, screwHeadD: 3.909,
+      screwHeadDepth: 3 }, { A1: [12, 0, 0, 0] }],
+    // B1's bottom face, at a pocket corner
+    ['#95: 35.52 mm, snap, 1 mm magnet, corner pockets', { pitch: 35.52, drawerW: 216.21, drawerD: 108.15,
+      mLeft: 1.19, mRight: 1.9, mFront: 0.66, mBack: 0.93, bedW: 172.09, bedD: 72.06, connector: 'snap',
+      baseMode: 'bosses', magnets: true, magnetD: 1, outerRadius: 0 }, { B1: [3, 0, 0, 0] }],
+    // A1's vertical edge at x = 12.4, from 0.7 to 2.25 mm up
+    ['#95: 37.85 mm, wall puzzle keys, screws, corner pockets', { pitch: 37.85, drawerW: 75.7, drawerD: 75.7,
+      bedW: 53.85, bedD: 400, marginMode: 'auto', connector: 'puzzlekey', keyMount: 'wall', baseMode: 'bosses',
+      screws: true, screwHoleD: 2, screwHeadD: 7.9 }, { A1: [4, 22, 0, 0], B1: [0, 22, 0, 0] }],
+    ['#95: 45.3 mm, wall bowtie, screws, corner pockets', { pitch: 45.3, drawerW: 90.6, drawerD: 90.6, bedW: 61.3,
+      bedD: 400, marginMode: 'auto', connector: 'bowtie', keyMount: 'wall', baseMode: 'bosses', screws: true,
+      screwHoleD: 2, screwHeadD: 3 }, { A1: [0, 24, 0, 0], B1: [0, 5, 2, 0] }],
+    ['#95: 39.13 mm, wall puzzle key, 8.2 mm magnet above', { pitch: 39.13, drawerW: 128.59, drawerD: 197.5,
+      bedW: 50.07, bedD: 104.52, marginMode: 'auto', connector: 'puzzlekey', keyMount: 'wall', tolerance: 'tight',
+      baseMode: 'bosses', magnets: true, magnetD: 8.2, magnetH: 2.4, magnetSide: 'top', outerRadius: 0.89,
+      topCutoff: 0.67 }, { A1: [0, 13, 0, 0], C1: [0, 13, 0, 0], A2: [0, 13, 3, 0], C2: [0, 13, 0, 0] }],
+  ];
+  const FIELDS = ['open', 'four', 'folds', 'wind'];
+  for (const [name, over, onFile] of KNOWN) {
+    const ps = measure(over);
+    const past = ps.filter((p) => p.inverted ||
+      FIELDS.some((f, k) => p[f] > (onFile[p.id] || [0, 0, 0, 0])[k]));
+    // with corner pockets, edges used four times are the bosses abutting, there when it is fixed
+    const clean = ps.every((p) => !p.open && !p.folds && !p.wind && (over.baseMode === 'bosses' || !p.four));
+    const now = ps.filter((p) => p.open || p.four || p.folds || p.wind)
+      .map((p) => `${p.id} ${[p.open && `${p.open} open`, p.four && `${p.four} used four times`,
+                              p.folds && `${p.folds} folds`, p.wind && `${p.wind} wound twice`].filter(Boolean).join(', ')}`);
+    console.log(`  ${name.padEnd(58)} ${now.join('; ') || 'clean'}` +
+      (past.length ? `   WORSE than on file: ${past.map((p) => p.id).join(', ')}`
+        : clean ? '   NOW CLEAN — take it off this list, and see whether its issue can close' : '   known'));
+    if (past.length || clean) bad++;
+    if (!ps.some((p) => p.open)) continue;
+    // the warning's advice
+    const tries = [['pitch', 'pitch'], ...(over.magnets ? [['magnet', 'magnetD']] : []),
+                   ...(over.screws ? [['screw head', 'screwHeadD'], ['screw hole', 'screwHoleD']] : [])];
+    const closes = tries.filter(([, f]) => {
+      const v = (over[f] !== undefined ? over[f] : G.DEFAULTS[f]) - 0.01;
+      return measure({ ...over, [f]: Math.round(v * 1000) / 1000 }).every((p) => !p.open);
+    }).map(([n]) => n);
+    console.log(`  ${''.padEnd(58)} 0.01 mm smaller closes it: ${closes.join(', ') || 'NOTHING   FAIL: the warning\'s advice does not hold'}`);
+    if (!closes.length) bad++;
+  }
+  console.log(`  openEdges against the edges counted as strings, every piece above: ${disagree ? `${disagree} DISAGREE` : 'the same'}`);
+  if (disagree) bad++;
+}
+
 /* Every parameter in DEFAULTS is read by somebody.
  *
  * Two of the defects this file now covers were the same shape, and neither could fail a
