@@ -3625,9 +3625,11 @@ console.log('\nplates without half cells build the same bytes:');
  * than the 37 edges used four times on the boss lines that it has today.
  *
  * Then the designs still open or folded, each as its issue links it: the settings here, put
- * to the page, build the same STL bytes as the link does there, and every count below is
- * the same either way (built here in Node, a few pieces differ from the page's in the last
- * bits of a coordinate, about 1e-14 mm). They are a quarantine, as the cases at the head
+ * to the page, build the same STL bytes as the link does there. Built here in Node they are
+ * not the page's meshes to the byte: most pieces differ in the last bits of a coordinate,
+ * and a few by up to about a micron, or a flat face split along its other diagonal. Every
+ * count below is the same in both, measured in the page as here, on every piece of every
+ * design. They are a quarantine, as the cases at the head
  * of this file are: each piece is held to the open edges, edges used four times, folds and
  * edges wound the same way twice that it has on file, and fails past any of them; and a
  * design that comes out with none of them fails too, as fixed, to be taken off this list
