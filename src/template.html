@@ -220,7 +220,8 @@ if (window.matchMedia && matchMedia('(max-width: 980px)').matches)
       <button data-v="plates">Fewest plates</button>
       <button data-v="manual">Manual</button>
     </div>
-    <div class="hint">Staggered offsets joints between rows like brickwork so seams never line up. <button type="button" class="more" aria-expanded="false">more</button><span class="moretext" hidden>Fewest plates searches split patterns and picks the one needing the fewest print beds — often pairing two narrow pieces on one plate. For full control click grid lines on the cut map; that switches to Manual.</span></div>
+    <!-- Written by splitHint() in ui.js, for the mode that is picked. -->
+    <div class="hint" id="splitHint"></div>
   </div>
 </section>
 
@@ -230,10 +231,10 @@ if (window.matchMedia && matchMedia('(max-width: 980px)').matches)
     <label class="f"><b>Type</b>
       <select id="connector">
         <option value="dovetail">Dovetail tabs — drop-in, no extra filament</option>
-        <option value="puzzle">Puzzle tabs — jigsaw lock, strongest in-plane</option>
-        <option value="bowtie">Bowtie keys — separate keys, hidden underneath</option>
-        <option value="puzzlekey">Puzzle keys — separate jigsaw keys underneath</option>
-        <option value="snap">Snap clips — spring-fit keys, press to click in</option>
+        <option value="puzzle">Puzzle tabs — jigsaw lock, strongest in-plane (adds a solid floor, about double the filament)</option>
+        <option value="bowtie">Bowtie keys — separate keys, hidden underneath (solid floor by default, about double the filament)</option>
+        <option value="puzzlekey">Puzzle keys — separate jigsaw keys underneath (solid floor by default, about double the filament)</option>
+        <option value="snap">Snap clips — spring-fit keys, press to click in (solid floor by default, about double the filament)</option>
         <option value="hclip">H-clips — tiny keys in the walls, no floor needed</option>
         <option value="none">None — rely on drawer walls</option>
       </select></label>

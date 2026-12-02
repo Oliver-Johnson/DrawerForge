@@ -507,6 +507,7 @@ function readControls() {
   $('cornerRow').style.display = $('perCorner').checked ? '' : 'none';
   $('cornerHint').style.display = $('perCorner').checked ? '' : 'none';
   DF.hint($('plateStyleHint'), ...plateStyleHint());
+  DF.hint($('splitHint'), ...splitHint());
   showFieldErrors();
 }
 
@@ -529,6 +530,28 @@ function plateStyleHint() {
     : [`Solid backs ${socket} with material all the way down to the drawer floor.`,
        'The sturdy default: the heaviest and slowest to print, and the only style that ' +
        'works with magnets, screws, or a joint that needs a floor to house its keys.'];
+}
+
+/* The hint under the split buttons, for the one that is picked. It was a fixed sentence
+   about Staggered, so with Balanced selected, as it is on arrival, it described the option
+   you had not picked, and Balanced was explained nowhere on the page. The picked mode leads
+   and the others follow behind "more" (DF.hint), with the way into Manual. A mode the
+   page does not know, from a hand-edited link, reads as Balanced, which is what it builds. */
+const SPLIT_SAYS = {
+  balanced: 'Balanced makes the pieces about equal in size, within your printer bed.',
+  staggered: 'Staggered offsets joints between rows like brickwork so seams never line up.',
+  plates: 'Fewest plates searches split patterns and picks the one needing the fewest print ' +
+    'beds — often pairing two narrow pieces on one plate.',
+  manual: 'Manual keeps the cuts you click on the cut map: click a grid line to cut there, ' +
+    'or a cut to take it away.',
+};
+function splitHint() {
+  const mode = Object.prototype.hasOwnProperty.call(SPLIT_SAYS, state.splitMode)
+    ? state.splitMode : 'balanced';
+  const rest = ['balanced', 'staggered', 'plates'].filter((k) => k !== mode).map((k) => SPLIT_SAYS[k]);
+  if (mode !== 'manual')
+    rest.push('For full control click grid lines on the cut map; that switches to Manual.');
+  return [SPLIT_SAYS[mode], rest.join(' ')];
 }
 
 // ---------- layout & validation ----------
@@ -791,7 +814,16 @@ function warningsList() {
     const padV = state.connector === 'puzzle' ? 2.6 : state.key.depth + 0.8;
     const what = state.connector === 'puzzle' ? 'the jigsaw lobes' :
       state.connector === 'snap' ? 'the snap clips' : 'the keys';
-    out.push({ t: `This joint adds a ${Math.max(state.bottomPad, padV).toFixed(1)} mm solid floor to house ${what}. Prefer no floor? Pick a keyed joint and set Key housing to "Inside the walls".` });
+    const floor = Math.max(state.bottomPad, padV).toFixed(1);
+    /* Puzzle tabs have no wall-housed form, and the Key housing control is not on screen for
+       them, so "pick a keyed joint and set Key housing" sent the reader to a dead end. A
+       floor already asked for that is thicker than the joint needs adds nothing, so the
+       cost is only quoted when the joint is what puts the floor there. */
+    out.push({ t: state.connector === 'puzzle'
+      ? `This joint adds a ${floor} mm solid floor under the whole plate to house ${what}` +
+        `${state.bottomPad < padV ? ', which roughly doubles the filament' : ''}. For no extra floor ` +
+        'choose Dovetail tabs, or a key joint with Key housing set to "Inside the walls".'
+      : `This joint adds a ${floor} mm solid floor to house ${what}. Prefer no floor? Pick a keyed joint and set Key housing to "Inside the walls".` });
   }
   /* Corner pockets over a floor. The bosses would stand inside it, their pockets sealed or
      cut short (#70), so core.js builds the plate as a solid floor builds it (cornerBosses),

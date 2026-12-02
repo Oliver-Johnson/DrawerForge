@@ -389,6 +389,57 @@ test('the leftover warning names only the axis that has leftover, and links on',
   await expect(w.locator('a')).toHaveAttribute('href', 'guide/drawer-sizes/#leftover');
 });
 
+/* A joint that adds a solid floor roughly doubles the filament (a 450 × 500 drawer: 313 g
+   with Dovetail tabs, 722 g with Puzzle tabs, 735 g with the default keyed joints), and
+   nothing said so before the choice was made. The warning that came after gave advice,
+   "pick a keyed joint and set Key housing to Inside the walls", that cannot be followed
+   from Puzzle tabs: the Key housing control is not there, and the joint has no
+   wall-housed form at all. */
+test.describe('the joints that add a floor say so', () => {
+  const warns = (page) => page.$$eval('#warnings .w', (els) => els.map((e) => e.textContent));
+  const floorWarn = async (page) => (await warns(page)).find((t) => /solid floor/.test(t));
+
+  test('the menu says which joints add a solid floor, and what that costs', async ({ page }) => {
+    await H.openPlates(page);
+    const label = (v) => page.locator(`#connector option[value="${v}"]`).textContent();
+    for (const v of ['puzzle', 'bowtie', 'puzzlekey', 'snap'])
+      expect(await label(v), v).toMatch(/solid floor.*double the filament/);
+    // and not the ones that add none
+    for (const v of ['dovetail', 'hclip', 'none'])
+      expect(await label(v), v).not.toMatch(/solid floor|double/);
+  });
+
+  test('Puzzle tabs: the warning says what it costs and gives a way out that exists', async ({ page }) => {
+    await H.openPlates(page, H.PLATES_URL + '#w=450&d=500&cn=puzzle');
+    const t = await floorWarn(page);
+    expect(t, 'fixture: a puzzle plate in several pieces warns about its floor').toBeTruthy();
+    expect(t).toContain('2.6 mm solid floor');
+    expect(t, 'it does not say what the floor costs').toMatch(/roughly doubles the filament/);
+    // the control it used to send you to is not on screen for this joint
+    expect(await page.locator('#keyMountRow').isVisible()).toBe(false);
+    expect(t, 'it sent the reader to a control that is not there for this joint')
+      .not.toContain('Pick a keyed joint');
+    expect(t).toContain('Dovetail tabs');
+  });
+
+  /* The floor the joint adds is the larger of its own and the one asked for, so with a 6 mm
+     floor already wanted the joint adds nothing, and "doubles the filament" would be false. */
+  test('Puzzle tabs over a floor that is thicker already do not claim to double anything', async ({ page }) => {
+    await H.openPlates(page, H.PLATES_URL + '#w=450&d=500&cn=puzzle&bp=6');
+    const t = await floorWarn(page);
+    expect(t).toBeTruthy();
+    expect(t).not.toMatch(/doubles/);
+  });
+
+  // unchanged, and its advice can be followed: the control it names is right there
+  test('a keyed joint keeps its warning, with the Key housing control on screen', async ({ page }) => {
+    await H.openPlates(page, H.PLATES_URL + '#w=450&d=500&cn=bowtie');
+    const t = await floorWarn(page);
+    expect(t).toContain('Prefer no floor? Pick a keyed joint and set Key housing to "Inside the walls".');
+    expect(await page.locator('#keyMountRow').isVisible()).toBe(true);
+  });
+});
+
 /* ---- the working surfaces, to something that cannot see them -------------- */
 
 test('the cut map says what it is showing, and keeps saying it', async ({ page }) => {
