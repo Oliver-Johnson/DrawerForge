@@ -668,3 +668,53 @@ test.describe('the weight', () => {
     expect(t.readme).toContain(`plate 1: 4 bins + 9 dividers, about ${g} g,`);
   });
 });
+
+/* The slicer infill only changes the grams. It sat among the fields that rebuild the plate,
+   so typing "25" into it threw away a settled build twice and built every piece again,
+   seconds of CSG each, to arrive at the same plate; the preview blanked and Download went
+   to "building" for a number that only moves a figure. It redraws the figures now and
+   leaves the pieces alone, and the link and Undo still carry it. */
+test.describe('the slicer infill', () => {
+  test('baseplates: changing it redraws the grams without building a piece again', async ({ page }) => {
+    // a 6 mm floor, because the infill reaches nothing on a plate that is all shell
+    page.__errors = await H.openPlates(page, H.PLATES_URL + '#bp=6');
+    await page.evaluate(() => {
+      window.__builds = 0;
+      const real = window.buildPiece;
+      window.buildPiece = function () { window.__builds++; return real.apply(this, arguments); };
+    });
+    const grams = () => page.evaluate(() => ({
+      rows: [...document.querySelectorAll('#pieceRows tr td:nth-child(6)')].map((e) => e.textContent),
+      total: materialGrams(), tail: document.getElementById('pieceTail').textContent,
+      meshes: threeOk ? root.children.length : -1,
+      off: [...document.querySelectorAll('#pieceRows button[data-dl]')].filter((b) => b.disabled).length,
+    }));
+    const before = await grams();
+    expect(before.tail, 'fixture: the default drawer is built').toMatch(/ready/);
+
+    // typed the way a person does, a key at a time, then committed
+    for (const v of ['1', '10', '100']) await H.setField(page, 'infill', v);
+    // long enough for a rebuild's timer to have fired and the build to have begun
+    await page.waitForTimeout(1200);
+    const after = await grams();
+    expect(await page.evaluate(() => window.__builds), 'a piece was built again for an infill change').toBe(0);
+    expect(after.tail, 'the table went back to building').toMatch(/ready/);
+    expect(after.off, 'a Download went off').toBe(0);
+    expect(after.meshes, 'the preview was cleared').toBe(before.meshes);
+    expect(after.total, 'the grams did not follow the infill').toBeGreaterThan(before.total);
+    expect(after.rows).not.toEqual(before.rows);
+    expect(await page.evaluate(() => infillNote())).toContain('100% infill');
+  });
+
+  test('baseplates: the link and Undo still carry the infill', async ({ page }) => {
+    page.__errors = await H.openPlates(page);
+    await H.setField(page, 'infill', '40');
+    expect(await page.evaluate(() => descriptor().if), 'the link lost the infill').toBe(40);
+    await expect(page.locator('#undoBtn')).toBeEnabled();
+    await page.locator('#undoBtn').click();
+    await expect(page.locator('#infill')).toHaveValue('15');
+    await page.waitForFunction(() => /ready/.test(document.getElementById('pieceTail').textContent),
+                               null, { timeout: 30000 });
+    expect(await page.evaluate(() => state.infill)).toBe(15);
+  });
+});

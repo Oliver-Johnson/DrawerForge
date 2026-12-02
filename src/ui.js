@@ -2918,11 +2918,24 @@ function chooseUnit(to) {
 }
 $('unitMm').addEventListener('click', () => chooseUnit('mm'));
 $('unitIn').addEventListener('click', () => chooseUnit('in'));
-for (const id of [...numIds, 'alignX', 'alignY', 'marginMode', 'connector', 'connClr',
+for (const id of [...numIds.filter((n) => n !== 'infill'), 'alignX', 'alignY', 'marginMode', 'connector', 'connClr',
   'tolerance', 'magnetSide', 'magnets', 'screws', 'baseMode', 'perCorner', 'rFL', 'rFR', 'rBL', 'rBR', 'keyMount', 'keyInsert', 'plateStyle']) {
   $(id).addEventListener('input', recomputeLayout);
   $(id).addEventListener('change', recomputeLayout);
 }
+/* The slicer infill is the one number here that is not part of the plate: it scales the
+   grams (filamentOf) and nothing the mesh is made of. Run through recomputeLayout it threw
+   away a finished build and built every piece again — seconds of CSG, twice for "25" —
+   to arrive at the same plate. So it redraws the figures, as the price does, and stays in
+   the link and in Undo like any other setting. */
+function infillEdited(ev) {
+  readControls();
+  refreshEstimates();
+  rememberState();
+  noteDesignChange(ev);
+}
+$('infill').addEventListener('input', infillEdited);
+$('infill').addEventListener('change', infillEdited);
 window.addEventListener('resize', () => { if (layout) drawMap(); });
 
 initThree();
