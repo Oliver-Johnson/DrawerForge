@@ -443,6 +443,27 @@ test.describe('the joints that add a floor say so', () => {
     expect(t).toContain('adds no filament');
   });
 
+  /* Only a plate with no floor at all has its filament about doubled by the joint's. With a
+     thinner floor of its own it is thickened (2.5 mm to 2.6 mm is 714 g to 722 g, 1% more,
+     and the warning said it "roughly doubles the filament"); with corner pockets on open
+     bosses the whole underside is closed (505 g to 741 g). */
+  test('Puzzle tabs over a thinner floor say it is thickened, not doubled', async ({ page }) => {
+    await H.openPlates(page, H.PLATES_URL + '#w=450&d=500&cn=puzzle&bp=2.5');
+    const t = await floorWarn(page);
+    expect(t, 'fixture: the warning is still shown').toBeTruthy();
+    expect(t).not.toMatch(/doubles/);
+    expect(t).toMatch(/thickens the plate's 2\.5 mm solid floor to 2\.6 mm/);
+    expect(t, 'its way out is still named').toContain('Dovetail tabs');
+  });
+
+  test('Puzzle tabs over corner pockets say the floor closes the underside, not that it doubles', async ({ page }) => {
+    await H.openPlates(page, H.PLATES_URL + '#w=450&d=500&cn=puzzle&mg=1&bm=bosses');
+    const t = await floorWarn(page);
+    expect(t, 'fixture: the warning is still shown').toBeTruthy();
+    expect(t).not.toMatch(/doubles/);
+    expect(t).toMatch(/2\.8 mm solid floor under the whole plate, where the corner pockets stood on open bosses/);
+  });
+
   // unchanged, and its advice can be followed: the control it names is right there
   test('a keyed joint keeps its warning, with the Key housing control on screen', async ({ page }) => {
     await H.openPlates(page, H.PLATES_URL + '#w=450&d=500&cn=bowtie');

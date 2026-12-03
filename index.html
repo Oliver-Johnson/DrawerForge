@@ -9654,17 +9654,26 @@ function warningsList() {
       /* Puzzle tabs have no wall-housed form, and the Key housing control is not on screen
          for them, so "pick a keyed joint and set Key housing" sent the reader to a dead end.
          Whether the joint costs anything is a question about the plate's floor as platePad
-         works it out, with the joint and without it: the extra floor, magnets and screws can
-         each give the plate a floor already (2.8 mm for magnets on a solid base), and then
-         the jigsaw lobes live in it and the joint adds no plastic. */
+         works it out, with the joint and without it. The extra floor, magnets and screws can
+         each give the plate a floor already (2.8 mm for magnets on a solid base), and then the
+         jigsaw lobes live in it and the joint adds no plastic. A thinner floor is thickened,
+         about 1% more at 2.5 mm; only a plate with none, or one whose corner pockets stand on
+         open bosses, has its whole underside closed, which is the "roughly doubles". */
       const plate = platePad(state);
-      const without = platePad(Object.assign({}, state, { connector: 'dovetail' }));
-      out.push({ t: plate > without + 1e-9
-        ? `This joint adds a ${plate.toFixed(1)} mm solid floor under the whole plate to house ${what}, ` +
-          'which roughly doubles the filament. For no extra floor choose Dovetail tabs, or a key ' +
-          'joint with Key housing set to "Inside the walls".'
-        : `The plate already has a ${plate.toFixed(1)} mm solid floor, from the extra floor, magnets ` +
-          `or screws, and ${what} live in it, so this joint adds no filament.` });
+      const bare = Object.assign({}, state, { connector: 'dovetail' });
+      const without = platePad(bare);
+      const way = 'For no added floor choose Dovetail tabs, or a key joint with Key housing set to "Inside the walls".';
+      out.push({ t: plate <= without + 1e-9
+        ? `The plate already has a ${plate.toFixed(1)} mm solid floor, from the extra floor, magnets ` +
+          `or screws, and ${what} live in it, so this joint adds no filament.`
+        : (state.magnets || state.screws) && cornerBosses(bare)
+        ? `This joint adds a ${plate.toFixed(1)} mm solid floor under the whole plate, where the corner ` +
+          `pockets stood on open bosses, to house ${what}. That is a lot more filament. ${way}`
+        : without > 0
+        ? `This joint thickens the plate's ${without.toFixed(1)} mm solid floor to ${plate.toFixed(1)} mm ` +
+          `to house ${what}, which adds some filament. ${way}`
+        : `This joint adds a ${plate.toFixed(1)} mm solid floor under the whole plate to house ${what}, ` +
+          `which roughly doubles the filament. ${way}` });
     } else
       out.push({ t: `This joint adds a ${floor} mm solid floor to house ${what}. Prefer no floor? Pick a keyed joint and set Key housing to "Inside the walls".` });
   }
@@ -11413,11 +11422,14 @@ function rememberState() {
 }
 $('cutmap').addEventListener('pointerdown', () => { mapHeld = true; mapLeft = false; });
 /* A finger is not as exact as a mouse. Each cut line's own target is 11 px, and on a phone
-   the lines are 15 to 22 px apart, so a tap a little off every line did nothing, or went to
-   the wrong neighbour. Wider targets for every line are not the answer: the column lines'
-   would cover the row lines, and a tap on a row line would cut a column. So on a touch screen
-   a tap that no line took is given to the nearest line within 12 px, row or column alike, by
-   distance. A mouse keeps its exact target, and a tap on a line is that line's own. */
+   the lines are 15 to 22 px apart, so a tap a little off every line could do nothing, or go to
+   the wrong neighbour. Chromium already moves a tap to the nearest clickable line before the
+   page hears of it; a browser that does not, or a click sent from a script, arrives as it was
+   aimed. Wider targets for every line are not the answer: the column lines' would cover the
+   row lines, and a tap on a row line would cut a column. So a touch, from a screen whose main
+   pointer is a finger or from a click that says it came from one, that no line took is given to
+   the nearest line within 12 px, row or column alike, by distance. A mouse keeps its exact
+   target, and a tap on a line is that line's own. */
 const TAP_REACH = 12;
 function distToSegment(px, py, x1, y1, x2, y2) {
   const dx = x2 - x1, dy = y2 - y1, len2 = dx * dx + dy * dy;
@@ -11426,7 +11438,7 @@ function distToSegment(px, py, x1, y1, x2, y2) {
 }
 function onMapTap(ev) {
   if (ev.target.closest && ev.target.closest('.hitline')) return;   // that line took it
-  if (!matchMedia('(pointer:coarse)').matches) return;
+  if (ev.pointerType !== 'touch' && !matchMedia('(pointer:coarse)').matches) return;
   const svg = $('cutmap'), m = svg.getScreenCTM();
   if (!m) return;
   const pt = svg.createSVGPoint();
