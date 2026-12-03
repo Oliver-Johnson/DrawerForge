@@ -647,7 +647,7 @@ for (const cs of CASES) {
      is held to the same: it stacks on a half-size bin as a bin sits on a plate. */
   let lipOk = true;
   // a finger slot takes the lip, as a lowered wall does: the section on them checks that
-  if ((cs.cells || halfSize(cs)) && !cs.solid && !cs.edges && !cs.slots) {
+  if ((cs.cells || halfSize(cs)) && !cs.solid && !cs.edges && !cs.slots && cs.lip !== false) {
     const expTotal = cs.hUnits * 7 + 3.95;
     lipOk = r.meta.hasLip === true && Math.abs(r.meta.totalH - expTotal) < 0.001;
     if (!lipOk) console.log(`${''.padEnd(14)}  LIP MISSING: hasLip ${r.meta.hasLip}, ` +
@@ -2983,6 +2983,20 @@ console.log('\nwhat a bin weighs is the plastic it is built of');
                                                 fingerSlots: { f: true, l: true, r: true } }],
     ['3x2x4, 2 x 6 removable, back slot, L12', { u: 3, v: 2, hUnits: 4, divX: 2, divY: 6, divRemovable: true, scoop: 8,
                                                  label: 12, fingerSlots: { b: true } }],
+    /* No stacking lip (lip false): the walls stop at their height, and a removable bin's
+       plates go in past no lip and need no notch in it. Weighed with a lip they have not
+       got, these would come to 1.02 to 1.1. */
+    ['2x2x3, no lip, scoop and shelf', { u: 2, v: 2, hUnits: 3, scoop: 8, label: 12, lip: false }],
+    ['carved U, no lip, fixed dividers', { u: 3, v: 2, hUnits: 3, cells: U5, divX: 2, divY: 1, lip: false }],
+    ['1.5x1x3, no lip, note on its shelf', { u: 1.5, v: 1, hUnits: 3, label: 12, ...NOTE, lip: false }],
+    ['1x1x3, no lip, magnets and screws', { u: 1, v: 1, hUnits: 3, magnets: true, screws: true, lip: false }],
+    ['2x1x6, no lip, removable 3 x 2, scoop', { u: 2, v: 1, hUnits: 6, divX: 3, divY: 2, divRemovable: true, scoop: 8,
+                                                label: 12, ...NOTE, lip: false }],
+    ['1x1x2, no lip, 0.4 mm walls, 9 x 9 removable', { u: 1, v: 1, hUnits: 2, wall: 0.4, divX: 9, divY: 9,
+                                                       divRemovable: true, divT: 0.8, divClr: 0, lip: false }],
+    ['1x1x4, no lip, AA holes under a shelf', { u: 1, v: 1, hUnits: 4, insert: 1, label: 12, lip: false }],
+    ['2x2x6, no lip, 10 mm walls', { u: 2, v: 2, hUnits: 6, wall: 10, lip: false }],
+    ['1x1x3, no lip, a front slot', { u: 1, v: 1, hUnits: 3, fingerSlots: { f: true }, lip: false }],
   ];
   const off = [], meshes = new Map();
   for (const [name, cfg, tol = tolOf(cfg)] of CASES) {
@@ -3704,6 +3718,112 @@ console.log('\nfinger slots');
   console.log(`  ${'bins with no slots'.padEnd(22)} ` + (moved.length ? 'FAILED: ' + moved.join('; ')
     : `${SAME.length} kinds, each the same STL to the byte and the same plates counted, and the page told why`));
   if (moved.length) bad++;
+}
+
+/* No stacking lip (lip: false): the same bin with a plain top edge. The page's tick box
+   sets exactly this, so it has to be everything the box promises: a mesh that is closed
+   and wound right, with the walls at their full height and nothing above them, on the
+   same base, so that it sits in the grid and in anyone's baseplate. A lip that was only
+   hidden would leave the mesh taller than its quoted height, and a base that moved would
+   not seat. The bin with the lip is the control for every row. */
+console.log('\nno stacking lip: a plain top edge at full height');
+{
+  const L3 = [[0, 0], [1, 0], [0, 1]], U5 = [[0, 0], [1, 0], [2, 0], [0, 1], [2, 1]];
+  const NOTE = { labelMode: 1, note: 'M3 screws' };
+  const ROWS = [
+    ['1x1x1', { u: 1, v: 1, hUnits: 1 }],
+    ['1x1x3', { u: 1, v: 1, hUnits: 3 }],
+    ['1x1x6', { u: 1, v: 1, hUnits: 6 }],
+    ['2x1x3', { u: 2, v: 1, hUnits: 3 }],
+    ['2x2x3, scoop and shelf', { u: 2, v: 2, hUnits: 3, scoop: 8, label: 12 }],
+    ['3x2x6, fixed dividers', { u: 3, v: 2, hUnits: 6, divX: 2, divY: 1 }],
+    ['0.5x0.5x3', { u: 0.5, v: 0.5, hUnits: 3 }],
+    ['1.5x1x3, scoop and shelf', { u: 1.5, v: 1, hUnits: 3, scoop: 8, label: 12 }],
+    ['carved L', { u: 2, v: 2, hUnits: 3, cells: L3 }],
+    ['carved U, dividers asked', { u: 3, v: 2, hUnits: 3, cells: U5, divX: 2, divY: 1 }],
+    ['2x1x3, a note raised on the shelf', { u: 2, v: 1, hUnits: 3, label: 12, ...NOTE }],
+    ['2x1x3, magnets and screws', { u: 2, v: 1, hUnits: 3, magnets: true, screws: true, holesEvery: true }],
+    ['1x1x3, removable 2 across, 1 along', { u: 1, v: 1, hUnits: 3, divX: 2, divY: 1, divRemovable: true }],
+    ['3x2x4, removable both ways, scoop, shelf', { u: 3, v: 2, hUnits: 4, divX: 3, divY: 2, divRemovable: true, scoop: 8, label: 12 }],
+    ['1x1x4, AA holes under a shelf', { u: 1, v: 1, hUnits: 4, insert: 1, label: 12 }],
+    ['1x1x3, 0.4 mm walls', { u: 1, v: 1, hUnits: 3, wall: 0.4 }],
+    ['2x2x6, 10 mm walls', { u: 2, v: 2, hUnits: 6, wall: 10 }],
+  ];
+  const range = (r) => {
+    let zmax = -Infinity;
+    for (const p of r.polys) for (const v of p.verts) zmax = Math.max(zmax, v[2]);
+    return zmax;
+  };
+  const faults = [];
+  let n = 0;
+  for (const [name, cfg] of ROWS) {
+    const lipped = buildBin(G, cfg), plain = buildBin(G, Object.assign({}, cfg, { lip: false }));
+    const H = cfg.hUnits * SPEC.unitH, top = range(plain), was = range(lipped), bad1 = [];
+    const man = G.checkManifold(plain.polys), ori = checkOrientation(plain.polys);
+    if (man.bad) bad1.push(`${man.bad} bad edges`);
+    if (!ori.ok) bad1.push(`orientation: ${orientationNote(ori)}`);
+    if (plain.meta.hasLip !== false || plain.meta.lipH) bad1.push(`reports a lip (${plain.meta.hasLip}, ${plain.meta.lipH})`);
+    if (Math.abs(plain.meta.totalH - H) > 0.001 || Math.abs(plain.meta.H - H) > 0.001) bad1.push(`totalH ${plain.meta.totalH}, pitch ${plain.meta.H}, not ${H}`);
+    if (Math.abs(top - H) > 0.02) bad1.push(`stands ${top.toFixed(3)} mm, not the ${H} mm of its walls`);
+    // the control: the same bin with its lip stands a lip higher, so the row cannot pass vacuously
+    if (!lipped.meta.hasLip || Math.abs(was - (H + lipHeightOf(BIN_DEFAULTS.lipMin))) > 0.02)
+      bad1.push(`the control: with a lip it stands ${was.toFixed(3)} mm, hasLip ${lipped.meta.hasLip}`);
+    /* The same outside up to the top of the walls: the foot, sliced at the heights the
+       cross-section audit reads, and then the top of the wall, the farthest any vertex
+       in its last 4 mm stands from the centre (a wall is a few long faces, so a slice
+       through one can meet no edge at all). */
+    const zs = [0.4, 1.5, 2.5, 3.5, 4.6].filter((z) => z < H);
+    for (const z of zs) {
+      const a = sectionExtents(plain.polys, z), b = sectionExtents(lipped.polys, z);
+      if (Math.abs(a.maxAbs - b.maxAbs) > 1e-4 || Math.abs(a.maxRad - b.maxRad) > 1e-4)
+        bad1.push(`the outside moved at z ${z.toFixed(2)}: ${a.maxAbs.toFixed(3)}/${a.maxRad.toFixed(3)} against ${b.maxAbs.toFixed(3)}/${b.maxRad.toFixed(3)}`);
+    }
+    const band = (r, lo, hi) => {
+      let abs = 0, rad = 0, hits = 0;
+      for (const p of r.polys) for (const v of p.verts) {
+        if (v[2] < lo - 1e-6 || v[2] > hi + 1e-6) continue;
+        abs = Math.max(abs, Math.abs(v[0]), Math.abs(v[1])); rad = Math.max(rad, Math.hypot(v[0], v[1])); hits++;
+      }
+      return { abs, rad, hits };
+    };
+    if (H > 6) {
+      const a = band(plain, H - 4, H), b = band(lipped, H - 4, H);
+      if (!a.hits || !b.hits || Math.abs(a.abs - b.abs) > 1e-4 || Math.abs(a.rad - b.rad) > 1e-4)
+        bad1.push(`the top of the wall moved: ${a.abs.toFixed(3)}/${a.rad.toFixed(3)} (${a.hits}) against ${b.abs.toFixed(3)}/${b.rad.toFixed(3)} (${b.hits})`);
+    }
+    const out = outsideBy(plain, Object.assign({}, cfg, { lip: false }));
+    if (out > 0.001) bad1.push(`outside the outline by ${out.toFixed(3)} mm`);
+    const W = (cfg.u - 1) * 42 + 41.5, D = (cfg.v - 1) * 42 + 41.5;
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const p of plain.polys) for (const v of p.verts) {
+      x0 = Math.min(x0, v[0]); x1 = Math.max(x1, v[0]); y0 = Math.min(y0, v[1]); y1 = Math.max(y1, v[1]);
+    }
+    if (Math.abs((x1 - x0) - W) > 0.02 || Math.abs((y1 - y0) - D) > 0.02) bad1.push(`footprint ${(x1 - x0).toFixed(2)} x ${(y1 - y0).toFixed(2)}`);
+    // holes asked for are built as they are with a lip
+    if (cfg.magnets || cfg.screws) {
+      const f = holeFaults(plain, Object.assign({}, cfg, { lip: false }));
+      if (f) bad1.push(`holes: ${f}`);
+    }
+    console.log(`  ${name.padEnd(42)} ${bad1.length ? 'FAILED — ' + bad1.join('; ') : `watertight, ${H} mm, no lip`}`);
+    if (bad1.length) faults.push(name);
+    n++;
+  }
+  /* A removable bin's lip has notches for its plates and its corners to keep: with no lip
+     there is no notch and no corner to keep, so the plates are counted as for a slotted
+     bin, which has none either, and the page's limit for them is what is built. */
+  const counts = [];
+  for (const [u, v, w] of [[1, 1, 1.2], [1, 2, 1.2], [2, 2, 1.2], [1, 1, 0.4], [2, 1, 3]]) {
+    const cfg = { u, v, hUnits: 3, wall: w, divRemovable: true, divX: 40, divY: 40, lip: false };
+    const built = dividersBuilt(cfg), most = [railedLimit(cfg, 'x'), railedLimit(cfg, 'y')];
+    const twin = dividersBuilt(Object.assign({}, cfg, { lip: true }));
+    if (countedAs(cfg).lipTaken) counts.push(`${u}x${v}: marked as slotted`);
+    if (built.divX > most[0] || built.divY > most[1]) counts.push(`${u}x${v}: builds ${built.divX} x ${built.divY}, the limits ${most}`);
+    if (built.divX < twin.divX || built.divY < twin.divY) counts.push(`${u}x${v}: ${built.divX} x ${built.divY} plates, fewer than the ${twin.divX} x ${twin.divY} the lip allows`);
+  }
+  console.log(`  ${'removable plates, counted without a lip'.padEnd(42)} ${counts.length ? 'FAILED — ' + counts.join('; ') : 'never fewer than with one, and within the limits'}`);
+  if (counts.length) faults.push('plate counts');
+  if (faults.length) bad++;
+  console.log(`  ${n} bins built without a lip and with, each ${faults.length ? 'FAILED: ' + faults.join('; ') : 'closed, wound, at full height on the same base'}`);
 }
 
 console.log(bad ? `\n${bad} case(s) FAILED` : '\nall cases clean');

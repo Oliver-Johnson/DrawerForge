@@ -4170,7 +4170,7 @@ function binVolume(cfg, infill) {
  *
  * Field positions are the format. A bin is 21 fields, 22 when its feet have holes or
  * its walls finger slots, 23 when its label shelf carries its note, 25 when its floor
- * has holes for what goes in it, and everything after a change
+ * has holes for what goes in it, 26 when it has no stacking lip, and everything after a change
  * shifts, so adding or removing one invalidates every link already in circulation.
  * Growing it is safe only at the end: a link from before reads the fields it lacks as
  * absent, and each field's absent value has to mean what such a link always meant.
@@ -4221,6 +4221,7 @@ const plainNum = (v) => {
 /* Which preset of holes a bin has, as the link stores it: 0 for anything that is not one. */
 const insertOf = (b) => (Number.isInteger(+b.insert) && INSERTS[+b.insert] ? +b.insert : 0);
 function packBin(b) {
+  const noLip = b.lip === false;
   const f = [b.x, b.y, b.u, b.v, b.hUnits, b.wall, b.floorT, b.divX, b.divY,
              b.solid ? 1 : 0]
     .concat(PACK_EDGES.map((k) => (b.edges && b.edges[k] !== undefined ? b.edges[k] : 1)))
@@ -4238,18 +4239,27 @@ function packBin(b) {
        and the README link the first time it was opened, and the page then said the
        link had replaced the layout. A bin without holes or slots is 21 fields, exactly
        as it was; unpackBin reads the absent 22nd as none of either. */
-    .concat(feetBits(b) || b.labelMode || insertOf(b) ? [feetBits(b)] : [])
+    .concat(feetBits(b) || b.labelMode || insertOf(b) || noLip ? [feetBits(b)] : [])
     /* What the label shelf carries, the 23rd field, and for the same reason only on a bin
        that has it set: one without it is the 21 or 22 fields it always was. It needs the
        22nd in place to stand 23rd, so a bin with a note raised and no holes writes its
        feet as 0. 0 is nothing, 1 the note raised on the shelf; 2 is kept for a label
        slot, which unpackBin reads as 1 until there is one. */
-    .concat(b.labelMode || insertOf(b) ? [b.labelMode || 0] : [])
+    .concat(b.labelMode || insertOf(b) || noLip ? [b.labelMode || 0] : [])
     /* Holes across the floor, the 24th and 25th fields: which preset (an index into
        INSERTS) and how deep, 0 for worked out from the item. Again only on a bin that has
        them, writing the two fields before as 0 where they are not set, so a bin without
        is byte for byte what it was. */
-    .concat(insertOf(b) ? [insertOf(b), b.insertDepth > 0 ? b.insertDepth : 0] : []);
+    .concat(insertOf(b) || noLip ? [insertOf(b), insertOf(b) && b.insertDepth > 0 ? b.insertDepth : 0] : [])
+    /* Whether the bin has its stacking lip, the 26th field, and again only on a bin that
+       turns it off: 1 is no lip, and a bin with its lip is the 21 to 25 fields it always
+       was, so a plain design's link is byte for byte what it was and opens in an old tab
+       without the page saying the link replaced the layout. It needs the three before it
+       in place to stand 26th, so a bin with no holes in its floor writes those as 0, 0.
+       It is a field of its own and not a spare bit in the 22nd, which a page from before
+       reads whole (feetFrom drops a value past 127), losing the bin's holes and slots
+       with it; a longer link is only ignored there, and the bin comes back lipped. */
+    .concat(noLip ? [1] : []);
   /* Still checked, but answered with a 0 rather than a throw: a bad field then costs
      that one field, where a separator inside it would shift every field after it. */
   const seps = Object.values(SEP);
@@ -4344,7 +4354,10 @@ function unpackBin(t) {
            labelMode: countAt(p, 22, 0, 0, 1),
            /* one of the presets there are, and no deeper than the bin is tall: the block
               stops under the rim whatever is asked, so deeper builds the same part */
-           insert: presetAt(p, 23), insertDepth: numAt(p, 24, 0, H) };
+           insert: presetAt(p, 23), insertDepth: numAt(p, 24, 0, H),
+           /* only a 1 in the 26th field turns it off: a link from before has none, and
+              anything else in its place is no instruction to drop the lip */
+           lip: p[25] !== 1 };
 }
 /* A preset this page has, or none. Held to the last one, a 5th from a later page opened
    here as hex bits and was written back as them; read as none, it is a bin without

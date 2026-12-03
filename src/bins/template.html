@@ -369,6 +369,14 @@ try {
       </div>
     </div>
     <div class="hint" id="fingerHint">A U-shaped dip in the top of the wall, one per compartment, for getting a finger in. Like a lowered wall, it removes the stacking lip.</div>
+    <!-- The stacking lip, per bin like the scoop, and on unless a bin says otherwise. Unticked
+         it is a plain top edge with the walls at full height: the foot is untouched, so the
+         bin still sits in the grid. A solid block has no lip to choose about. -->
+    <div class="row" id="lipRow">
+      <label class="tog"><input id="lip" type="checkbox" checked aria-describedby="lipHint lipGone"> Stacking lip</label>
+    </div>
+    <div class="hint" id="lipHint">Untick for a plain top edge at full height: easier to reach into, but nothing can stack on this bin, and it takes no lid. <button type="button" class="more" aria-expanded="false">more</button><span class="moretext" hidden>The base is the same either way, so the bin still sits in the grid and in any baseplate. Only the inward-leaning rim on top is left off. It is what a lid and a bin stacked on top grip, so use it on bins that stay on the bottom layer with nothing above.</span></div>
+    <div class="hint" id="lipGone" style="display:none"></div>
     <!-- Holes in the feet, for bins that have to stay put on a magnet or screw baseplate.
          Per bin, like the scoop. The magnet's size is page-wide, like the divider
          plate's: a drawer takes one kind of magnet. -->
@@ -425,6 +433,7 @@ try {
     </div>
     <div class="hint" id="lidNoLip" style="display:none;color:var(--red)">This bin has a lowered wall, so it has no stacking lip for a lid to grip. Set every wall to full height to give it one.</div>
     <div class="hint" id="lidNoLipSlot" style="display:none;color:var(--red)">This bin has a finger slot, so it has no stacking lip for a lid to grip. Turn its finger slots off to give it one.</div>
+    <div class="hint" id="lidNoLipOff" style="display:none;color:var(--red)">This bin has its stacking lip turned off, so it has no lip for a lid to grip. Tick Stacking lip to give it one.</div>
     <div class="hint" id="lidCarved" style="display:none;color:var(--red)">A lid is a plain rectangle, so on a carved bin it would hang out over the cells you cut away. It is left off the downloads; lids are made for rectangular bins.</div>
     <div class="hint" id="edgeHint">Front is the front of the drawer, matching the map. <button type="button" class="more" aria-expanded="false">more</button><span class="moretext" hidden>Corner posts stay full height and a lowered wall ramps up to meet them, so the side walls keep their ends — a wall that stopped square against the post snapped off there. The ramp is 8.5 mm at each end whatever the bin&rsquo;s footprint, so a wider bin keeps the same corner and gains a longer flat opening. Lowering any wall removes the stacking lip — nothing can sit on it.</span></div>
     <button class="ghost" id="presetTray" style="margin-top:8px">Make this a flat tray</button>
