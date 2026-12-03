@@ -153,3 +153,95 @@ test('Escape closes the menu, and clicking away closes it', async ({ page }) => 
   await page.mouse.click(pt.x + 200, pt.y);
   await expect(page.locator('#ctxmenu')).toBeHidden();
 });
+
+/* ---- keys that belong to the control that has the focus -------------------------- */
+
+/* The page's own arrow and Delete keys act on the selected bin. They ran for a key typed
+ * in the right-click menu too — the menu's own handler moved focus down the list and the
+ * page's moved the bin — and Delete there removed the bin while the menu stayed up, whose
+ * next item then threw. The same for any button the keyboard had reached. */
+const binAt = (page) => page.evaluate(() => ({ at: B().map((b) => [b.x, b.y, b.u, b.v]), undo: uStack().length }));
+
+async function rightClickOnBin(page, gx, gy) {
+  const pt = await H.cellPoint(page, gx, gy);
+  await page.mouse.click(pt.x, pt.y, { button: 'right' });
+  await expect(page.locator('#ctxmenu')).toBeVisible();
+}
+
+test('the arrow keys in the menu move through its items and leave the bin where it is', async ({ page }) => {
+  const errors = await H.openBins(page);
+  await H.dragCells(page, [1, 1], [1, 1]);
+  await settle(page);
+  const before = await binAt(page);
+  await rightClickOnBin(page, 1, 1);
+
+  for (const k of ['ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft', 'Shift+ArrowRight', 'Shift+ArrowUp'])
+    await page.keyboard.press(k);
+  expect(await binAt(page), 'the bin did not move, grow or file an undo step').toEqual(before);
+  expect(await page.evaluate(() => !!document.activeElement.closest('#ctxmenu')),
+    'and the menu still has the focus it moved down').toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test('Delete and Backspace in the menu are the menu\'s, so the bin stays and the menu works', async ({ page }) => {
+  const errors = await H.openBins(page);
+  await H.dragCells(page, [1, 1], [1, 1]);
+  await settle(page);
+  await rightClickOnBin(page, 1, 1);
+
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('Backspace');
+  expect((await binAt(page)).at, 'the bin is still there').toHaveLength(1);
+  await expect(page.locator('#ctxmenu')).toBeVisible();
+
+  await page.click('#ctxmenu button:has-text("Duplicate")');
+  await settle(page);
+  expect((await binAt(page)).at).toHaveLength(2);
+  expect(errors, 'an item of the menu threw').toEqual([]);
+});
+
+test('Undo with the menu open closes it, so no item can act on a bin that has gone', async ({ page }) => {
+  const errors = await H.openBins(page);
+  await H.dragCells(page, [1, 1], [1, 1]);
+  await settle(page);
+  await rightClickOnBin(page, 1, 1);
+
+  await page.keyboard.press('Control+z');
+  await settle(page);
+  expect((await binAt(page)).at, 'the drawing was undone').toEqual([]);
+  await expect(page.locator('#ctxmenu'), 'the menu was about a bin that is not there').toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test('arrows and Delete on a button the keyboard has reached do not touch the bin', async ({ page }) => {
+  const errors = await H.openBins(page);
+  await H.dragCells(page, [1, 1], [1, 1]);
+  await settle(page);
+  const before = await binAt(page);
+
+  // reached by Tab, the way a keyboard user gets there
+  await page.focus('#dupBtn');
+  await page.keyboard.press('Tab');
+  expect(await page.evaluate(() => document.activeElement.id)).toBe('addLayer');
+  for (const k of ['ArrowRight', 'ArrowUp', 'Shift+ArrowRight', 'Delete', 'Backspace'])
+    await page.keyboard.press(k);
+  expect(await binAt(page), 'the bin was moved, resized or deleted from a button').toEqual(before);
+
+  // the keys that are the page's own still work from there
+  await page.keyboard.press('Control+z');
+  await settle(page);
+  expect((await binAt(page)).at, 'Ctrl+Z is the page\'s from anywhere').toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+/* The other side of it, which the half-cells spec relies on: press a button with the
+ * mouse and the arrows are still the selected bin's. Only focus the keyboard moved to a
+ * control is the control's. */
+test('a button pressed with the mouse still lets the arrows move the selected bin', async ({ page }) => {
+  await H.openBins(page);
+  await H.dragCells(page, [1, 1], [1, 1]);
+  await settle(page);
+  await page.click('#stepWhole');
+  await page.keyboard.press('ArrowRight');
+  expect((await binAt(page)).at).toEqual([[2, 1, 1, 1]]);
+});

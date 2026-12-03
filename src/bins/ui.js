@@ -2737,6 +2737,8 @@ function noteSettingsEdit(bins, t, nu, nv) {
    which is where it will be seen when you go back. Same push, named target. */
 function pushDrawerUndo() { pushOn(undoStack, redoStack, drawerSnap()); }
 function applySnap(snap) {
+  // a menu open on a bin the step is about to replace or take away would be about nothing
+  closeMenu();
   const o = JSON.parse(snap);
   /* A loose bin's history holds only the bin. Nothing about the drawer is restored,
      because nothing about the drawer was captured — that is the separation working. */
@@ -5806,6 +5808,22 @@ function duplicateSelected() {
     }
 }
 
+/* Whether the focus is where it is because of a pointer press, not because the keyboard
+   went there. A button pressed with the mouse keeps the focus, and the arrows after it are
+   still meant for the bin selected on the map: press "Half cells", then nudge. Tab ends it,
+   since from then on the focus is the keyboard's own. */
+let pointerFocus = false;
+addEventListener('pointerdown', () => { pointerFocus = true; }, true);
+addEventListener('keydown', (e) => { if (e.key === 'Tab') pointerFocus = false; }, true);
+/* Arrows, Delete and Backspace are the selected bin's keys, unless they were typed at a
+   control that has a use for them. The right-click menu takes the arrows to move down its
+   list: the bin moved as well, and Delete there removed it while the menu stayed up, with
+   items that then threw. A button, link or heading toggle the keyboard has reached owns
+   them too: with focus on "Add a layer", ArrowRight moved the bin a cell, and Backspace
+   on "Whole cells" deleted it. */
+const keyIsTheControls = (t) => !!t && !!t.closest && (!!t.closest('#ctxmenu') ||
+  (!pointerFocus && !!t.closest('button, a, summary, [role="menuitem"]')));
+
 /* None of these keys reach the drawer while a dialog is open. The drawer behind it is
    not what you are working on: Ctrl+Z on a button in the Drawers dialog took back a
    step of the layout out of sight, and the dialog's Save then stored the layout as it
@@ -5841,6 +5859,7 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault(); closeSheet(); return;
   }
   if (selected < 0) return;
+  if (keyIsTheControls(t)) return;
   const b = B()[selected];
   if (e.key === 'Delete' || e.key === 'Backspace') {
     e.preventDefault(); pushUndo();
@@ -6125,7 +6144,7 @@ $('markNoneDone').addEventListener('click', markAll(false));
  * Built on open rather than kept in the markup, since half the entries depend on which
  * bin was clicked — which layers it could move to, and whether it is already printed.
  */
-let ctxFor = null;                     // { layer, index } while the menu is open
+let ctxFor = null;                     // { layer, index, bin } while the menu is open
 function closeMenu() {
   const m = $('ctxmenu');
   if (!m.hidden) { m.hidden = true; m.innerHTML = ''; }
@@ -6135,7 +6154,14 @@ function menuItem(label, fn, opts) {
   const b = document.createElement('button');
   b.type = 'button'; b.textContent = label; b.setAttribute('role', 'menuitem');
   if (opts && opts.disabled) b.disabled = true;
-  else b.addEventListener('click', () => { closeMenu(); fn(); });
+  /* Acted on only if the bin it was opened for is still where it was. Anything that
+     changes the layout while the menu is up (an Undo, a redo) closes it (applySnap), so
+     this is the second lock on the same door: an item run on a bin that has gone threw. */
+  else b.addEventListener('click', () => {
+    const live = !!ctxFor && !!layers[ctxFor.layer] && layers[ctxFor.layer].bins[ctxFor.index] === ctxFor.bin;
+    closeMenu();
+    if (live) fn();
+  });
   return b;
 }
 function openMenu(clientX, clientY, layerIdx, idx) {
@@ -6143,7 +6169,7 @@ function openMenu(clientX, clientY, layerIdx, idx) {
   const m = $('ctxmenu');
   const b = layers[layerIdx].bins[idx];
   if (!b) return;
-  ctxFor = { layer: layerIdx, index: idx };
+  ctxFor = { layer: layerIdx, index: idx, bin: b };
 
   const head = document.createElement('div');
   head.className = 'head';
