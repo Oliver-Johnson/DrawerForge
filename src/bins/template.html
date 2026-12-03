@@ -92,7 +92,7 @@ try {
 <!-- Right-click menu for a bin, on the map and in the preview. Built fresh each time
      it opens, because half its entries depend on the bin under the cursor — which layer
      it can move to, and whether it is already marked printed. -->
-<div id="ctxmenu" class="ctxmenu" role="menu" hidden></div>
+<div id="ctxmenu" class="ctxmenu" role="menu" aria-label="Bin actions" hidden></div>
 <!-- On a phone the page is one long column: the panels, then the map, the preview, the
      tables and the download, and getting from the settings to the map and back was a long
      scroll each way. This bar comes down at the top of the screen there once the header
@@ -123,6 +123,9 @@ try {
        changed. A mode that hides half the page has to announce itself; it does not have
        to narrate. -->
   <p id="focusSay" class="offscreen" role="status"></p>
+  <!-- What the keyboard's cursor on the drawer map is on, and what a key did there: a cursor
+       drawn in SVG is nowhere a screen reader can look. -->
+  <p id="mapKeySay" class="offscreen" role="status"></p>
   <div class="fbacts">
     <button type="button" class="ghost" id="focusUndo">Undo</button>
     <button type="button" class="ghost" id="focusRedo">Redo</button>
@@ -475,7 +478,7 @@ try {
        there it has about 150 px above the fold to spare, and a row of its own took 50 of
        them. -->
   <div class="maptools" style="padding:10px 14px 0">
-    <div class="seg" id="layerTabs"></div>
+    <div class="seg" id="layerTabs" role="group" aria-label="Layers"></div>
     <div class="steps">
       <span class="hint" id="stepsLabel">Steps</span>
       <div class="seg" role="group" aria-labelledby="stepsLabel">
@@ -487,7 +490,18 @@ try {
   <!-- The map and the preview both start with a label describing an empty drawer;
        drawMap and showScene rewrite it from the real state on every draw, so it says
        what is actually there rather than what the markup guessed. -->
-  <div id="fillwrap"><svg id="fillmap" role="img" aria-label="Drawer layout map, loading"></svg></div>
+  <!-- One tab stop with a cursor cell inside it (the map from the keyboard, in ui.js), so an
+       application, not a picture: a role="img" that carries every interaction tells a screen
+       reader there is nothing to operate. Its label is rewritten on every draw, and what the
+       cursor is on is said in #mapKeySay. -->
+  <div id="fillwrap"><svg id="fillmap" role="application" tabindex="0" aria-describedby="mapKeys" aria-label="Drawer layout map, loading"></svg>
+    <!-- Laid over an empty map (drawMapPrompt). The text lets every press through to the map;
+         only the button takes one. -->
+    <div id="mapPrompt" class="mapprompt" hidden>
+      <p>Drag across the grid to place a bin</p>
+      <button type="button" id="mapPromptSize" class="more">Set your real drawer size under 01 Drawer &amp; grid</button>
+    </div>
+  </div>
   <!-- The map has a front and a back and said so nowhere but the last sentence of a
        paragraph of help below it. The cut map on the baseplates page has carried this
        marker from the start; the two maps share the convention, so they share the
@@ -536,6 +550,7 @@ try {
       <button class="ghost" id="delLayer">Remove this layer</button>
     </div>
     <div class="hint haskeys">Keys: <b>Del</b> removes the selected bin, <b>arrows</b> nudge it, <b>shift+arrows</b> resize it, <b>Ctrl+D</b> duplicates, <b>Ctrl+Z</b> / <b>Ctrl+Shift+Z</b> undo and redo.</div>
+    <div class="hint haskeys" id="mapKeys">On the map from the keyboard: <b>Tab</b> to it, then the <b>arrows</b> move a cursor over the cells. <b>Enter</b> places a bin at the cursor, or picks up the bin that is there so the keys above move, resize and delete it, and <b>Enter</b> or <b>Esc</b> puts it down. <b>Shift+F10</b> opens its menu.</div>
   </div>
 </div>
 

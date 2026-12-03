@@ -245,3 +245,43 @@ test('a button pressed with the mouse still lets the arrows move the selected bi
   await page.keyboard.press('ArrowRight');
   expect((await binAt(page)).at).toEqual([[2, 1, 1, 1]]);
 });
+/* ---- the menu's own keyboard use -------------------------------------------------- */
+
+test('Escape and a chosen item hand focus back to where the menu was opened from', async ({ page }) => {
+  const errors = await H.openBins(page);
+  await H.dragCells(page, [1, 1], [1, 1]);
+  await settle(page);
+  const opener = () => page.evaluate(() => document.activeElement && document.activeElement.id);
+
+  await rightClickOnBin(page, 1, 1);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#ctxmenu')).toBeHidden();
+  expect(await opener(), 'Escape left the page with nothing focused').toBe('fillmap');
+
+  await rightClickOnBin(page, 1, 1);
+  await page.keyboard.press('Enter');                  // Mark as printed
+  await expect(page.locator('#ctxmenu')).toBeHidden();
+  expect(await page.evaluate(() => B()[0].done)).toBe(true);
+  expect(await opener(), 'an item left the focus on a button that was removed').toBe('fillmap');
+  expect(errors).toEqual([]);
+});
+
+test('the menu has a name, Tab leaves it, and the item with focus has an outline', async ({ page }) => {
+  await H.openBins(page);
+  await H.dragCells(page, [1, 1], [1, 1]);
+  await settle(page);
+  await rightClickOnBin(page, 1, 1);
+
+  await expect(page.locator('#ctxmenu')).toHaveAttribute('aria-label', 'Bin actions');
+  // the background it gets on focus is 1.12:1 against the menu: the outline is what shows it
+  const ring = await page.evaluate(() => {
+    const cs = getComputedStyle(document.activeElement);
+    return { style: cs.outlineStyle, width: parseFloat(cs.outlineWidth) };
+  });
+  expect(ring.style).not.toBe('none');
+  expect(ring.width).toBeGreaterThanOrEqual(2);
+
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#ctxmenu'), 'Tab walked round the menu instead of leaving it').toBeHidden();
+  expect(await page.evaluate(() => !!document.activeElement.closest('#ctxmenu'))).toBe(false);
+});
