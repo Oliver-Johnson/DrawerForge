@@ -345,3 +345,39 @@ for (const [w, h] of [[2300, 1000], [3440, 1440], [5120, 1440]]) {
       expect(errors).toEqual([]);
     });
 }
+
+/* ---- a warning with a link in it is one sentence ------------------------------------- */
+
+/* The row is a flex box (the icon, then the text), and every child node of it became a flex
+   item: the leftover-space warning is text, a link and a full stop, so it laid out as three
+   columns, the sentence cut short, the link on its own and a stray full stop. It is the most
+   common warning on the page, since a drawer is nearly never a whole number of cells. The
+   bins page already wraps its text in one span; this holds the baseplates page to the same. */
+for (const [w, h] of [[1440, 1000], [390, 844]]) {
+  test(`a warning that carries a link reads as one sentence, at ${w}×${h}`, async ({ page }) => {
+    await page.setViewportSize({ width: w, height: h });
+    await H.forgetSaved(page);
+    // 330 mm is 36 mm over seven cells: the leftover warning, with its link to the guide
+    const errors = await openPlatesAt(page, '#w=330&d=306');
+    const s = await page.evaluate(() => {
+      const row = [...document.querySelectorAll('#warnings .w')]
+        .find((e) => e.textContent.includes('Leftover space'));
+      if (!row) return null;
+      const link = row.querySelector('a');
+      const text = row.firstElementChild;
+      const box = (el) => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
+      return { nodes: [...row.childNodes].filter((n) => n.nodeType === 1 || n.textContent.trim()).length,
+               linkInside: !!text && text.contains(link), link: box(link), text: text && box(text),
+               tail: row.lastChild.textContent };
+    });
+    expect(s, 'fixture: the drawer must raise the leftover warning').not.toBeNull();
+    expect(s.nodes, 'the row has more than one thing to lay out beside its icon').toBe(1);
+    expect(s.linkInside, 'the link sits outside the sentence').toBe(true);
+    // inside the sentence's own box, not in a column of its own to the right of it
+    expect(s.link.l).toBeGreaterThanOrEqual(s.text.l - 0.5);
+    expect(s.link.r).toBeLessThanOrEqual(s.text.r + 0.5);
+    expect(s.link.t).toBeGreaterThanOrEqual(s.text.t - 0.5);
+    expect(s.link.b).toBeLessThanOrEqual(s.text.b + 0.5);
+    expect(errors).toEqual([]);
+  });
+}
