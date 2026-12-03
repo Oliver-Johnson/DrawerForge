@@ -316,14 +316,15 @@ test('a change still waiting to build goes to Bins and the guide at the plate\'s
       const low = await pieceH(page);
       expect(tall, 'fixture: magnets must make the plate taller').toBeGreaterThan(low + 1);
       // the tick and the click in one go, so the rebuild cannot land between them
-      const [, before] = await Promise.all([page.waitForURL(at), page.evaluate((link) => {
+      const [, left] = await Promise.all([page.waitForURL(at), page.evaluate((link) => {
         document.getElementById('magnets').click();
-        const before = builds[layout.pieces[0].id].meta.H;
+        // the tick dropped the plate it was built to, so the height handed over below can
+        // only be worked out from the settings
+        const left = Object.keys(builds).length;
         document.getElementById(link).click();
-        return before;
+        return left;
       }, link)]);
-      expect(before, `${link}: fixture: followed with the plate before the tick still built`)
-        .toBe(low);
+      expect(left, `${link}: fixture: followed before the plate with the tick was built`).toBe(0);
       expect(phOf(page.url()), `${link}: the height handed over`).toBe(tall.toFixed(2));
       if (link === 'toBins') {
         await binsReady(page);
