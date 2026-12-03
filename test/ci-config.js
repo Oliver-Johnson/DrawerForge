@@ -8,18 +8,20 @@
  *   - a token that can write, and a checkout that leaves it in .git/config for every later
  *     step (npm packages included) to read, is more access than a test run has any use for.
  *   - no job timeout means a hung test holds a runner for six hours.
- *   - the ruleset on main requires the checks `check` and `ui`. Renaming either one, or
- *     letting either pass when a job it waits for was skipped, turns "green" into a guess.
+ *   - the ruleset on main requires the checks `check` and `ui`. Renaming either one, letting
+ *     it be skipped, or hollowing out what it does turns "green" into a guess.
  *   - a push to main must never be cancelled: the indexnow job diffs that push alone.
  *   - the UI suite is split into shards; one dropped from the list is a fifth of the suite
- *     silently not running.
+ *     silently not running, and a shard that finds no tests passes.
+ *   - anything that lets a failing job or step still count as a pass.
  *   - `npm test` and the workflow list the same checks by hand, and drift apart quietly.
  *
  * There is no YAML library here (the quick CI job installs nothing), so the workflow is read
  * line by line. It is written in the plain block style this expects, and anything this
- * cannot read is reported rather than skipped. After checking the real files the checks are
- * run again on copies of the workflow with one rule broken each, which must all be
- * caught: a check that passes everything would look exactly the same as one that works.
+ * cannot read, or does not know the meaning of, is reported rather than skipped. After
+ * checking the real files the checks are run again on copies of the workflow with one rule
+ * broken each, which must all be caught: a check that passes everything would look exactly
+ * the same as one that works.
  *
  *   node test/ci-config.js                  every workflow and .github/dependabot.yml
  *   node test/ci-config.js some/build.yml   one file, treated as build.yml (to see what a
@@ -28,6 +30,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const shard = require('./ci-shard.js');
 
 const ROOT = path.join(__dirname, '..');
 const WORKFLOWS = path.join(ROOT, '.github', 'workflows');
@@ -39,6 +42,22 @@ const REQUIRED = ['check', 'ui'];
 /* jobs allowed to sit outside both aggregates: indexnow runs after them, and the report
    job only exists to explain a failed shard */
 const UNGATED = ['indexnow', 'ui-report'];
+/* what an aggregate does, to the letter: it passes only if every job it waits for says
+   `success`, and only if there was at least one */
+const AGGREGATE_ENV = "${{ join(needs.*.result, ' ') }}";
+const AGGREGATE_RUN = [
+  'echo "jobs waited for: $RESULTS"',
+  '[ -n "$RESULTS" ] || exit 1',
+  'for r in $RESULTS; do [ "$r" = success ] || exit 1; done',
+].join('\n');
+
+/* The keys this reader knows the meaning of. Anything else on a job or a step could change
+   what a pass means (continue-on-error, a job-level permissions or concurrency, a matrix
+   exclude, a step that never runs), so it is reported until someone decides it is fine. */
+const JOB_KEYS = ['name', 'runs-on', 'timeout-minutes', 'needs', 'if', 'env', 'strategy', 'steps'];
+const STEP_KEYS = ['name', 'id', 'uses', 'with', 'run', 'env'];
+const STRATEGY_KEYS = ['fail-fast', 'matrix'];
+const MATRIX_KEYS = ['shard'];
 
 /* ---- reading the workflow ---- */
 
@@ -56,9 +75,26 @@ const block = (lines, key) => {
 
 const stripComment = (v) => v.replace(/\s+#.*$/, '').trim();
 
+/* the `key:` lines of a block at one indent, in order */
+const keysAt = (lines, indent) => lines.map((l) => new RegExp(`^ {${indent}}([A-Za-z][\\w-]*):`).exec(l)).filter(Boolean).map((m) => m[1]);
+
+/* `key: value` pairs one level under `name:` (an env or with block) in a run of lines */
+const mapUnder = (lines, name, indent) => {
+  const at = lines.findIndex((l) => new RegExp(`^ {${indent}}${name}:\\s*$`).test(l));
+  const out = {};
+  if (at < 0) return out;
+  for (let i = at + 1; i < lines.length && new RegExp(`^ {${indent + 2}}\\S`).test(lines[i]); i++) {
+    const m = new RegExp(`^ {${indent + 2}}([\\w-]+):[ \\t]*(.*)$`).exec(lines[i]);
+    if (m) out[m[1]] = stripComment(m[2]);
+  }
+  return out;
+};
+
 const parseStep = (lines) => {
   const text = lines.join('\n');
-  const step = { uses: null, pin: null, comment: null, run: null, withKeys: {} };
+  // the first key shares the line with the dash; the rest sit eight spaces in
+  const step = { uses: null, pin: null, comment: null, run: null, keys: [], withKeys: mapUnder(lines, 'with', 8), env: mapUnder(lines, 'env', 8) };
+  step.keys = [/^ {6}- ([A-Za-z][\w-]*):/.exec(lines[0]), ...lines.slice(1).map((l) => /^ {8}([A-Za-z][\w-]*):/.exec(l))].filter(Boolean).map((m) => m[1]);
   const u = /^(?: {6}- | {8})uses:[ \t]*(\S+)(?:[ \t]+#[ \t]*(\S+))?/m.exec(text);
   if (u) {
     step.uses = u[1];
@@ -75,25 +111,26 @@ const parseStep = (lines) => {
       step.run = stripComment(r[1]);
     }
   }
-  const w = lines.findIndex((l) => /^ {8}with:\s*$/.test(l));
-  if (w >= 0) {
-    for (let i = w + 1; i < lines.length && /^ {10}\S/.test(lines[i]); i++) {
-      const m = /^ {10}([\w-]+):[ \t]*(.*)$/.exec(lines[i]);
-      if (m) step.withKeys[m[1]] = stripComment(m[2]);
-    }
-  }
   return step;
 };
 
 const parseJob = (name, lines) => {
   const text = lines.join('\n');
-  const job = { name, timeout: null, needs: [], if: null, shards: null, steps: [] };
+  const job = { name, timeout: null, needs: [], if: null, shards: null, steps: [], keys: keysAt(lines, 4), env: mapUnder(lines, 'env', 4), strategyKeys: [], matrixKeys: [] };
   const t = /^ {4}timeout-minutes:[ \t]*(\d+)[ \t]*$/m.exec(text);
   if (t) job.timeout = Number(t[1]);
   const n = /^ {4}needs:[ \t]*(.+?)[ \t]*$/m.exec(text);
-  if (n) job.needs = n[1].replace(/^\[|\]$/g, '').split(',').map((s) => s.trim()).filter(Boolean);
+  if (n) job.needs = n[1].replace(/^\[|\]$/g, '').split(',').map((s) => stripComment(s)).filter(Boolean);
   const i = /^ {4}if:[ \t]*(.+?)[ \t]*$/m.exec(text);
   if (i) job.if = i[1];
+  const sAt = lines.findIndex((l) => /^ {4}strategy:\s*$/.test(l));
+  if (sAt >= 0) {
+    const strat = [];
+    for (let k = sAt + 1; k < lines.length && /^ {5}|^\s*$/.test(lines[k]); k++) strat.push(lines[k]);
+    job.strategyKeys = keysAt(strat, 6);
+    const mAt = strat.findIndex((l) => /^ {6}matrix:\s*$/.test(l));
+    if (mAt >= 0) job.matrixKeys = keysAt(strat.slice(mAt + 1), 8);
+  }
   const s = /^ {8}shard:[ \t]*\[([^\]]*)\]/m.exec(text);
   if (s) job.shards = s[1].split(',').map((x) => Number(x.trim()));
   const at = lines.findIndex((l) => /^ {4}steps:\s*$/.test(l));
@@ -111,23 +148,53 @@ const parseWorkflow = (raw) => {
   const lines = raw.replace(/\r/g, '').split('\n');
   const jobsBlock = block(lines, 'jobs');
   const jobs = {};
+  const unreadable = [];
   if (jobsBlock) {
     let cur = null;
     for (const l of jobsBlock.body) {
       const h = /^ {2}([A-Za-z0-9_-]+):\s*$/.exec(l);
-      if (h) { cur = { name: h[1], lines: [] }; jobs[h[1]] = cur; } else if (cur) cur.lines.push(l);
+      if (h) {
+        cur = { name: h[1], lines: [] };
+        if (jobs[h[1]]) unreadable.push(`job ${h[1]} appears twice`);
+        jobs[h[1]] = cur;
+      } else if (/^ {2}\S/.test(l) && !/^ {2}#/.test(l)) {
+        // a line at job level that is not a plain `name:`, such as `name: # note`, which
+        // GitHub reads as a job and this would fold into the one above
+        unreadable.push(`cannot read the job header ${JSON.stringify(l.trim())}: write each as a bare \`name:\` line`);
+      } else if (cur) cur.lines.push(l);
     }
     for (const k of Object.keys(jobs)) jobs[k] = parseJob(k, jobs[k].lines);
   }
-  return { permissions: block(lines, 'permissions'), concurrency: block(lines, 'concurrency'), jobs };
+  return { permissions: block(lines, 'permissions'), concurrency: block(lines, 'concurrency'), jobs, unreadable };
 };
 
 /* ---- the rules ---- */
 
 const everyStep = (wf) => Object.values(wf.jobs).flatMap((j) => j.steps.map((s) => ({ job: j.name, step: s })));
+const dupes = (list) => list.filter((k, i) => list.indexOf(k) !== i);
 
 /* rules for every workflow file */
 const GENERAL = {
+  'the workflow was readable': (wf) => {
+    const out = [...wf.unreadable];
+    if (!Object.keys(wf.jobs).length) out.push('no jobs found: this check reads plain block-style YAML');
+    for (const j of Object.values(wf.jobs)) {
+      if (!j.steps.length) out.push(`${j.name}: no steps found: this check reads plain block-style YAML`);
+      for (const k of dupes(j.keys)) out.push(`${j.name}: \`${k}:\` is given twice`);
+      for (const k of j.keys.filter((x) => !JOB_KEYS.includes(x))) out.push(`${j.name}: \`${k}:\` is not a job key this check understands`);
+      for (const k of j.strategyKeys.filter((x) => !STRATEGY_KEYS.includes(x))) out.push(`${j.name}: strategy \`${k}:\` is not understood`);
+      for (const k of j.matrixKeys.filter((x) => !MATRIX_KEYS.includes(x))) out.push(`${j.name}: matrix \`${k}:\` is not understood (an exclude or include changes which shards run)`);
+      j.steps.forEach((s, i) => {
+        for (const k of dupes(s.keys)) out.push(`${j.name}: step ${i + 1} has \`${k}:\` twice`);
+        for (const k of s.keys.filter((x) => !STEP_KEYS.includes(x))) {
+          // a step condition is only understood on the artifact uploads, which run on failure on purpose
+          if (k === 'if' && /^actions\/upload-artifact@/.test(s.uses || '')) continue;
+          out.push(`${j.name}: step ${i + 1} has \`${k}:\`, which this check does not understand (it can stop a step counting or running)`);
+        }
+      });
+    }
+    return out;
+  },
   'the token can only read': (wf) => {
     const p = wf.permissions;
     if (!p) return ['no top-level `permissions:` block, so the token gets the repository default'];
@@ -148,8 +215,6 @@ const GENERAL = {
     .filter((x) => /^actions\/checkout@/.test(x.step.uses || '') && x.step.withKeys['persist-credentials'] !== 'false')
     .map((x) => `${x.job}: checkout without \`persist-credentials: false\``),
   'every job has a timeout': (wf) => Object.values(wf.jobs).filter((j) => !(j.timeout > 0)).map((j) => `${j.name}: no timeout-minutes`),
-  'the workflow was readable': (wf) => !Object.keys(wf.jobs).length ? ['no jobs found: this check reads plain block-style YAML'] :
-    Object.values(wf.jobs).filter((j) => !j.steps.length).map((j) => `${j.name}: no steps found: this check reads plain block-style YAML`),
 };
 
 /* rules for build.yml only */
@@ -157,8 +222,11 @@ const BUILD_RULES = {
   'the jobs the ruleset requires exist, and cannot be skipped into a pass': (wf) => REQUIRED.flatMap((n) => {
     const j = wf.jobs[n];
     if (!j) return [`no job named \`${n}\`: the ruleset on main requires a check by that name`];
-    return /^\$\{\{\s*always\(\)\s*\}\}$/.test(j.if || '') ? [] :
-      [`${n}: must have \`if: \${{ always() }}\`, or a failed job before it leaves it skipped, and a skipped check counts as passed`];
+    const out = [];
+    if (!/^\$\{\{\s*always\(\)\s*\}\}$/.test(j.if || '')) out.push(`${n}: must have \`if: \${{ always() }}\`, or a failed job before it leaves it skipped, and a skipped check counts as passed`);
+    if (j.env.RESULTS !== AGGREGATE_ENV) out.push(`${n}: env RESULTS must be exactly \`${AGGREGATE_ENV}\``);
+    if (j.steps.length !== 1 || j.steps[0].run !== AGGREGATE_RUN) out.push(`${n}: must have the one step that fails unless every job it waits for succeeded, exactly:\n${AGGREGATE_RUN.replace(/^/gm, '    ')}`);
+    return out;
   }),
   'every job is waited for by check or ui': (wf) => {
     const waited = new Set(REQUIRED.flatMap((n) => (wf.jobs[n] ? wf.jobs[n].needs : [])));
@@ -179,16 +247,25 @@ const BUILD_RULES = {
     if (!/^ {2}cancel-in-progress:[ \t]*\$\{\{\s*github\.event_name == 'pull_request'\s*\}\}[ \t]*$/m.test(body)) out.push("cancel-in-progress must be exactly `${{ github.event_name == 'pull_request' }}`");
     return out;
   },
-  'the shards add up to the whole suite': (wf) => Object.values(wf.jobs).filter((j) => j.shards).flatMap((j) => {
+  'the shards add up to the whole suite, and none can run nothing': (wf) => Object.values(wf.jobs).filter((j) => j.shards).flatMap((j) => {
     const n = j.shards.length;
     const out = [];
     if (j.shards.some((v, i) => v !== i + 1)) out.push(`${j.name}: shard list ${JSON.stringify(j.shards)} is not 1..${n}`);
-    const runs = j.steps.filter((s) => /--shard=/.test(s.run || ''));
-    if (!runs.length) out.push(`${j.name}: no step passes --shard`);
-    for (const s of runs) {
-      const m = /--shard=\$\{\{\s*matrix\.shard\s*\}\}\/(\d+)/.exec(s.run);
-      if (!m) out.push(`${j.name}: --shard is not of the form \${{ matrix.shard }}/${n}`);
-      else if (Number(m[1]) !== n) out.push(`${j.name}: runs --shard=…/${m[1]} but the matrix has ${n} shards`);
+    const runs = j.steps.map((s, i) => ({ i, run: s.run || '', env: s.env }));
+    const pick = runs.filter((r) => /ci-shard\.js/.test(r.run));
+    const test = runs.filter((r) => /playwright test\b/.test(r.run));
+    if (runs.some((r) => /--shard\b/.test(r.run))) out.push(`${j.name}: Playwright's own --shard on top of the dealt tests would run only the tests both pick`);
+    if (pick.length !== 1) out.push(`${j.name}: needs exactly one step that runs test/ci-shard.js`);
+    for (const r of pick) {
+      const m = /^node test\/ci-shard\.js \$\{\{\s*matrix\.shard\s*\}\} (\d+) --check > shard-filters\.txt$/.exec(r.run);
+      if (!m) out.push(`${j.name}: the pick step must be \`node test/ci-shard.js \${{ matrix.shard }} ${n} --check > shard-filters.txt\` (--check makes it verify what it dealt)`);
+      else if (Number(m[1]) !== n) out.push(`${j.name}: deals into ${m[1]} shards but the matrix has ${n}`);
+    }
+    if (test.length !== 1) out.push(`${j.name}: needs exactly one step that runs \`playwright test\``);
+    for (const r of test) {
+      if (!/^npx playwright test \$\(cat shard-filters\.txt\) /.test(r.run)) out.push(`${j.name}: the test step must run \`playwright test $(cat shard-filters.txt)\`, or it runs the whole suite in every shard`);
+      if (pick.length === 1 && pick[0].i > r.i) out.push(`${j.name}: the tests are picked after they run`);
+      if (!/^report-\$\{\{\s*matrix\.shard\s*\}\}\.zip$/.test(r.env.PLAYWRIGHT_BLOB_OUTPUT_NAME || '')) out.push(`${j.name}: PLAYWRIGHT_BLOB_OUTPUT_NAME must be report-\${{ matrix.shard }}.zip, or the shards' reports overwrite one another`);
     }
     return out;
   }),
@@ -224,6 +301,23 @@ const dependabotRule = (text) => {
     const b = blocks.find((x) => new RegExp(`^package-ecosystem:[ \\t]*${eco}\\b`, 'm').test(x));
     if (!b) out.push(`dependabot does not watch ${eco}`);
     else if (!/^[ \t]+interval:[ \t]*monthly\b/m.test(b)) out.push(`dependabot checks ${eco} on a schedule other than monthly`);
+  }
+  return out;
+};
+
+/* what test/ci-shard.js promises, on made-up lists (it needs Playwright for the real one) */
+const dealRule = () => {
+  const out = [];
+  const units = Array.from({ length: 23 }, (_, i) => ({ place: `f${i}`, tests: 1 + (i % 3) }));
+  for (const n of [1, 5, 8]) {
+    const seen = [];
+    for (let k = 1; k <= n; k++) seen.push(...shard.plan(units, k, n).map((u) => u.place));
+    if (seen.length !== units.length || new Set(seen).size !== units.length) out.push(`dealing 23 places into ${n} shards loses or repeats one`);
+    const sizes = Array.from({ length: n }, (_, k) => shard.plan(units, k + 1, n).length);
+    if (Math.max(...sizes) - Math.min(...sizes) > 1) out.push(`dealing 23 places into ${n} shards is uneven: ${sizes}`);
+  }
+  for (const [what, args] of [['no tests at all', [[], 1, 5]], ['more shards than places', [units.slice(0, 3), 4, 5]], ['a shard number out of range', [units, 6, 5]]]) {
+    try { shard.plan(...args); out.push(`ci-shard.js accepts ${what}, and a shard that runs nothing passes`); } catch (e) { /* refused, as it must be */ }
   }
   return out;
 };
@@ -275,10 +369,12 @@ for (const f of files) {
   }
 }
 if (!buildText) { console.log(`no ${BUILD} found in ${WORKFLOWS}`); process.exit(1); }
+const dl = dealRule();
+line('test/ci-shard.js deals every test once and refuses to run nothing', !dl.length, dl.join('; '));
 
 /* The same checks, each against a copy with one rule broken. Every one has to be caught,
    or a clean result above says nothing. */
-if (clean) {
+if (clean && !dl.length) {
   console.log('\nthe checks catch what they are for');
   const swap = (from, to) => (t) => {
     if (!t.includes(from)) throw new Error(`self-test is out of date: ${JSON.stringify(from)} is no longer in the workflow`);
@@ -293,13 +389,27 @@ if (clean) {
     ['a checkout that keeps credentials', swap('        with:\n          persist-credentials: false\n', ''), /persist-credentials/],
     ['a job with no timeout', swap('    timeout-minutes: 10\n', ''), /no timeout/],
     ['the check aggregate that can be skipped', swap('  check:\n    if: ${{ always() }}\n', '  check:\n'), /always/],
+    ['a check aggregate that never looks at the results', swap('          for r in $RESULTS; do [ "$r" = success ] || exit 1; done\n', ''), /fails unless every job/],
+    ['a check aggregate that ignores a failure', swap('[ "$r" = success ] || exit 1; done', '[ "$r" = success ] || true; done'), /fails unless every job/],
+    ['an aggregate that passes with nothing to wait for', swap('          [ -n "$RESULTS" ] || exit 1\n', ''), /fails unless every job/],
+    ['an aggregate reading the wrong results', swap("RESULTS: ${{ join(needs.*.result, ' ') }}", "RESULTS: ${{ join(needs.fast.result, ' ') }}"), /env RESULTS/],
     ['no job named ui', swap('\n  ui:\n', '\n  ui-done:\n'), /no job named `ui`/],
     ['a job nobody waits for', (t) => `${t.trimEnd()}\n\n  extra:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - run: echo hi\n`, /not waited for/],
+    ['a job header with a comment on it, folded into the job above', swap('  plate-audit:\n', '  plate-audit: # slow\n'), /job header/],
     ['indexnow that no longer waits for ui', swap('    needs: [check, ui]\n', '    needs: [check]\n'), /indexnow does not need ui/],
     ['a push to main that can be cancelled', swap("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", 'cancel-in-progress: true'), /cancel-in-progress/],
     ['a group shared by every push to main', swap(' || github.run_id }}', ' || github.ref }}'), /run_id/],
-    ['a shard count that disagrees with the matrix', swap('/5 --reporter', '/4 --reporter'), /matrix has 5/],
+    ['a shard count that disagrees with the matrix', swap('ci-shard.js ${{ matrix.shard }} 5 --check', 'ci-shard.js ${{ matrix.shard }} 4 --check'), /matrix has 5/],
     ['a shard missing from the matrix', swap('shard: [1, 2, 3, 4, 5]', 'shard: [1, 2, 3, 4]'), /shard/],
+    ['a shard that is not verified after it is dealt', swap(' --check > shard-filters.txt', ' > shard-filters.txt'), /--check/],
+    ['a test step that ignores the dealt tests', swap('npx playwright test $(cat shard-filters.txt) ', 'npx playwright test '), /whole suite/],
+    ["Playwright's own --shard on top of the dealt tests", swap('npx playwright test $(cat shard-filters.txt) ', 'npx playwright test $(cat shard-filters.txt) --shard=1/5 '), /--shard/],
+    ['shard reports that overwrite one another', swap('PLAYWRIGHT_BLOB_OUTPUT_NAME: report-${{ matrix.shard }}.zip', 'PLAYWRIGHT_BLOB_OUTPUT_NAME: report.zip'), /overwrite/],
+    ['a matrix exclude', swap('        shard: [1, 2, 3, 4, 5]\n', '        shard: [1, 2, 3, 4, 5]\n        exclude:\n          - shard: 3\n'), /exclude/],
+    ['continue-on-error on a job', swap('  bin-audit:\n    runs-on: ubuntu-latest\n', '  bin-audit:\n    runs-on: ubuntu-latest\n    continue-on-error: true\n'), /continue-on-error/],
+    ['continue-on-error on a step', swap('      - run: node test/fit-check.js\n', '      - run: node test/fit-check.js\n        continue-on-error: true\n'), /continue-on-error/],
+    ['a test step that never runs', swap('      - run: npx playwright test $(cat shard-filters.txt) --reporter=list,blob\n', '      - run: npx playwright test $(cat shard-filters.txt) --reporter=list,blob\n        if: false\n'), /`if:`/],
+    ['write permissions on one job', swap('  bin-audit:\n    runs-on: ubuntu-latest\n', '  bin-audit:\n    runs-on: ubuntu-latest\n    permissions: write-all\n'), /permissions/],
     ['a check dropped from the fast job', swap('      - run: node test/app-check.js\n', ''), /differ/],
     ['an audit dropped from its job', swap('      - run: node test/plate-audit.js\n', '      - run: echo skipped\n'), /audit jobs/],
   ];

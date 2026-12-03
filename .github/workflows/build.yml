@@ -22,10 +22,10 @@ concurrency:
 # Two names matter more than the rest. The ruleset on main requires the status checks
 # `check` and `ui`, so those two jobs must keep existing under exactly those names.
 # They are small aggregates that wait for the real work, which is spread over several
-# jobs that run side by side (the UI suite in five shards) so a push takes about ten
-# minutes instead of forty-three. The aggregates run `always()` and fail unless every job
+# jobs that run side by side (the UI suite in five shards) instead of one after another,
+# which took forty-three minutes. The aggregates run `always()` and fail unless every job
 # they wait for succeeded: a job skipped because something before it failed would
-# otherwise count as passed.
+# otherwise count as passed, and so would a run somebody cancelled.
 #
 # Every `uses:` is pinned to a commit, with the release it is in the comment, because a
 # tag can be moved to different code after the fact. Dependabot (.github/dependabot.yml)
@@ -118,6 +118,7 @@ jobs:
     steps:
       - run: |
           echo "jobs waited for: $RESULTS"
+          [ -n "$RESULTS" ] || exit 1
           for r in $RESULTS; do [ "$r" = success ] || exit 1; done
 
   # Everything above tests the geometry and the build. This tests the page: place
@@ -125,9 +126,11 @@ jobs:
   # case here is a bug that shipped, because until now nothing but hand-testing
   # would have caught one.
   #
-  # The suite is split into five shards that run at once. Playwright cuts it by test,
-  # not by file (`fullyParallel` is on), so the long files spread evenly. More shards
-  # would not help: the bin audit is the floor, at about nine minutes.
+  # The suite is split into five shards that run at once. Not with `playwright test
+  # --shard=K/5`, which cuts the list into five consecutive slices: the slowest tests
+  # (drawers.spec.js is 43% of the suite's time) sit together in it, and on the first run
+  # one shard took twelve minutes of tests while another took five. test/ci-shard.js deals
+  # the tests out one at a time instead, so every shard gets a share of every file.
   ui-shard:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -144,7 +147,7 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
@@ -156,22 +159,29 @@ jobs:
         run: |
           for i in 1 2 3; do
             npx playwright install --with-deps chromium && exit 0
-            sleep $((i * 15))
+            if [ "$i" -lt 3 ]; then sleep $((i * 15)); fi
           done
           exit 1
+      # Fails, rather than runs nothing, if no tests are found: a shard that finds none
+      # would pass, and so would `ui`. With --check it also asks Playwright to list what
+      # was dealt and fails unless the count is the same.
+      - name: Pick this shard's tests
+        run: node test/ci-shard.js ${{ matrix.shard }} 5 --check > shard-filters.txt
       # the pages are static and load over file://, so there is no server to start
-      - run: npx playwright test --shard=${{ matrix.shard }}/5 --reporter=list,blob
+      - run: npx playwright test $(cat shard-filters.txt) --reporter=list,blob
+        env:
+          PLAYWRIGHT_BLOB_OUTPUT_NAME: report-${{ matrix.shard }}.zip
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        if: ${{ !cancelled() }}
+        if: ${{ always() }}
         with:
           name: blob-report-${{ matrix.shard }}
           path: blob-report/
           retention-days: 1
 
   # The five shards' reports, joined into the one HTML report there used to be. Only
-  # built when a shard failed, since that is the only time anyone opens it.
+  # built when a shard failed or timed out, since that is the only time anyone opens it.
   ui-report:
-    if: ${{ !cancelled() && needs.ui-shard.result == 'failure' }}
+    if: ${{ !cancelled() && needs.ui-shard.result != 'success' }}
     needs: [ui-shard]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -209,6 +219,7 @@ jobs:
     steps:
       - run: |
           echo "jobs waited for: $RESULTS"
+          [ -n "$RESULTS" ] || exit 1
           for r in $RESULTS; do [ "$r" = success ] || exit 1; done
 
   # Tell the IndexNow engines which pages changed. Bing, Yandex, Seznam, Naver and Yep

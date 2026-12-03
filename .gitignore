@@ -8,6 +8,7 @@ out/
 test-results/
 playwright-report/
 blob-report/
+shard-filters.txt
 *.stl
 *.3mf
 *.log
