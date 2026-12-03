@@ -5,30 +5,56 @@ on:
     branches: [main]
   pull_request:
 
+# Nothing in here writes to the repository, so the token can only read it. A job that
+# ever needs more has to ask for it by name in its own `permissions:` block, where a
+# reviewer will see it.
+permissions:
+  contents: read
+
+# A new push to a pull request replaces the run before it, which then stops costing
+# anything. A push to main is never cancelled: each one has a group of its own (the run
+# id), because the indexnow job below diffs github.event.before..sha for that push alone,
+# and a cancelled run would leave its pages out of every later diff for good.
+concurrency:
+  group: build-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Two names matter more than the rest. The ruleset on main requires the status checks
+# `check` and `ui`, so those two jobs must keep existing under exactly those names.
+# They are small aggregates that wait for the real work, which is spread over several
+# jobs that run side by side (the UI suite in five shards) so a push takes about ten
+# minutes instead of forty-three. The aggregates run `always()` and fail unless every job
+# they wait for succeeded: a job skipped because something before it failed would
+# otherwise count as passed.
+#
+# Every `uses:` is pinned to a commit, with the release it is in the comment, because a
+# tag can be moved to different code after the fact. Dependabot (.github/dependabot.yml)
+# proposes the newer commits, monthly. test/ci-config.js fails if any of this slips.
 jobs:
-  check:
+  # The quick checks: every one takes seconds.
+  fast:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: '22'
       # Fails if index.html is out of date with src/, if either script block has a
       # syntax error, if ui.js references an id the template lacks, or if a
       # display:none element is never un-hidden.
       - run: node build.js --check
-      # Geometry audits: footprint/height against the published spec, zmin >= 0,
-      # real-mesh cross-sections, and bin-to-socket clearance derived independently.
-      - run: node test/bin-audit.js
+      # This workflow's own rules: pinned actions, a read-only token, the two job names
+      # the ruleset requires, a timeout on every job, and that the steps below are
+      # the ones `npm test` runs.
+      - run: node test/ci-config.js
       - run: node test/fit-check.js
       # A bin descending into the lip of the bin below it, at every height rather than
       # at the step heights. The lip is an inset from the outline and the foot comes
       # from the spec, so the two are maintained apart and have to be checked together.
       - run: node test/stack-check.js
-      # Plates are watertight now. Magnets and screws are quarantined by name inside
-      # the audit, which fails if a healthy case regresses or a quarantined one starts
-      # passing without being taken off the list.
-      - run: node test/plate-audit.js
       # A layout travels in the URL hash; it must survive the round trip byte for byte.
       - run: node test/hash-roundtrip.js
       # A part's name in a 3MF is an XML attribute: it has to come back out of the file
@@ -51,28 +77,139 @@ jobs:
       # every page and everything those pages load. Broken, none of it shows online.
       - run: node test/app-check.js
 
+  # Geometry audits: footprint/height against the published spec, zmin >= 0,
+  # real-mesh cross-sections, and bin-to-socket clearance derived independently.
+  # The two audits are the slow part of the node checks, so each has a runner to itself.
+  bin-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '22'
+      - run: node test/bin-audit.js
+
+  # Plates are watertight now. Magnets and screws are quarantined by name inside
+  # the audit, which fails if a healthy case regresses or a quarantined one starts
+  # passing without being taken off the list.
+  plate-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '22'
+      - run: node test/plate-audit.js
+
+  # The required check named `check`: passes only if every job above passed.
+  check:
+    if: ${{ always() }}
+    needs: [fast, bin-audit, plate-audit]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      RESULTS: ${{ join(needs.*.result, ' ') }}
+    steps:
+      - run: |
+          echo "jobs waited for: $RESULTS"
+          for r in $RESULTS; do [ "$r" = success ] || exit 1; done
+
   # Everything above tests the geometry and the build. This tests the page: place
   # bins, carve, merge, resize, and assert what the interface actually did. Every
   # case here is a bug that shipped, because until now nothing but hand-testing
   # would have caught one.
-  ui:
+  #
+  # The suite is split into five shards that run at once. Playwright cuts it by test,
+  # not by file (`fullyParallel` is on), so the long files spread evenly. More shards
+  # would not help: the bin audit is the floor, at about nine minutes.
+  ui-shard:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: '22'
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      # cdn.playwright.dev has answered 403 before (a run died here after 1m45s): the
+      # browser is cached between runs so most never ask for it, and `install` skips a
+      # browser it already has but still fetches the system libraries. A run that does
+      # have to download gets three tries.
+      - name: Install Chromium
+        run: |
+          for i in 1 2 3; do
+            npx playwright install --with-deps chromium && exit 0
+            sleep $((i * 15))
+          done
+          exit 1
       # the pages are static and load over file://, so there is no server to start
-      - run: npx playwright test
-      - uses: actions/upload-artifact@v6
-        if: failure()
+      - run: npx playwright test --shard=${{ matrix.shard }}/5 --reporter=list,blob
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: ${{ !cancelled() }}
+        with:
+          name: blob-report-${{ matrix.shard }}
+          path: blob-report/
+          retention-days: 1
+
+  # The five shards' reports, joined into the one HTML report there used to be. Only
+  # built when a shard failed, since that is the only time anyone opens it.
+  ui-report:
+    if: ${{ !cancelled() && needs.ui-shard.result == 'failure' }}
+    needs: [ui-shard]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PLAYWRIGHT_HTML_OPEN: never
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: blob-report-*
+          path: all-blob-reports
+          merge-multiple: true
+      - run: npx playwright merge-reports --reporter html ./all-blob-reports
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: playwright-report
           path: playwright-report/
           retention-days: 7
+
+  # The required check named `ui`: passes only if every shard passed.
+  ui:
+    if: ${{ always() }}
+    needs: [ui-shard]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      RESULTS: ${{ join(needs.*.result, ' ') }}
+    steps:
+      - run: |
+          echo "jobs waited for: $RESULTS"
+          for r in $RESULTS; do [ "$r" = success ] || exit 1; done
 
   # Tell the IndexNow engines which pages changed. Bing, Yandex, Seznam, Naver and Yep
   # use the protocol; Google does not, and crawls on its own schedule regardless.
@@ -89,11 +226,13 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [check, ui]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0        # the diff is against the push's own base, not HEAD^
-      - uses: actions/setup-node@v5
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: '22'
       - name: Submit the pages this push changed
