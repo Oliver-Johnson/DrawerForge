@@ -5150,6 +5150,49 @@ function checkManifold(polys) {
   return { edges: edges.size, bad, tris: tris.length };
 }
 
+/* How many edges of a mesh are open: used by an odd number of its triangles, which is a
+   gap in the surface. The page asks this of every piece it builds, and asks it rather than
+   checkManifold, which counts every edge not used exactly twice: a plate with corner
+   pockets has dozens used four times by design, where the bosses of neighbouring cells
+   abut (test/plate-audit.js quarantines them by name), and a warning on those would be on
+   every such plate. An edge used four times is two closed shells touching; an edge used
+   once or three times is a hole.
+
+   The edges are keyed exactly as checkManifold keys them, each point to a thousandth, so
+   the two agree on which edges there are. It is a few times quicker, since it runs on
+   every piece the page builds: each point is welded to a number once, and each edge is
+   keyed by its two numbers rather than by a string of six. Two numbers share a key only
+   past 2^26 points, about 80 times the most a piece the page builds can have (576 cells,
+   about 1,500 points a cell with corner pockets, magnets and screws).
+
+   And only a polygon's outline is walked. polysToTriangles fans each polygon from its
+   first point, so every diagonal of the fan is used by the two triangles either side of
+   it and every side of the outline by one: the diagonals never change whether an edge is
+   used an odd number of times, welded points or not, so a set that each side of an
+   outline goes in and out of ends up holding exactly the open edges. A polygon of fewer
+   than three points has no triangle, and no edge. */
+function openEdges(polys) {
+  const ids = new Map();
+  const id = (v) => {
+    const k = Math.round(v[0] * 1000) + ',' + Math.round(v[1] * 1000) + ',' + Math.round(v[2] * 1000);
+    let i = ids.get(k);
+    if (i === undefined) { i = ids.size; ids.set(k, i); }
+    return i;
+  };
+  const odd = new Set();
+  for (const p of polys) {
+    const n = p.verts.length;
+    if (n < 3) continue;
+    const ix = p.verts.map(id);
+    for (let i = 0; i < n; i++) {
+      const a = ix[i], b = ix[(i + 1) % n];
+      const k = a < b ? a * 67108864 + b : b * 67108864 + a;
+      if (odd.has(k)) odd.delete(k); else odd.add(k);
+    }
+  }
+  return odd.size;
+}
+
 // ---------- connector fit sample ----------
 /* Small test strip: N tile pairs with graduated clearance + one key (keyed types).
    Tiles are plain rounded slabs (fast print) with the joint on the mating edges.
@@ -5527,7 +5570,7 @@ const DEFAULTS = {
 };
 
 if (typeof module !== 'undefined') {
-  module.exports = { computeLayout, gridCells, halfStrips, pieceConnectors, keysMeet, jointsThatFit, buildPiece, buildTestTile, buildFitSample, jointKind, keyOutline, buildKey, puzzleShape, keyHalf, hclipPrm, snapTopClip, snapTopParts, snapTopPrm, keySiteOps, topPocketCup, snapTopPocket, build3mfXML, packPlates, optimizeForPlates, transformPolys, stlBinary, checkManifold, DEFAULTS, csgSubtract, csgUnion, extrudePoly, socketCutter, polysToTriangles,
+  module.exports = { computeLayout, gridCells, halfStrips, pieceConnectors, keysMeet, jointsThatFit, buildPiece, buildTestTile, buildFitSample, jointKind, keyOutline, buildKey, puzzleShape, keyHalf, hclipPrm, snapTopClip, snapTopParts, snapTopPrm, keySiteOps, topPocketCup, snapTopPocket, build3mfXML, packPlates, optimizeForPlates, transformPolys, stlBinary, checkManifold, openEdges, DEFAULTS, csgSubtract, csgUnion, extrudePoly, socketCutter, polysToTriangles,
     platePad, cornerBosses, mountLimits, MOUNT_BORE, pieceColumn, compositions, PLATE_RANGES, PLATE_MAX_CELLS, MOUNT_SKIN,
     connClrCeiling, fitClearances, PRINT_LAYER,
     // shared mesh primitives — also used by the bins tool
