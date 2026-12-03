@@ -41,6 +41,15 @@ async function onMap(page) {
   expect(at, 'Tab never reached the map').not.toBeNull();
 }
 
+/* The way back to the map after a pointer has been used: from the layer tabs, one Tab. A
+   press leaves the map focused but not the keyboard's (a click must not turn Space into
+   "place a bin"), so a test that sets a scene up with the mouse and then drives it with keys
+   has to arrive the way a keyboard user does. */
+async function reachMap(page) {
+  await page.focus('#layerTabs button');
+  expect((await tabTo(page, (a) => a.id === 'fillmap', 4))?.id, 'Tab never reached the map').toBe('fillmap');
+}
+
 test('the map is one tab stop, and it is not a picture', async ({ page }) => {
   await H.openBins(page);
   expect(await page.getAttribute('#fillmap', 'tabindex')).toBe('0');
@@ -134,7 +143,7 @@ test('the cursor says what is under it, where a screen reader will hear it', asy
   await expect(say).toHaveAttribute('role', 'status');
   await H.dragCells(page, [2, 0], [3, 0]);          // by pointer: a 2 by 1 bin
   await page.keyboard.press('Escape');
-  await page.focus('#fillmap');
+  await reachMap(page);
 
   await page.keyboard.press('ArrowLeft');            // column 2, row 1: nothing there
   await expect(say).toHaveText(/^Column 2, row 1: empty\./);
@@ -178,7 +187,7 @@ test('a bin that will not fit is refused with a reason, and nothing is placed', 
 test('on half steps the cursor moves by halves, and a whole bin is refused one', async ({ page }) => {
   await H.openBins(page);
   await page.click('#stepHalf');
-  await page.focus('#fillmap');
+  await reachMap(page);
   await page.keyboard.press('ArrowRight');
   expect(await cursor(page)).toEqual([0.5, 0]);
   await page.keyboard.press('Enter');
@@ -193,7 +202,7 @@ test('a pointer press puts the cursor where it landed', async ({ page }) => {
   await H.openBins(page);
   await H.clickCell(page, 4, 5);
   await page.keyboard.press('Escape');               // put the new bin down
-  await page.focus('#fillmap');
+  await reachMap(page);
   expect(await cursor(page)).toEqual([4, 5]);
 });
 
@@ -302,11 +311,14 @@ test('an empty drawer says where to start, and says the drawer size is a guess',
   const ask = prompt.getByRole('button', { name: /Set your real drawer size under 01 Drawer & grid/ });
   await expect(ask).toBeVisible();
 
-  // the button opens panel 01 and puts the caret in the width
+  // a tap on the words opens panel 01 and puts the caret in the width. The button itself
+  // takes no press (it would stand on a row of cells), so the tap goes to where it is drawn.
   await expect(page.locator('#s-drawer')).toHaveClass(/closed/);
-  await ask.click();
+  const box = await ask.boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await expect(page.locator('#s-drawer')).not.toHaveClass(/closed/);
   expect(await activeId(page)).toBe('drawerW');
+  expect(await binsNow(page), 'and the tap placed nothing').toEqual([]);
 
   // it does not stand between the pointer and the map: a drag through the middle places a bin
   await H.dragCells(page, [2, 3], [3, 3]);
@@ -317,6 +329,15 @@ test('an empty drawer says where to start, and says the drawer size is a guess',
   // back to an empty drawer, back to the prompt
   await page.click('#clearAll');
   await expect(prompt).toBeVisible();
+});
+
+test('the prompt\'s button is there for the keyboard: Enter on it opens the drawer panel', async ({ page }) => {
+  await H.openBins(page);
+  await page.focus('#mapPromptSize');
+  await expect(page.locator('#s-drawer')).toHaveClass(/closed/);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#s-drawer')).not.toHaveClass(/closed/);
+  expect(await activeId(page)).toBe('drawerW');
 });
 
 test('the prompt asks only about a drawer size nobody has set, and only on an empty drawer', async ({ page }) => {
@@ -335,4 +356,237 @@ test('the prompt asks only about a drawer size nobody has set, and only on an em
   await page.click('#addLayer');
   await settle(page);
   await expect(prompt).toBeHidden();
+});
+
+/* ---- what the first review of this change found ---------------------------------- */
+
+/* The live region has to be somewhere a screen reader can hear it. `toHaveText` reads
+ * textContent, which a node inside display:none has all the same; the accessibility tree
+ * is what a screen reader reads, and a node nobody renders is not in it. The region was
+ * first put in the focus view's bar, which is display:none everywhere else. */
+test('the live region is in the accessibility tree, not just in the page', async ({ page }) => {
+  await H.openBins(page);
+  await onMap(page);
+  await page.keyboard.press('ArrowRight');
+  const say = page.locator('#mapKeySay');
+  await expect(say).toHaveText(/^Column 2, row 1: empty\./);
+
+  const dead = await page.evaluate(() => {
+    for (let n = document.getElementById('mapKeySay'); n; n = n.parentElement) {
+      const cs = getComputedStyle(n);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || n.hidden || n.getAttribute('aria-hidden') === 'true')
+        return n.id || n.tagName;
+    }
+    return null;
+  });
+  expect(dead, 'something above the live region is not rendered').toBeNull();
+
+  const cdp = await page.context().newCDPSession(page);
+  const { root } = await cdp.send('DOM.getDocument');
+  const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: '#mapKeySay' });
+  const { nodes } = await cdp.send('Accessibility.getPartialAXTree', { nodeId, fetchRelatives: false });
+  expect(nodes[0].ignored, 'a screen reader skips this node').toBe(false);
+  expect(nodes[0].role.value).toBe('status');
+});
+
+/* A live region says what changed, and the same words twice are no change. */
+test('a second press at the edge of the drawer is said again', async ({ page }) => {
+  await H.openBins(page);
+  await onMap(page);
+  await page.keyboard.press('ArrowLeft');
+  const first = await page.textContent('#mapKeySay');
+  expect(first).toMatch(/That is the edge of the drawer\.$/);
+  await page.keyboard.press('ArrowLeft');
+  const second = await page.textContent('#mapKeySay');
+  expect(second, 'identical text would not be announced').not.toBe(first);
+  expect(second.replace(/ /g, '')).toBe(first.replace(/ /g, ''));
+  await page.keyboard.press('ArrowLeft');
+  expect(await page.textContent('#mapKeySay')).not.toBe(second);
+});
+
+/* The map keeps focus after a press (it has to, to be the target of the keyboard), but a
+ * press is not the keyboard arriving. Space and Enter are then the page's, as they always
+ * were: before this was pinned, a mouse user who deleted a bin and pressed Space to scroll
+ * got a new bin where the old one had been. */
+test('after a click the keys are the page\'s: Space places nothing and is left to scroll', async ({ page }) => {
+  await H.openBins(page);
+  await H.dragCells(page, [2, 2], [3, 3]);
+  await H.clickCell(page, 2, 2);
+  await page.keyboard.press('Delete');
+  expect(await binsNow(page)).toEqual([]);
+
+  await page.evaluate(() => {
+    window.__k = [];
+    document.addEventListener('keydown', (e) => window.__k.push([e.key, e.defaultPrevented]));
+  });
+  await page.keyboard.press('Space');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ArrowDown');
+  expect(await binsNow(page), 'a stray key placed a bin').toEqual([]);
+  expect(await page.evaluate(() => window.__k), 'a key the page should keep was taken')
+    .toEqual([[' ', false], ['Enter', false], ['ArrowDown', false]]);
+
+  // the keyboard arriving is what turns them into the cursor's
+  await reachMap(page);
+  await page.keyboard.press('Space');
+  expect((await binsNow(page)).length).toBe(1);
+});
+
+/* Escape deselecting a bin you clicked is new for a pointer user: it is the same key that
+ * puts a picked-up bin down. */
+test('Escape after a click puts the clicked bin down', async ({ page }) => {
+  await H.openBins(page);
+  await H.dragCells(page, [1, 1], [1, 1]);
+  expect(await picked(page)).toBe(0);
+  await page.keyboard.press('Escape');
+  expect(await picked(page)).toBe(-1);
+  expect(await binsNow(page)).toEqual([[1, 1, 1, 1]]);
+});
+
+/* Focus that comes after a key is the keyboard's, whatever the last pointer did. */
+test('a button focused after a key is the keyboard\'s, one the pointer pressed is not', async ({ page }) => {
+  await H.openBins(page);
+  await H.dragCells(page, [2, 2], [2, 2]);
+  await page.click('#stepWhole');                    // the pointer, last
+  await page.keyboard.press('Shift');                // then a key: what takes focus next is the keyboard's
+  await page.focus('#dupBtn');
+  await page.keyboard.press('ArrowRight');
+  expect(await binsNow(page), 'the arrows belong to the button the keyboard is on').toEqual([[2, 2, 1, 1]]);
+
+  await page.click('#stepWhole');                    // a pressed button passes the arrows on
+  await page.keyboard.press('ArrowRight');
+  expect(await binsNow(page)).toEqual([[3, 2, 1, 1]]);
+});
+
+/* ---- the menu's items say what they did ------------------------------------------- */
+
+async function menuItemKey(page, label) {
+  await page.locator('#ctxmenu button', { hasText: label }).focus();
+  await page.keyboard.press('Enter');
+}
+
+test('an item chosen from the menu says what it did, and not that the bin is picked up', async ({ page }) => {
+  const errors = await H.openBins(page);
+  await onMap(page);
+  await page.keyboard.press('Enter');                // a 1 by 1, picked up
+  await page.evaluate(() => {
+    window.__say = [];
+    new MutationObserver(() => window.__say.push(document.getElementById('mapKeySay').textContent))
+      .observe(document.getElementById('mapKeySay'), { childList: true, characterData: true, subtree: true });
+  });
+
+  await page.keyboard.press('Shift+F10');
+  await menuItemKey(page, 'Mark as printed');
+  await expect(page.locator('#ctxmenu')).toBeHidden();
+  await page.keyboard.press('Shift+F10');
+  await menuItemKey(page, 'Mark as not printed');
+  await page.keyboard.press('Shift+F10');
+  await menuItemKey(page, 'Delete');
+  await expect(page.locator('#ctxmenu')).toBeHidden();
+
+  expect(await binsNow(page)).toEqual([]);
+  expect(await page.evaluate(() => window.__say), 'nothing is said about a bin before it is deleted')
+    .toEqual(['Marked as printed.', 'Marked as not printed.', 'Deleted the bin.']);
+  expect(await activeId(page), 'and the keyboard is back on the map').toBe('fillmap');
+  expect(errors).toEqual([]);
+});
+
+/* The identity check in menuItem is the second lock on the menu: the first closes it when
+ * the layout changes, and this keeps an item from acting on a bin that is no longer there.
+ * Nothing the page does reaches it, so the test takes the bin out from under an open menu. */
+test('a menu left open over a bin that has gone does nothing when an item is pressed', async ({ page }) => {
+  const errors = await H.openBins(page);
+  await H.dragCells(page, [0, 0], [0, 0]);
+  await H.dragCells(page, [3, 0], [3, 0]);
+  const p = await H.cellPoint(page, 0, 0);
+  await page.mouse.click(p.x, p.y, { button: 'right' });
+  await expect(page.locator('#ctxmenu')).toBeVisible();
+
+  await page.evaluate(() => { layers[cur].bins.reverse(); });   // index 0 is now the other bin
+  await page.locator('#ctxmenu button', { hasText: 'Delete' }).click();
+  await expect(page.locator('#ctxmenu')).toBeHidden();
+  expect(await binsNow(page), 'the item acted on a bin the menu was not opened for').toHaveLength(2);
+  expect(errors).toEqual([]);
+});
+
+/* On Windows the browser can raise its own menu as the menu key is let go, by which time
+ * focus is in ours. Headless Linux fires no such event, so it is sent. */
+test('a native context menu is not raised over ours just after the menu key', async ({ page }) => {
+  await H.openBins(page);
+  await onMap(page);
+  await page.keyboard.press('Enter');
+  const raised = () => page.evaluate(() => {
+    const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    document.querySelector('#ctxmenu button').dispatchEvent(e);
+    return e.defaultPrevented;
+  });
+  await page.keyboard.press('Shift+F10');
+  await expect(page.locator('#ctxmenu')).toBeVisible();
+  expect(await raised(), 'the browser menu would sit over the page menu').toBe(true);
+  await page.waitForTimeout(900);
+  expect(await raised(), 'a right-click long after is nobody\'s to swallow').toBe(false);
+});
+
+/* ---- the prompt, where the map is short --------------------------------------------- */
+
+/* The cells whose centres lie under the prompt's words, from where the map is on screen. */
+async function cellsUnderPrompt(page) {
+  await H.cellPoint(page, 0, 0);                     // scrolls the map into view
+  return page.evaluate(({ CELL }) => {
+    const svg = document.getElementById('fillmap');
+    const r = document.getElementById('mapPromptSize').getBoundingClientRect();
+    const vb = svg.getAttribute('viewBox').split(' ').map(Number);
+    const nx = vb[2] / CELL, ny = vb[3] / CELL, out = [];
+    for (let gx = 0; gx < nx; gx++) for (let gy = 0; gy < ny; gy++) {
+      const p = svg.createSVGPoint();
+      p.x = (gx + 0.5) * CELL; p.y = (ny - 1 - gy + 0.5) * CELL;
+      const q = p.matrixTransform(svg.getScreenCTM());
+      if (q.x > r.left && q.x < r.right && q.y > r.top && q.y < r.bottom) out.push([gx, gy]);
+    }
+    return out;
+  }, { CELL: H.CELL });
+}
+
+for (const vp of [{ width: 1366, height: 768 }, { width: 390, height: 844 }]) {
+  test.describe(`at ${vp.width} x ${vp.height}`, () => {
+    test.use({ viewport: vp });
+
+    test('the words are over a row of cells, and a drag from under them still places a bin', async ({ page }) => {
+      await H.openBins(page);
+      const under = await cellsUnderPrompt(page);
+      expect(under.length, 'the words should be over some cells at this size').toBeGreaterThan(0);
+      const [gx, gy] = under[0];
+      const p = await H.cellPoint(page, gx, gy);
+      expect(await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y).closest('#fillmap'), p),
+        'a press there lands on the map, not on the words').toBe(true);
+
+      await H.dragCells(page, [gx, gy], [gx + 1, gy]);
+      expect(await binsNow(page)).toEqual([[gx, gy, 2, 1]]);
+      await expect(page.locator('#s-drawer')).toHaveClass(/closed/);
+    });
+
+    test('a plain tap on the words opens the drawer panel and places nothing', async ({ page }) => {
+      await H.openBins(page);
+      const [gx, gy] = (await cellsUnderPrompt(page))[0];
+      const p = await H.cellPoint(page, gx, gy);
+      await page.mouse.click(p.x, p.y);
+      await expect(page.locator('#s-drawer')).not.toHaveClass(/closed/);
+      expect(await activeId(page)).toBe('drawerW');
+      expect(await binsNow(page)).toEqual([]);
+
+      // a tap on any cell outside the words places a bin as it always did
+      await H.clickCell(page, 0, 0);
+      expect(await binsNow(page)).toEqual([[0, 0, 1, 1]]);
+    });
+  });
+}
+
+test('a map too small for the words does not carry them', async ({ page }) => {
+  await H.openBins(page);
+  await page.goto('about:blank');
+  await page.goto(H.BINS_URL + '#w=50&d=50');
+  await page.waitForFunction(() => typeof THREE !== 'undefined');
+  await settle(page);
+  expect(await page.evaluate(() => { const g = grid(); return [g.nx, g.ny]; })).toEqual([1, 1]);
+  await expect(page.locator('#mapPrompt')).toBeHidden();
 });

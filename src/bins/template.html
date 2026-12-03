@@ -123,9 +123,6 @@ try {
        changed. A mode that hides half the page has to announce itself; it does not have
        to narrate. -->
   <p id="focusSay" class="offscreen" role="status"></p>
-  <!-- What the keyboard's cursor on the drawer map is on, and what a key did there: a cursor
-       drawn in SVG is nowhere a screen reader can look. -->
-  <p id="mapKeySay" class="offscreen" role="status"></p>
   <div class="fbacts">
     <button type="button" class="ghost" id="focusUndo">Undo</button>
     <button type="button" class="ghost" id="focusRedo">Redo</button>
@@ -495,13 +492,19 @@ try {
        reader there is nothing to operate. Its label is rewritten on every draw, and what the
        cursor is on is said in #mapKeySay. -->
   <div id="fillwrap"><svg id="fillmap" role="application" tabindex="0" aria-describedby="mapKeys" aria-label="Drawer layout map, loading"></svg>
-    <!-- Laid over an empty map (drawMapPrompt). The text lets every press through to the map;
-         only the button takes one. -->
+    <!-- Laid over an empty map (drawMapPrompt). It takes no press at all: every one goes to
+         the map, and the map hands a plain tap on the button's words to the button's job
+         (askForDrawerSize). The button is there for the keyboard and a screen reader. -->
     <div id="mapPrompt" class="mapprompt" hidden>
       <p>Drag across the grid to place a bin</p>
       <button type="button" id="mapPromptSize" class="more">Set your real drawer size under 01 Drawer &amp; grid</button>
     </div>
   </div>
+  <!-- What the keyboard's cursor on the drawer map is on, and what a key did there: a cursor
+       drawn in SVG is nowhere a screen reader can look. With the map, not with the focus
+       bar: that is display:none outside the focus view, and a region nobody can render is one
+       nobody hears. -->
+  <p id="mapKeySay" class="offscreen" role="status"></p>
   <!-- The map has a front and a back and said so nowhere but the last sentence of a
        paragraph of help below it. The cut map on the baseplates page has carried this
        marker from the start; the two maps share the convention, so they share the

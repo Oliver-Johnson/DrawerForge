@@ -54,6 +54,10 @@ let selExtra = new Set();   // ctrl-clicked companions, edited together with it
 /* The keyboard's cursor on the drawer map: the cell Enter acts on, in the map's steps, from
    the front-left corner like every other coordinate here. See "the map from the keyboard". */
 let kbX = 0, kbY = 0;
+/* Whether the map has the keyboard's focus, as opposed to the focus a press leaves on it.
+   Only the first gives the arrows, Enter and Space to the cursor: after a click the page
+   must scroll with them, as it always did. */
+let kbMap = false;
 let hashExtras = {};
 let pendingNotes = null;
 let pendingFocus = null;    // "layer.index" from the hash, applied once the layout exists
@@ -2323,14 +2327,29 @@ function drawMap() {
    map except on the button itself, so it never stands in the way of the first drag. */
 const SAMPLE_DRAWER = { w: parseFloat($('drawerW').defaultValue), d: parseFloat($('drawerD').defaultValue) };
 function drawMapPrompt() {
-  const empty = layers.every((L) => !L.bins.length) && !drag;
+  const svg = $('fillmap');
+  /* Not on a map smaller than its own words, which they would cover: a 1 × 1 drawer is
+     52 px square. The grid and the line under the map say the rest. */
+  const room = +svg.getAttribute('width') >= 220 && +svg.getAttribute('height') >= 150;
+  const empty = layers.every((L) => !L.bins.length) && !drag && room;
   $('mapPrompt').hidden = !empty;
   $('mapPromptSize').hidden = !(state.drawerW === SAMPLE_DRAWER.w && state.drawerD === SAMPLE_DRAWER.d);
 }
-$('mapPromptSize').addEventListener('click', () => {
+function askForDrawerSize() {
   setPanel('s-drawer', true);
   $('drawerW').focus();
-});
+}
+$('mapPromptSize').addEventListener('click', askForDrawerSize);
+/* The words are over a row of cells and take no press, so a drag from there still draws a
+   bin. A plain tap on them, a press and a release in one cell inside their box, is the
+   button's: that is what the words look like they are for. */
+function askBox() {
+  const b = $('mapPromptSize');
+  if ($('mapPrompt').hidden || b.hidden) return null;
+  const r = b.getBoundingClientRect();
+  return { l: r.left, r: r.right, t: r.top, b: r.bottom };
+}
+const inBox = (e, r) => !!r && e.clientX >= r.l && e.clientX <= r.r && e.clientY >= r.t && e.clientY <= r.b;
 
 /* ---------- the map from the keyboard --------------------------------------
    The map is where a layout is made, and it was reachable only with a pointer: no tab stop,
@@ -2352,7 +2371,13 @@ function clampCursor() {
   kbX = Math.max(0, Math.min(g.nx - st, Math.floor(kbX / st + 1e-9) * st));
   kbY = Math.max(0, Math.min(g.ny - st, Math.floor(kbY / st + 1e-9) * st));
 }
-const keySay = (t) => { $('mapKeySay').textContent = t; };
+/* A live region says what changed, so the same words twice are said once: the second press
+   at the edge of the drawer would be silent. A trailing no-break space is a change that is
+   said the same and not seen. */
+const keySay = (t) => {
+  const r = $('mapKeySay');
+  r.textContent = t && r.textContent === t ? t + '\u00a0' : t;
+};
 const placeWords = (x, y) => `column ${x + 1}, row ${y + 1}`;
 const binWords = (b) => `${b.u} by ${b.v}${isCarved(b) ? ' carved' : ''} bin`;
 const HOLDING = 'Arrows move it, Shift and arrows resize it, Delete removes it, Escape puts it down.';
@@ -2431,6 +2456,10 @@ function mapKey(e) {
     e.preventDefault(); mapSay(''); putDown();
     return true;
   }
+  /* From here the keys are the cursor's, and only while the keyboard is what has the map.
+     After a click the page has the arrows and Space to scroll with, and a stray press must
+     not place a bin at the cell last pressed. */
+  if (!kbMap) return false;
   if (k === 'Enter' || k === ' ') {
     e.preventDefault();
     if (e.repeat) return true;           // a held key would pick up and put down in turn
@@ -2455,11 +2484,15 @@ function mapKey(e) {
 }
 /* The map is said as it gets the keyboard, but not for a press of the pointer, and not
    to someone who has a bin picked up: for them the cursor is not what the keys are on. */
+let quietFocus = false;                   // focus given back after a menu item: it has its own words
 $('fillmap').addEventListener('focus', () => {
-  if (!$('fillmap').matches(':focus-visible') || focused) return;
+  kbMap = lastWasKey;
+  if (!kbMap || quietFocus || focused) return;
   const b = selected >= 0 ? B()[selected] : null;
   keySay(b ? `The ${binWords(b)} at ${placeWords(b.x, b.y)} is picked up. ${HOLDING}` : cursorWords());
 });
+$('fillmap').addEventListener('blur', () => { kbMap = false; });
+addEventListener('pointerdown', () => { kbMap = false; }, true);
 
 /* Screen point -> grid cell.
    Goes through the SVG's own screen matrix rather than measuring the element box.
@@ -2509,6 +2542,11 @@ function initMap() {
   const svg = $('fillmap');
   /* Right-click on the map. Uses the same cell arithmetic as every other click here, so
      the menu opens on the bin under the cursor whether or not it is the selected one. */
+  /* On Windows the browser may raise its own context menu when the menu key is let go, by
+     which time focus is in ours and this page would otherwise not hear of it. */
+  document.addEventListener('contextmenu', (e) => {
+    if (performance.now() - menuKeyAt < 700) e.preventDefault();
+  }, true);
   svg.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     /* The menu key and Shift+F10 open the menu themselves (openMenuFromKeys), from the bin
@@ -2621,7 +2659,8 @@ function initMap() {
 
     drawLanded();
     clearSel();                                          // draw a new bin
-    drag = { mode: 'create', st: stepOf(), x0: c.x, y0: c.y, x1: c.x, y1: c.y };
+    drag = { mode: 'create', st: stepOf(), x0: c.x, y0: c.y, x1: c.x, y1: c.y,
+             ask: inBox(e, askBox()) ? askBox() : null };
     if (svg.setPointerCapture) svg.setPointerCapture(e.pointerId);
     readControls(); drawMap();
   });
@@ -2688,9 +2727,11 @@ function initMap() {
        now, and this would take it. */
     if (e.button === 0) svg.focus({ preventScroll: true });
     if (!drag) return;
+    let asked = false;
     if (drag.mode === 'create') {
       const { x, y, u, v } = dragBox(drag);
-      if (canPlace(x, y, u, v, -1)) {
+      asked = !!drag.ask && drag.x0 === drag.x1 && drag.y0 === drag.y1 && inBox(e, drag.ask);
+      if (!asked && canPlace(x, y, u, v, -1)) {
         /* Snapshot here rather than at pointerdown: a drag that ends across an
            occupied cell places nothing, and an entry filed for it would make the
            next Undo spend itself on a layout that never changed. */
@@ -2702,6 +2743,7 @@ function initMap() {
     }
     drag = null;
     readControls(); drawLayerTabs(); drawMap(); refresh();
+    if (asked) askForDrawerSize();
   });
   /* and a sheet kept up for a drag that never finished goes the way a release over
      nothing would put it */
@@ -6000,8 +6042,14 @@ function duplicateSelected() {
    still meant for the bin selected on the map: press "Half cells", then nudge. Tab ends it,
    since from then on the focus is the keyboard's own. */
 let pointerFocus = false;
-addEventListener('pointerdown', () => { pointerFocus = true; }, true);
-addEventListener('keydown', (e) => { if (e.key === 'Tab') pointerFocus = false; }, true);
+/* How focus last arrived is decided by the input that came just before it: a press, or a
+   key. A Tab, a Shift+Tab or the menu handing focus back follow a key; the focus a press
+   gives a button, or the map, follows a press. Decided when focus moves and left alone
+   after, so a button the mouse focused stays the mouse's however many keys follow. */
+let lastWasKey = true;
+addEventListener('keydown', () => { lastWasKey = true; }, true);
+addEventListener('pointerdown', () => { lastWasKey = false; pointerFocus = true; }, true);
+addEventListener('focusin', () => { pointerFocus = !lastWasKey; }, true);
 /* Arrows, Delete and Backspace are the selected bin's keys, unless they were typed at a
    control that has a use for them. The right-click menu takes the arrows to move down its
    list: the bin moved as well, and Delete there removed it while the menu stayed up, with
@@ -6364,8 +6412,16 @@ function menuItem(label, fn, opts) {
      this is the second lock on the same door: an item run on a bin that has gone threw. */
   else b.addEventListener('click', () => {
     const live = !!ctxFor && !!layers[ctxFor.layer] && layers[ctxFor.layer].bins[ctxFor.index] === ctxFor.bin;
-    closeMenu(true);
+    const to = ctxOpener;
+    closeMenu();
     if (live) fn();
+    /* Given back after the item has run, and only if the item did not take focus itself
+       (Rename goes to the note): before, a screen reader was told the bin was picked up
+       about one the next line deleted. */
+    if (to && to.isConnected && to !== document.body &&
+        (!document.activeElement || document.activeElement === document.body)) {
+      quietFocus = true; to.focus({ preventScroll: true }); quietFocus = false;
+    }
   });
   return b;
 }
@@ -6394,6 +6450,7 @@ function openMenu(clientX, clientY, layerIdx, idx) {
   m.appendChild(menuItem(b.done ? 'Mark as not printed' : 'Mark as printed', () => {
     pushUndo(); layers[layerIdx].bins[idx].done = !b.done;
     drawMap(); refresh();
+    keySay(b.done ? 'Marked as printed.' : 'Marked as not printed.');
   }));
   m.appendChild(menuItem('Rename\u2026', () => {
     pick();
@@ -6405,7 +6462,7 @@ function openMenu(clientX, clientY, layerIdx, idx) {
      open; this is the one you reach from the bin itself, on the map or in the preview —
      which is where you are standing when you decide you want it on its own. */
   m.appendChild(menuItem('Edit on its own', () => { pick(); enterFocus(); }));
-  m.appendChild(menuItem('Duplicate', () => { pick(); duplicateSelected(); }));
+  m.appendChild(menuItem('Duplicate', () => { pick(); duplicateSelected(); keySay('Duplicated, and the copy is picked up.'); }));
 
   /* Moving between layers. Only the layers it actually fits in are offered — a bin
      dropped onto an occupied cell would either overlap or vanish, and finding out
@@ -6427,6 +6484,7 @@ function openMenu(clientX, clientY, layerIdx, idx) {
       layers[k].bins[selected].sel = true;
       writeControls(layers[k].bins[selected]);
       readControls(); drawLayerTabs(); drawMap(); refresh();
+      keySay(`Moved to layer ${k + 1}.`);
     }, { disabled: clash }));
   }
   m.appendChild(menuItem('Move to a new layer on top', () => {
@@ -6436,6 +6494,7 @@ function openMenu(clientX, clientY, layerIdx, idx) {
     clearSel(); cur = layers.length - 1; selected = 0; layers[cur].bins[0].sel = true;
     writeControls(layers[cur].bins[0]);
     readControls(); drawLayerTabs(); drawMap(); refresh();
+    keySay(`Moved to a new layer, layer ${layers.length}.`);
   }));
 
   const sep2 = document.createElement('div'); sep2.className = 'sep'; m.appendChild(sep2);
@@ -6443,6 +6502,7 @@ function openMenu(clientX, clientY, layerIdx, idx) {
     pushUndo();
     layers[layerIdx].bins.splice(idx, 1);
     clearSel(); readControls(); drawLayerTabs(); drawMap(); refresh();
+    keySay('Deleted the bin.');
   }));
 
   /* Placed after measuring, so a menu opened near the right or bottom edge folds back

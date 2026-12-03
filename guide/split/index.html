@@ -453,16 +453,17 @@ footer .mono{font-family:var(--mono);font-size:11px}
 #fillmap:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
 #fillmap .kcursor{display:none;fill:rgba(232,179,79,.16);stroke:var(--amber);stroke-width:3;pointer-events:none}
 #fillmap:focus-visible .kcursor{display:block}
-/* What an empty map says (drawMapPrompt). It lies over the map and lets presses through to
-   it; only the button takes one. [hidden] is restated, as for the tip jar below. */
+/* What an empty map says (drawMapPrompt). It lies over the map and takes no press: a button
+   that did would stand on a row of cells at 1366 x 768 and on a phone, and the first click
+   or drag there would open a panel instead. The button is for the keyboard; a plain tap on
+   its words is handed to it by the map. [hidden] is restated, as for the tip jar below. */
 .mapprompt{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;
   justify-content:center;gap:8px;padding:0 28px;text-align:center;pointer-events:none}
 .mapprompt[hidden]{display:none}
 .mapprompt p{margin:0;padding:8px 14px;border-radius:8px;background:rgba(23,28,34,.88);
   color:var(--ink);font-size:14px;font-weight:600}
-.mapprompt button{pointer-events:auto;padding:6px 12px;border-radius:8px;border:1px solid var(--line);
-  background:var(--panel);color:var(--cyan);font:inherit;font-size:12.5px;cursor:pointer}
-.mapprompt button:hover{background:var(--bg)}
+.mapprompt button{pointer-events:none;padding:6px 12px;border-radius:8px;border:1px solid var(--line);
+  background:var(--panel);color:var(--cyan);font:inherit;font-size:12.5px}
 .mapprompt button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
 #fillmap .cell{fill:var(--panel2);stroke:var(--line);stroke-width:1}
 #fillmap .cell.free:hover{fill:rgba(79,195,232,.14)}
