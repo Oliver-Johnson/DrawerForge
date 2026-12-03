@@ -16451,7 +16451,9 @@ function mapKey(e) {
     return true;
   }
   if (k === 'Enter' || k === ' ') {
-    e.preventDefault(); mapSay('');
+    e.preventDefault();
+    if (e.repeat) return true;           // a held key would pick up and put down in turn
+    mapSay('');
     if (picked) { putDown(); return true; }
     landEdit();
     const i = occupancy()[slot(kbY)][slot(kbX)];
@@ -16470,9 +16472,12 @@ function mapKey(e) {
   keySay(cursorWords() + (x === kbX && y === kbY ? ' That is the edge of the drawer.' : ''));
   return true;
 }
-// the cursor is said as the map gets the keyboard, but not for a press of the pointer
+/* The map is said as it gets the keyboard, but not for a press of the pointer, and not
+   to someone who has a bin picked up: for them the cursor is not what the keys are on. */
 $('fillmap').addEventListener('focus', () => {
-  if ($('fillmap').matches(':focus-visible') && !focused) keySay(cursorWords());
+  if (!$('fillmap').matches(':focus-visible') || focused) return;
+  const b = selected >= 0 ? B()[selected] : null;
+  keySay(b ? `The ${binWords(b)} at ${placeWords(b.x, b.y)} is picked up. ${HOLDING}` : cursorWords());
 });
 
 /* Screen point -> grid cell.
