@@ -41,7 +41,7 @@ test('a Stacking lip box under the finger slots, ticked, with its hint; none for
   await expect(row).toBeVisible();
   expect(await row.locator('label.tog').allTextContents()).toEqual([' Stacking lip']);
   await expect(lipBox(page), 'on unless a bin says otherwise').toBeChecked();
-  await expect(lipBox(page)).toHaveAttribute('aria-describedby', 'lipHint');
+  await expect(lipBox(page), 'its hint, and the line that says why it does nothing').toHaveAttribute('aria-describedby', 'lipHint lipGone');
   await expect(page.locator('#lipHint')).toContainText(HINT);
   await expect(page.locator('#lipGone'), 'nothing to explain on a bin with a lip').toBeHidden();
   // under the finger slots, before the feet
@@ -66,13 +66,14 @@ test('unticked, a bin has a plain top edge at full height, and is its own part, 
     const b = B()[0], g = geomFor(b);
     return { key: typeKey(b), name: typeName(types()[0]), meta: { lip: g.meta.hasLip, total: g.meta.totalH },
              link: packBin(b), weighed: volumeMm3(b), cfg: binCfg(b), vol: g.vol, h: $('hResult').textContent,
-             label: typeLabel(types()[0]) };
+             label: typeLabel(types()[0]), size: $('binSizeHint').textContent };
   });
   const plain = await read();
   expect(plain.meta).toEqual({ lip: true, total: 24.95 });
   expect(plain.link.split('-')).toHaveLength(21);
   expect(plain.cfg.lip, 'the engine is told it has one').toBe(true);
   expect(plain.h).toContain('+ 3.95 mm lip');
+  expect(plain.size).toBe('41.5 × 41.5 × 21.0 mm (+3.95 lip)');
 
   await setLip(page, false);
   const bare = await read();
@@ -80,6 +81,7 @@ test('unticked, a bin has a plain top edge at full height, and is its own part, 
   expect(bare.cfg.lip).toBe(false);
   expect(bare.h, 'no lip quoted').not.toContain('lip');
   expect(bare.h).toContain('21 mm overall');
+  expect(bare.size, 'the size line under it quotes none either').toBe('41.5 × 41.5 × 21.0 mm');
   expect(bare.key, 'a part of its own').toBe(plain.key + '-nolip');
   expect(bare.name).toBe('bin-1x1x3-nolip-qty1');
   expect(plain.name).toBe('bin-1x1x3-qty1');
@@ -103,6 +105,7 @@ test('unticked, a bin has a plain top edge at full height, and is its own part, 
   expect([back.key, back.name, back.link, back.vol]).toEqual([plain.key, plain.name, plain.link, plain.vol]);
   expect(back.link.split('-')).toHaveLength(21);
   expect(back.h).toContain('+ 3.95 mm lip');
+  expect(back.size).toBe(plain.size);
 });
 
 test('a bin with its lip and one without are two parts, two files, and the README says which', async ({ page }) => {
@@ -174,9 +177,9 @@ test('a bin stacked on one without its lip is told it has none to sit on', async
   };
   await H.dragCells(page, [0, 0], [0, 0]);
   await stack(false);
-  await expect(checks(page)).toContainText('the bin below has its stacking lip turned off, so it has no stacking lip to sit on');
+  await expect(checks(page)).toContainText('the bin below has its stacking lip turned off, so there is no lip to sit on');
   await stack(true);
-  await expect(checks(page)).not.toContainText('has no stacking lip to sit on');
+  await expect(checks(page)).not.toContainText('no lip to sit on');
 });
 
 test('the drawer-height sums follow the box: a bin without its lip needs 3.95 mm less', async ({ page }) => {
@@ -206,6 +209,24 @@ test('the drawer-height sums follow the box: a bin without its lip needs 3.95 mm
     'The tallest that fits is 2 units (14 mm + lip), in one bin or a stack. With no stacking lip, 3 units (21 mm) fit.');
   await setLip(page, true);
   await expect(checks(page)).toContainText('reaches 31.9 mm, past the 22.0 mm available — 2 units is the tallest that fits here');
+});
+
+test('the tallest stack names the top lip as it always did, whatever stands above the rim', async ({ page }) => {
+  /* Cells standing in a bin's holes can be the top of the stack, above its rim. The line then
+     says the lip the bin has, as it did before the box: it is "no stacking lip" only for a
+     bin that has none. */
+  await H.dragCells(page, [0, 0], [0, 0]);
+  await page.selectOption('#insert', '1');                  // holes for AA cells
+  await H.setField(page, 'drawerH', 120);
+  await settle(page);
+  await expect(checks(page)).toContainText('Tallest stack');
+  await expect(checks(page)).toContainText('(includes the 3.95 mm top lip)');
+  await expect(checks(page)).not.toContainText('the top bin has no stacking lip');
+  await setLip(page, false);
+  await expect(checks(page)).toContainText('(the top bin has no stacking lip)');
+  await expect(checks(page)).not.toContainText('includes the 3.95 mm top lip');
+  await setLip(page, true);
+  await expect(checks(page)).toContainText('(includes the 3.95 mm top lip)');
 });
 
 test('the lip off is carried by the link, a saved layout and a copy, and a plain link is as it always was', async ({ page }) => {

@@ -3006,7 +3006,7 @@ function binIssues(b, k, claims) {
         else if (fingersBuilt(bb))
           out.push('the bin below has a finger slot, so it has no stacking lip to sit on');
         else if (lipOff(bb))
-          out.push('the bin below has its stacking lip turned off, so it has no stacking lip to sit on');
+          out.push('the bin below has its stacking lip turned off, so there is no lip to sit on');
       }
     }
     /* What stands in the holes of a bin below, past where this one comes down onto its
@@ -3084,7 +3084,8 @@ function binIssues(b, k, claims) {
      because it prints fine. */
   const lipBase = LIP[0][1];
   if (!b.solid && b.wall > lipBase)
-    out.push({ note: true, t: `has ${b.wall} mm walls, thicker than the ${lipBase} mm the stacking lip stands on — ` +
+    out.push({ note: true, t: `has ${b.wall} mm walls, ` +
+      (lipOff(b) ? 'so ' : `thicker than the ${lipBase} mm the stacking lip stands on — `) +
       `each side takes ${(b.wall - BIN_DEFAULTS.wall).toFixed(1)} mm more of the inside than the usual ${BIN_DEFAULTS.wall} mm` });
   /* A note, because the bin prints, with fewer removable dividers than it asks for: as
      many as leave every slot room for its plate, and the end ones the clearance at the
@@ -3430,7 +3431,7 @@ function stackTop() {
         if (i === -1) continue;
         const r = reach[L][i];
         if (h + r.H + r.lip > t) { t = h + r.H + r.lip; tl = r.lip; }
-        if (r.items && h + r.items > t) { t = h + r.items; tl = 0; }
+        if (r.items && h + r.items > t) { t = h + r.items; tl = r.lip; }
         h += r.pitch;
       }
       if (t > top) { top = t; lip = tl; }
@@ -3844,7 +3845,8 @@ function refresh() {
   $('halfCellLen').textContent = `${SPEC.pitch / 2} mm${also(SPEC.pitch / 2)}`;
   const src = scratch || (selected >= 0 && B()[selected] ? B()[selected] : state);
   $('binSizeHint').textContent =
-    `${(src.u * SPEC.pitch - 0.5).toFixed(1)} × ${(src.v * SPEC.pitch - 0.5).toFixed(1)} × ${(src.hUnits * SPEC.unitH).toFixed(1)} mm (+${LIP_H.toFixed(2)} lip)`;
+    `${(src.u * SPEC.pitch - 0.5).toFixed(1)} × ${(src.v * SPEC.pitch - 0.5).toFixed(1)} × ${(src.hUnits * SPEC.unitH).toFixed(1)} mm` +
+    (lipUp(src) ? ` (+${LIP_H.toFixed(2)} lip)` : '');
   drawHeight();
   // the speed menu's own entry says which kind of printer the list makes this one
   ESTIMATE.labelAuto($('printSpeed'), $('bedPreset'));
