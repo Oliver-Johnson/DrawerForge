@@ -542,24 +542,53 @@ for (const width of [320, 390]) {
   test.describe(`at ${width} px`, () => {
     test.use({ viewport: { width, height: 700 } });
 
-    test(`the cut map's targets are as wide as the lines are close, at ${width}`, async ({ page }) => {
-      const errors = await H.openPlates(page);
-      const s = await page.evaluate(() => {
-        const cols = [...document.querySelectorAll('#cutmap .hitline[data-col]')]
-          .filter((l) => l.dataset.band === '0')
-          .map((l) => l.getBoundingClientRect().left + l.getBoundingClientRect().width / 2);
-        const line = document.querySelector('#cutmap .hitline');
-        return { pitch: cols[1] - cols[0], lines: cols.length,
-                 stroke: parseFloat(getComputedStyle(line).strokeWidth),
-                 coarse: matchMedia('(pointer:coarse)').matches };
+    /* Taps, not stroke widths. A wider target for each line was tried first, and the column
+       targets then lay over every row line, so a tap on a row line made a column cut. What
+       a finger needs is the nearest line to the tap, row or column alike. Positions are read
+       from the lines the map drew; "6 px off" is past the 5.5 px either side that a line's
+       own target takes and well inside half the gap to the next line, on both sizes. */
+    const tapAt = async (page, where) => {
+      await page.evaluate(() => document.getElementById('cutmap').scrollIntoView({ block: 'center' }));
+      await page.waitForTimeout(150);
+      const pt = await page.evaluate((where) => {
+        const svg = document.getElementById('cutmap'), m = svg.getScreenCTM();
+        const at = (x, y) => { const p = svg.createSVGPoint(); p.x = x; p.y = y; const q = p.matrixTransform(m); return [q.x, q.y]; };
+        const row = (j) => document.querySelector(`#cutmap .hitline[data-row="${j}"]`);
+        const col = (i) => document.querySelector(`#cutmap .hitline[data-band="0"][data-col="${i}"]`);
+        const n = (el, a) => parseFloat(el.getAttribute(a));
+        const midX = (n(col(2), 'x1') + n(col(3), 'x1')) / 2, midY = (n(row(1), 'y1') + n(row(2), 'y1')) / 2;
+        const scale = m.a;
+        const off = where.off / scale;
+        return where.kind === 'row'
+          ? at(midX, n(row(1), 'y1') + off)           // beside row line 1, between columns 2 and 3
+          : at(n(col(2), 'x1') + off, midY);          // beside column line 2, between rows 1 and 2
+      }, where);
+      await page.touchscreen.tap(pt[0], pt[1]);
+      await page.waitForTimeout(150);
+    };
+    // the cuts the page is using: its own once it is manual, the layout's before
+    const cuts = (page) => page.evaluate(() => ({ mode: state.splitMode,
+      rows: (state.rowCuts || layout.rowCuts).slice(), cols: (state.colCuts || layout.colCuts).map((c) => c.slice()) }));
+
+    for (const [kind, off] of [['row', 0], ['row', 6], ['col', 0], ['col', 6]]) {
+      test(`a tap ${off ? `${off} px beside` : 'on'} a ${kind} line makes that ${kind} cut, at ${width}`, async ({ page }) => {
+        const errors = await H.openPlates(page, H.PLATES_URL + '#w=450&d=500');
+        expect(await page.evaluate(() => matchMedia('(pointer:coarse)').matches), 'fixture: a touch screen').toBe(true);
+        const before = await cuts(page);
+        expect(before.mode, 'fixture: nothing cut by hand yet').not.toBe('manual');
+        await tapAt(page, { kind, off });
+        const after = await cuts(page);
+        expect(after.mode, 'the tap made no cut').toBe('manual');
+        if (kind === 'row') {
+          expect(after.rows, 'a tap by a row line did not cut that row').toContain(1);
+          expect(after.cols[0], 'it cut a column instead').toEqual(before.cols[0]);
+        } else {
+          expect(after.cols[0], 'a tap by a column line did not cut that column').toContain(2);
+          expect(after.rows, 'it cut a row instead').toEqual(before.rows);
+        }
+        expect(errors).toEqual([]);
       });
-      expect(s.coarse, 'fixture: this context is a touch screen').toBe(true);
-      expect(s.lines, 'fixture: the default drawer has several lines to tell apart').toBeGreaterThan(3);
-      // contiguous where the lines are closer than 24 px, 24 where they are further apart
-      expect(s.stroke).toBeGreaterThanOrEqual(Math.min(24, s.pitch) - 0.5);
-      expect(s.stroke, 'wider than the gap would make two lines overlap').toBeLessThanOrEqual(24 + 0.01);
-      expect(errors).toEqual([]);
-    });
+    }
 
     /* Six columns do not fit 278 px, so on a phone each piece is a short card: the piece
        and its size and fit, then its joints, material and the STL button. The button was at
@@ -574,6 +603,7 @@ for (const width of [320, 390]) {
         const right = (sel) => rows.map((r) => r.querySelector(sel).getBoundingClientRect().right);
         return { rows: rows.length, edge, vw: innerWidth, over: t.scrollWidth - t.clientWidth,
                  btn: right('button[data-dl]'), mat: right('td:nth-child(6)'), fit: right('td:nth-child(5)'),
+                 heads: [...t.querySelectorAll('thead th')].filter((th) => getComputedStyle(th).display !== 'none').length,
                  visible: rows.every((r) => [...r.children].filter((c) => getComputedStyle(c).display !== 'none').length === 6) };
       });
       expect(s.rows, 'fixture: several pieces').toBeGreaterThan(2);
@@ -583,6 +613,10 @@ for (const width of [320, 390]) {
         expect(x).toBeLessThanOrEqual(s.vw);
       }
       expect(s.visible, 'every column but the one that repeats Size is shown').toBe(true);
+      /* The heading row stays for a screen reader, so it has to name the columns that are
+         there: with one cell hidden and its heading not, each value read under the heading
+         of the column before it. */
+      expect(s.heads, 'a column heading for each cell that is shown').toBe(6);
       // and the button is still the one that downloads the piece
       await expect(page.locator('#pieceRows button[data-dl="A1"]')).toBeEnabled();
       expect(errors).toEqual([]);

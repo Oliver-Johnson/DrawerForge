@@ -815,15 +815,23 @@ function warningsList() {
     const what = state.connector === 'puzzle' ? 'the jigsaw lobes' :
       state.connector === 'snap' ? 'the snap clips' : 'the keys';
     const floor = Math.max(state.bottomPad, padV).toFixed(1);
-    /* Puzzle tabs have no wall-housed form, and the Key housing control is not on screen for
-       them, so "pick a keyed joint and set Key housing" sent the reader to a dead end. A
-       floor already asked for that is thicker than the joint needs adds nothing, so the
-       cost is only quoted when the joint is what puts the floor there. */
-    out.push({ t: state.connector === 'puzzle'
-      ? `This joint adds a ${floor} mm solid floor under the whole plate to house ${what}` +
-        `${state.bottomPad < padV ? ', which roughly doubles the filament' : ''}. For no extra floor ` +
-        'choose Dovetail tabs, or a key joint with Key housing set to "Inside the walls".'
-      : `This joint adds a ${floor} mm solid floor to house ${what}. Prefer no floor? Pick a keyed joint and set Key housing to "Inside the walls".` });
+    if (state.connector === 'puzzle') {
+      /* Puzzle tabs have no wall-housed form, and the Key housing control is not on screen
+         for them, so "pick a keyed joint and set Key housing" sent the reader to a dead end.
+         Whether the joint costs anything is a question about the plate's floor as platePad
+         works it out, with the joint and without it: the extra floor, magnets and screws can
+         each give the plate a floor already (2.8 mm for magnets on a solid base), and then
+         the jigsaw lobes live in it and the joint adds no plastic. */
+      const plate = platePad(state);
+      const without = platePad(Object.assign({}, state, { connector: 'dovetail' }));
+      out.push({ t: plate > without + 1e-9
+        ? `This joint adds a ${plate.toFixed(1)} mm solid floor under the whole plate to house ${what}, ` +
+          'which roughly doubles the filament. For no extra floor choose Dovetail tabs, or a key ' +
+          'joint with Key housing set to "Inside the walls".'
+        : `The plate already has a ${plate.toFixed(1)} mm solid floor, from the extra floor, magnets ` +
+          `or screws, and ${what} live in it, so this joint adds no filament.` });
+    } else
+      out.push({ t: `This joint adds a ${floor} mm solid floor to house ${what}. Prefer no floor? Pick a keyed joint and set Key housing to "Inside the walls".` });
   }
   /* Corner pockets over a floor. The bosses would stand inside it, their pockets sealed or
      cut short (#70), so core.js builds the plate as a solid floor builds it (cornerBosses),
@@ -1069,10 +1077,6 @@ function drawMap() {
       `${plural(layout.pieces.length, 'piece')}. ` +
       'Front of the drawer is at the bottom.');
 
-  /* How wide a finger's target for a cut line is (style.css, for a coarse pointer): as wide
-     as the next line is close, so a tap lands on the nearest, and never under the 11 px a
-     mouse gets or over 24. */
-  svg.style.setProperty('--hit', `${Math.max(11, Math.min(24, pitch * sc))}px`);
   svg.querySelectorAll('.hitline').forEach(el => el.addEventListener('click', onMapClick));
 }
 
@@ -1225,7 +1229,9 @@ function scheduleBuild() {
    build that had already given up. */
 let buildFailed = null;
 async function runBuild() {
-  const token = buildToken;   // recomputeLayout has dropped the old build; see dropBuild
+  /* recomputeLayout has dropped the old build (dropBuild), and it is the only way in: this
+     adds to `builds` and the preview, so starting it over a built design would double them. */
+  const token = buildToken;
   if (hasErrors()) { $('status').textContent = 'resolve the errors above to generate'; return; }
   for (const pc of layout.pieces) {
     $('status').textContent = `building ${pc.id}…`;
@@ -2571,6 +2577,34 @@ function rememberState() {
   hashSaveT = setTimeout(() => { if (mapHeld) saveHeld = true; else saveNow(); }, 400);
 }
 $('cutmap').addEventListener('pointerdown', () => { mapHeld = true; mapLeft = false; });
+/* A finger is not as exact as a mouse. Each cut line's own target is 11 px, and on a phone
+   the lines are 15 to 22 px apart, so a tap a little off every line did nothing, or went to
+   the wrong neighbour. Wider targets for every line are not the answer: the column lines'
+   would cover the row lines, and a tap on a row line would cut a column. So on a touch screen
+   a tap that no line took is given to the nearest line within 12 px, row or column alike, by
+   distance. A mouse keeps its exact target, and a tap on a line is that line's own. */
+const TAP_REACH = 12;
+function distToSegment(px, py, x1, y1, x2, y2) {
+  const dx = x2 - x1, dy = y2 - y1, len2 = dx * dx + dy * dy;
+  const t = len2 ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / len2)) : 0;
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+function onMapTap(ev) {
+  if (ev.target.closest && ev.target.closest('.hitline')) return;   // that line took it
+  if (!matchMedia('(pointer:coarse)').matches) return;
+  const svg = $('cutmap'), m = svg.getScreenCTM();
+  if (!m) return;
+  const pt = svg.createSVGPoint();
+  pt.x = ev.clientX; pt.y = ev.clientY;
+  const at = pt.matrixTransform(m.inverse());
+  let best = null, nearest = TAP_REACH / m.a;   // the reach is in screen pixels
+  for (const el of svg.querySelectorAll('.hitline')) {
+    const d = distToSegment(at.x, at.y, ...['x1', 'y1', 'x2', 'y2'].map((a) => parseFloat(el.getAttribute(a))));
+    if (d < nearest) { best = el; nearest = d; }
+  }
+  if (best) onMapClick({ currentTarget: best });
+}
+$('cutmap').addEventListener('click', onMapTap);
 const letGoOfMap = () => {
   if (!mapHeld) return;
   mapHeld = false;

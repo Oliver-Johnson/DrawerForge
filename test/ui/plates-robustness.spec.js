@@ -1286,17 +1286,23 @@ test.describe('a change takes the old build away at once', () => {
     page.on('console', (m) => { if (m.type() === 'warning') warnings.push(m.text()); });
     const errors = await open(page, '#w=450&d=500');
     await page.evaluate(() => {
-      window.__stale = 0;
+      window.__stale = 0; window.__second = false;
       const real = window.buildPiece;
       window.buildPiece = function (cfg, lay, pc) {
         if (!lay.pieces.includes(pc)) window.__stale++;
-        return real.apply(this, arguments);
+        const out = real.apply(this, arguments);
+        /* The first piece of that build is in; the second is next, and the joint changes
+           again. From a timer queued here, which runs before the build's own timer for the
+           next piece: polling for "one piece built" from the test missed the moment on a busy
+           page and timed out, as two frames can pass between pieces. */
+        if (!window.__second) { window.__second = true; setTimeout(() => window.__change('connector', 'bowtie'), 0); }
+        return out;
       };
       window.__change('connector', 'puzzle');
     });
-    // the first piece of that build is in; the second is next, and the joint changes again
-    await page.waitForFunction(() => Object.keys(builds).length === 1, null, { timeout: 30000 });
-    await page.evaluate(() => window.__change('connector', 'bowtie'));
+    // the second change has been made (a flag, not a moment the poll could miss), and the
+    // build it interrupted has been replaced by one that ends in "ready"
+    await page.waitForFunction(() => window.__second, null, { timeout: 30000 });
     await settle(page);
     expect(await page.evaluate(() => window.__stale),
       'a piece that is not in the layout was built').toBe(0);

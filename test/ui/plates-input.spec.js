@@ -431,6 +431,18 @@ test.describe('the joints that add a floor say so', () => {
     expect(t).not.toMatch(/doubles/);
   });
 
+  /* Magnets on a solid base already give the plate a floor (2.8 mm), so Puzzle tabs add
+     nothing: 742 g with Dovetail tabs, 744 g with Puzzle tabs, and the warning read that
+     the joint "adds a 2.6 mm solid floor ... which roughly doubles the filament". */
+  test('Puzzle tabs over a floor the magnets already give do not claim to add one', async ({ page }) => {
+    await H.openPlates(page, H.PLATES_URL + '#w=450&d=500&cn=puzzle&mg=1&bm=solid');
+    const t = await floorWarn(page);
+    expect(t, 'fixture: the warning is still shown').toBeTruthy();
+    expect(t).not.toMatch(/doubles|adds a/);
+    expect(t).toMatch(/already has a 2\.8 mm solid floor/);
+    expect(t).toContain('adds no filament');
+  });
+
   // unchanged, and its advice can be followed: the control it names is right there
   test('a keyed joint keeps its warning, with the Key housing control on screen', async ({ page }) => {
     await H.openPlates(page, H.PLATES_URL + '#w=450&d=500&cn=bowtie');
