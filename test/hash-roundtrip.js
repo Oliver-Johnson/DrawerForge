@@ -568,6 +568,81 @@ console.log('\nwhat a link asks for is held to what can be built');
   }
 }
 
+/* The stacking lip rides in a 26th field, written only on a bin that has it turned off. A
+   plain design's link has to stay byte for byte what it was: the page tells whoever opens
+   a link that differs from the one it would write that the link replaced their layout,
+   so a field written on every bin would say it of every link and saved drawer there is.
+   A trailing field, and not a bit in the 22nd the holes and slots share, because a page
+   from before reads that one whole and drops all of it for a value past 127: a bin with
+   no lip would come back there without its magnets, screws and slots as well. */
+console.log('\nstacking lip');
+{
+  const fields = (b) => packBin(b).split('-');
+  const dump = (o) => { const { lip, ...rest } = o; return JSON.stringify(rest); };
+  // every bin the page could write before is the link it was: lip on, or no word on it
+  const WITH = [{}, { magnets: true }, { label: 12, labelMode: 1 }, { insert: 1, insertDepth: 12.5 },
+                { label: 12, labelMode: 1, magnets: true, screws: true, holesEvery: true, insert: 1, insertDepth: 12.5 },
+                { edges: { f: 0.5, b: 1, l: 1, r: 1 } }, { solid: true }, { divX: 2, divRemovable: true }];
+  const same = WITH.filter((o) => packBin(bin(Object.assign({ lip: true }, o))) !== packBin(bin(o)) ||
+    packBin(bin(Object.assign({ lip: undefined }, o))) !== packBin(bin(o)));
+  console.log(`  ticked, a plain link is byte for byte    ${same.length ? 'CHANGED: ' + JSON.stringify(same) : 'intact'}`);
+  if (same.length) bad++;
+  const lens = WITH.map((o) => fields(bin(o)).length);
+  const lensOk = lens.join() === '21,22,23,25,25,21,21,21';
+  console.log(`  and still 21 to 25 fields                ${lensOk ? 'intact' : 'CHANGED: ' + lens}`);
+  if (!lensOk) bad++;
+
+  // off, it is the 26th field, the three before it standing as 0 where nothing sets them
+  const off = bin({ lip: false }), ob = fields(off), back = unpackBin(packBin(off));
+  const offOk = ob.length === 26 && ob.slice(21).join() === '0,0,0,0,1' && back.lip === false &&
+    dump(back) === dump(unpackBin(packBin(bin({}))));
+  console.log(`  off, one field at the end, rest as it was ${offOk ? 'intact' : 'LOST: ' + packBin(off)}`);
+  if (!offOk) bad++;
+
+  // and beside everything that comes before it, each of which keeps what it had
+  const rows = WITH.map((o) => [o, bin(Object.assign({ lip: false }, o))])
+    .filter(([, b]) => !b.solid);
+  const lost = rows.filter(([o, b]) => {
+    const p = packBin(b), x = unpackBin(p), base = packBin(bin(o));
+    // the same link as without the lip but for the field and the zeros that carry it
+    const keep = p.split('-').slice(0, 21 + (base.split('-').length - 21)).join('-') === base;
+    return x.lip !== false || !keep || p.split('-').length !== 26 ||
+      dump(x) !== dump(unpackBin(base));
+  }).map(([o]) => JSON.stringify(o));
+  console.log(`  beside holes, a note, slots, plates       ${lost.length ? 'LOST: ' + lost : 'intact'}`);
+  if (lost.length) bad++;
+
+  /* A page from before reads the link as far as it knew it: the bin comes back, with its
+     lip, and everything it had. Played by cutting the link at the 25th field, as such a
+     page reads only that many. */
+  const rich = bin({ lip: false, hUnits: 6, label: 12, labelMode: 1, magnets: true, screws: true,
+                     insert: 1, insertDepth: 12.5, fingerSlots: { f: true, b: false, l: true, r: false } });
+  const rp = packBin(rich), cut = unpackBin(rp.split('-').slice(0, 25).join('-'));
+  const cutOk = unpackBin(rp).lip === false && cut.lip === true && dump(cut) === dump(unpackBin(rp)) &&
+    cut.magnets && cut.screws && cut.labelMode === 1 && cut.insert === 1;
+  console.log(`  a page from before keeps the holes        ${cutOk ? 'intact' : 'LOST: ' + rp}`);
+  if (!cutOk) bad++;
+
+  // only a 1 turns it off: a link from before has none, and nothing else is an instruction
+  const read = (v) => unpackBin(packBin(bin({ lip: false })).split('-').slice(0, 25).concat(v === undefined ? [] : [v]).join('-')).lip;
+  const odd = [undefined, '', '0', '2', '1.5', 'NaN', 'x', '-1'].filter((v) => read(v) !== true);
+  const oddOk = !odd.length && read('1') === false;
+  console.log(`  only a 1 in field 26 turns it off         ${oddOk ? 'held' : 'MISREAD: ' + odd.map(String)}`);
+  if (!oddOk) bad++;
+
+  // a mixed drawer: each bin keeps its own, by layer, and the plain ones are unchanged
+  const layers = [{ bins: [bin({ x: 0, u: 2, v: 2 }), bin({ x: 3, lip: false }), bin({ x: 5, lip: true })] },
+                  { bins: [bin({ x: 0, u: 2, v: 2, lip: false })] }];
+  const lb = unpackLayers(packLayers(layers)).map((L) => L.bins.map((b) => b.lip));
+  const lbOk = JSON.stringify(lb) === '[[true,false,true],[false]]';
+  console.log(`  a mixed drawer keeps each bin's own       ${lbOk ? 'intact' : 'LOST: ' + JSON.stringify(lb)}`);
+  if (!lbOk) bad++;
+  const link = packLayers([{ bins: [bin({}), bin({ x: 2, lip: true })] }]);
+  const linkOk = link === packLayers([{ bins: [bin({}), bin({ x: 2 })] }]) && !link.split(/[_~]/).some((b) => b.split('-').length !== 21);
+  console.log(`  a drawer with none off is the link it was ${linkOk ? 'intact' : 'CHANGED: ' + link}`);
+  if (!linkOk) bad++;
+}
+
 /* Carved footprints ride in the last field as an occupancy bitmap. A rectangle
    must stay a rectangle through the trip — the failure that matters here is a
    full bin coming back carved, which is what would put phantom holes in a shape

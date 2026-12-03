@@ -72,8 +72,9 @@ const fBin = () => (!focused ? null : scratch || (selected >= 0 ? B()[selected] 
 const LIP_H = lipHeight(0.55);
 /* The most whole units that stand in `room` millimetres with a stacking lip on top —
    the same sum the drawer-height check makes, run backwards, so the count it names is
-   one the check then passes. Zero when not even one unit fits. */
-const unitsUnder = (room) => Math.max(0, Math.floor((room - LIP_H + 0.001) / SPEC.unitH));
+   one the check then passes. Zero when not even one unit fits. `lip` is the lip's height
+   where it is not the usual one: none, for a bin that has none. */
+const unitsUnder = (room, lip = LIP_H) => Math.max(0, Math.floor((room - lip + 0.001) / SPEC.unitH));
 
 /* The filament price and the printer speed override, in panel 02. They are yours and not
    the layout's, so ESTIMATE keeps them on this device, shared with the baseplates page,
@@ -169,6 +170,11 @@ const EDGES = ['f', 'b', 'l', 'r'];
 const binCfg = (b) => ({ u: b.u, v: b.v, hUnits: b.hUnits, wall: b.wall,
                          floorT: b.floorT, divX: b.divX, divY: b.divY,
                          solid: b.solid, edges: b.edges,
+                         /* the stacking lip is per bin, and on unless a bin says otherwise:
+                            a link from before has no word on it. A boolean and not b.lip as
+                            it stands, since an undefined here would replace the engine's
+                            default of true and build every bin without one. */
+                         lip: b.lip !== false,
                          scoop: b.scoop, label: b.label, cells: b.cells,
                          /* Rail sizing is a printer setting, not a per-bin one, so it
                             rides state like arcSegs. Whether a bin HAS removable
@@ -291,8 +297,23 @@ const labelAsBuilt = (b) => {
   return p.holesGaveWay && holesIn(b) ? +p.floor.shelf.depth.toFixed(3) : 0;
 };
 /* Whether the bin has its stacking lip: not a solid block, nor one with a wall lowered
-   or a finger slot in one. The same test buildBin makes. */
-const hasLip = (b) => !b.solid && allFullEdges(b) && !fingersBuilt(b);
+   or a finger slot in one, nor one with its lip turned off. The same test buildBin makes. */
+const hasLip = (b) => b.lip !== false && !b.solid && allFullEdges(b) && !fingersBuilt(b);
+/* A bin that has its lip turned off and would otherwise keep it: the plain top edge at
+   full height the box asks for. A solid block and a bin with a lowered wall have no lip
+   whatever the box says, so for them it is no instruction and they are the part they
+   were. A finger slot is not counted out here, since a bin with holes across its floor
+   lays them out clear of a lip it keeps (holeLayout), so slots with the lip off and on
+   are not always the same bin. */
+const lipOff = (b) => b.lip === false && !b.solid && allFullEdges(b);
+// what the bin's stacking lip adds above its height: the lip's, or nothing where it has none
+const lipUp = (b) => (hasLip(b) ? LIP_H : 0);
+/* What the drawer-height sums (Checks, the tallest stack) put above a bin's units. The lip's
+   height, as they always have, whether the bin has it or not: for a bin with a wall lowered
+   or a slot cut that is the cautious side, and those sums are left as they were. Nothing for
+   a bin with its lip turned off by its own box, whose top is its walls, so the 3.95 mm is
+   not asked of a drawer that does not need it. */
+const topLip = (b) => (lipOff(b) ? 0 : LIP_H);
 /* Whether "every cell" puts more holes in this bin than "corners" does: not on a 1x1,
    whose four sites are all corners. Where it does not, the two are one part. */
 const everyMatters = (b) => !!b.holesEvery && (b.magnets || b.screws) &&
@@ -457,11 +478,12 @@ function holdHoles() {
 /* How a bin carries what stands on it, from its base: `pitch`, where the bin stacked on
    it stands, its height H, or higher when what stands in its holes reaches past where
    that bin comes down (INSERT_SPEC.seat under H), since it then rests on them; its
-   height `H`, and `items`, the top of those items, 0 for none. For stackHeight and
-   support, which add them up a column at a time. */
+   height `H`, `items`, the top of those items, 0 for none, and `lip`, the height the sums
+   put above H for its stacking lip (topLip). For stackHeight and support, which add them
+   up a column at a time. */
 function binReach(b) {
   const H = b.hUnits * SPEC.unitH, h = holesIn(b), items = h ? h.floor + h.p.len : 0;
-  return { H, items, pitch: h ? Math.max(H, items + INSERT_SPEC.seat) : H };
+  return { H, items, pitch: h ? Math.max(H, items + INSERT_SPEC.seat) : H, lip: topLip(b) };
 }
 /* The dividers as built: a bin asking for more removable ones than fit is the same part
    as one asking for as many as fit, and a bin with holes across its floor has none. */
@@ -616,7 +638,11 @@ const typeKey = (b) => `${b.u}x${b.v}x${b.hUnits}` +
   noteKey(b) + insertKey(b) +
   /* The walls with finger slots, as built: one asked for slots it does not get is the
      plain part, and keyed as one, so its key is the one it always had. */
-  (fingersBuilt(b) ? `-slot-${fingersBuilt(b)}` : '');
+  (fingersBuilt(b) ? `-slot-${fingersBuilt(b)}` : '') +
+  /* A bin with its lip turned off is a different part from one with it, the same size
+     in every other way: one STL for both would print the wrong one. Added only for the
+     one that has none, so every key from before is the key it was. */
+  (lipOff(b) ? '-nolip' : '');
 
 /* ---------- half cells -----------------------------------------------------
    A bin's position and size are counted in cells, and since half-size bins they may end
@@ -1223,7 +1249,7 @@ function startScratch() {
               scoop: state.scoop, label: state.label, labelMode: state.labelMode, note: '',
               magnets: state.magnets, screws: state.screws, holesEvery: state.holesEvery,
               insert: state.insert, insertDepth: state.insertDepth,
-              fingerSlots: Object.assign({}, state.fingerSlots),
+              fingerSlots: Object.assign({}, state.fingerSlots), lip: state.lip !== false,
               edges: Object.assign({}, state.edges) };
   sUndoStack.length = 0; sRedoStack.length = 0;
   focused = true; carving = false;
@@ -1406,6 +1432,7 @@ function readControls() {
              l: parseFloat($('edgeL').value), r: parseFloat($('edgeR').value) },
     fingerSlots: { f: $('fingerF').checked, b: $('fingerB').checked,
                    l: $('fingerL').checked, r: $('fingerR').checked },
+    lip: $('lip').checked,
   };
   /* Deliberately not part of `t`. Whether a bin has been printed is a fact about the
      world, not a design setting, and `t` is the settings object — bulk-assigned to the
@@ -1566,8 +1593,18 @@ function readControls() {
   $('lidRow').style.display = t.solid ? 'none' : '';
   $('lidNoLip').style.display = !t.solid && !lipOk && $('lid').checked ? '' : 'none';
   $('lidNoLipSlot').style.display = slotted && $('lid').checked ? '' : 'none';
-  $('lidCarved').style.display = !t.solid && lipOk && !slotted && carvedNow && $('lid').checked ? '' : 'none';
-  $('lidHint').style.display = !t.solid && lipOk && !slotted && !carvedNow && $('lid').checked ? '' : 'none';
+  /* The lip turned off by its own box comes after the other two, which say what to change:
+     a bin with a lowered wall, or a slot, has no lip whatever this box says. */
+  $('lidNoLipOff').style.display = !t.solid && lipOk && !slotted && !t.lip && $('lid').checked ? '' : 'none';
+  $('lidCarved').style.display = !t.solid && lipOk && !slotted && t.lip && carvedNow && $('lid').checked ? '' : 'none';
+  $('lidHint').style.display = !t.solid && lipOk && !slotted && t.lip && !carvedNow && $('lid').checked ? '' : 'none';
+  /* The stacking lip's own box, which is no choice for a solid block. Ticked on a bin whose
+     wall is lowered or whose slot takes the lip, it does nothing, and says what does. */
+  $('lipRow').style.display = t.solid ? 'none' : '';
+  $('lipHint').style.display = t.solid ? 'none' : '';
+  const lipWhy = t.solid || !t.lip ? '' : !lipOk ? 'a lowered wall takes it away' : slotted ? 'a finger slot takes it away' : '';
+  $('lipGone').textContent = lipWhy ? `This bin has no stacking lip as it is: ${lipWhy}.` : '';
+  $('lipGone').style.display = lipWhy ? '' : 'none';
   /* The feet. "Where" and the count only mean something once there are holes, and each
      hint says what its holes are for, so each shows with its box.
      A half-size bin has no holes yet (feetHolesOff), so its boxes go grey with the
@@ -1716,6 +1753,7 @@ function writeControls(src) {
     $(id).value = String(src.edges && src.edges[k] !== undefined ? src.edges[k] : 1);
   for (const [k, id] of [['f', 'fingerF'], ['b', 'fingerB'], ['l', 'fingerL'], ['r', 'fingerR']])
     $(id).checked = !!(src.fingerSlots && src.fingerSlots[k]);
+  $('lip').checked = src.lip !== false;
 }
 
 /* ---------- layers -------------------------------------------------------- */
@@ -2507,7 +2545,7 @@ function initMap() {
                    labelMode: state.labelMode, note: '',
                    magnets: state.magnets, screws: state.screws, holesEvery: state.holesEvery,
                    insert: state.insert, insertDepth: state.insertDepth,
-                   fingerSlots: Object.assign({}, state.fingerSlots),
+                   fingerSlots: Object.assign({}, state.fingerSlots), lip: state.lip !== false,
                    edges: Object.assign({}, state.edges) });
         selected = B().length - 1;
         writeControls(B()[selected]);
@@ -2556,7 +2594,7 @@ $('fillRest').addEventListener('click', () => {
                  labelMode: state.labelMode, note: '',
                  magnets: state.magnets, screws: state.screws, holesEvery: state.holesEvery,
                  insert: state.insert, insertDepth: state.insertDepth,
-                 fingerSlots: Object.assign({}, state.fingerSlots),
+                 fingerSlots: Object.assign({}, state.fingerSlots), lip: state.lip !== false,
                  edges: Object.assign({}, state.edges) });
       for (const [px, py] of slotsOf(probe)) taken[py][px] = B().length - 1;
       return;
@@ -2657,7 +2695,7 @@ $('applyAll').addEventListener('click', () => {
     divX: s.divX, divY: s.divY, solid: s.solid, scoop: s.scoop, label: s.label,
     labelMode: s.labelMode, magnets: !!s.magnets, screws: !!s.screws, holesEvery: !!s.holesEvery,
     insert: +s.insert || 0, insertDepth: +s.insertDepth || 0,
-    fingerSlots: Object.assign({}, s.fingerSlots),
+    fingerSlots: Object.assign({}, s.fingerSlots), lip: s.lip !== false,
     edges: Object.assign({}, s.edges) });
   drawMap(); refresh();
 });
@@ -2713,6 +2751,7 @@ function settingsChange(b, t, nu, nv) {
   if (lidSideBits(t.lidSides) !== lidSideBits(b.lidSides)) return 'lidSides';
   if (FINGER_SIDES.some((k) => !!(t.fingerSlots && t.fingerSlots[k]) !== !!(b.fingerSlots && b.fingerSlots[k])))
     return 'fingerSlots';
+  if ((t.lip !== false) !== (b.lip !== false)) return 'lip';
   return EDGES.some((k) => !sameNum(edgeAt(t, k), edgeAt(b, k))) ? 'edges' : '';
 }
 function noteSettingsEdit(bins, t, nu, nv) {
@@ -2966,6 +3005,8 @@ function binIssues(b, k, claims) {
           out.push('the bin below has a lowered wall, so it has no stacking lip to sit on');
         else if (fingersBuilt(bb))
           out.push('the bin below has a finger slot, so it has no stacking lip to sit on');
+        else if (lipOff(bb))
+          out.push('the bin below has its stacking lip turned off, so there is no lip to sit on');
       }
     }
     /* What stands in the holes of a bin below, past where this one comes down onto its
@@ -2982,10 +3023,10 @@ function binIssues(b, k, claims) {
   /* Bins print upright, so height is a bed constraint too — and an easy one to miss,
      because a deep drawer will let you ask for a bin far taller than the printer's Z.
      Splitting cannot help here: a bin is one piece, so the only fix is fewer units. */
-  const lipUp = hasLip(b) ? LIP_H : 0;
-  const printH = b.hUnits * SPEC.unitH + lipUp;
+  const lipTop = lipUp(b);
+  const printH = b.hUnits * SPEC.unitH + lipTop;
   if (printH > state.bedH + 0.001)
-    out.push(`stands ${printH.toFixed(1)} mm tall, past your printer's ${state.bedH} mm Z height — a bin prints in one piece, so it needs fewer units rather than splitting (max ${Math.max(1, Math.floor((state.bedH - lipUp) / SPEC.unitH))} here)`);
+    out.push(`stands ${printH.toFixed(1)} mm tall, past your printer's ${state.bedH} mm Z height — a bin prints in one piece, so it needs fewer units rather than splitting (max ${Math.max(1, Math.floor((state.bedH - lipTop) / SPEC.unitH))} here)`);
 
   if (isCarved(b)) {
     const m = maskCheck(maskOf({ u: b.u, v: b.v, cells: b.cells }), b.u, b.v);
@@ -3018,9 +3059,10 @@ function binIssues(b, k, claims) {
   /* The check has always worked in millimetres; the fix is a number of units, so it
      says which one. Worked out from where this bin actually stands, so a bin on layer 2
      is told what fits on top of the bins under it, not what would fit on the baseplate. */
-  if (!loose && st.z + b.hUnits * SPEC.unitH + LIP_H > g.avail + 0.001) {
-    const fit = unitsUnder(g.avail - st.z);
-    out.push(`reaches ${(st.z + b.hUnits * SPEC.unitH + LIP_H).toFixed(1)} mm, ` + (noRoomAbove(g)
+  const reachLip = topLip(b);
+  if (!loose && st.z + b.hUnits * SPEC.unitH + reachLip > g.avail + 0.001) {
+    const fit = unitsUnder(g.avail - st.z, reachLip);
+    out.push(`reaches ${(st.z + b.hUnits * SPEC.unitH + reachLip).toFixed(1)} mm, ` + (noRoomAbove(g)
       ? 'and the baseplate takes the drawer\'s whole height — ' : `past the ${g.avail.toFixed(1)} mm available — `) +
       (fit < 1 ? 'there is no room for a bin at all where it stands'
                : `${plural(fit, 'unit')} is the tallest that fits ${st.z > 0 ? 'on the bins under it' : 'here'}`));
@@ -3042,7 +3084,8 @@ function binIssues(b, k, claims) {
      because it prints fine. */
   const lipBase = LIP[0][1];
   if (!b.solid && b.wall > lipBase)
-    out.push({ note: true, t: `has ${b.wall} mm walls, thicker than the ${lipBase} mm the stacking lip stands on — ` +
+    out.push({ note: true, t: `has ${b.wall} mm walls, ` +
+      (lipOff(b) ? 'so ' : `thicker than the ${lipBase} mm the stacking lip stands on — `) +
       `each side takes ${(b.wall - BIN_DEFAULTS.wall).toFixed(1)} mm more of the inside than the usual ${BIN_DEFAULTS.wall} mm` });
   /* A note, because the bin prints, with fewer removable dividers than it asks for: as
      many as leave every slot room for its plate, and the end ones the clearance at the
@@ -3366,7 +3409,10 @@ function fingerIssues(b) {
 }
 
 /* ---------- checks -------------------------------------------------------- */
-function stackHeight() {
+/* The tallest stack's height, and the lip the sums put above its top bin (topLip), so the
+   line that says what the figure includes is about that stack: a column topped by a bin
+   with its lip off has none to include. */
+function stackTop() {
   const g = grid();
   /* Each layer's occupancy once, not once per cell: rebuilt inside the cell loop it was
      cells squared times layers, 4.2 s a redraw on a 100 × 100 grid of five layers. */
@@ -3376,21 +3422,23 @@ function stackHeight() {
      (binReach): an AA bin of 3 units with a 3-unit bin on it was counted 46.0 mm where
      the stack is 81.7. Without them each layer is its height, and the top its lip. */
   const reach = layers.map((L) => L.bins.map(binReach));
-  let top = 0;
+  let top = 0, lip = LIP_H;
   for (let y = 0; y < 2 * g.ny; y++)          // every half slot: see slotsOf
     for (let x = 0; x < 2 * g.nx; x++) {
-      let h = 0, t = 0;
+      let h = 0, t = 0, tl = LIP_H;
       for (let L = 0; L < layers.length; L++) {
         const i = occs[L][y][x];
         if (i === -1) continue;
         const r = reach[L][i];
-        t = Math.max(t, h + r.H + LIP_H, r.items ? h + r.items : 0);
+        if (h + r.H + r.lip > t) { t = h + r.H + r.lip; tl = r.lip; }
+        if (r.items && h + r.items > t) { t = h + r.items; tl = r.lip; }
         h += r.pitch;
       }
-      if (t > top) top = t;
+      if (t > top) { top = t; lip = tl; }
     }
-  return top;
+  return { top, lip };
 }
+const stackHeight = () => stackTop().top;
 function warnings() {
   const g = grid(), out = [];
   /* Focus asks about one bin, so the checks answer about one bin. The stack total and
@@ -3440,19 +3488,25 @@ function warnings() {
     const shown = isFinite(pp) ? +pp.toFixed(3) : 0;
     out.push({ err: true, t: `The baseplate in this design is laid out on a ${shown > 0 ? `${shown} mm` : 'non-standard'} grid. These bins are made to the standard's ${SPEC.pitch} mm, so they will not seat in it: set Grid pitch on the Baseplates page back to ${SPEC.pitch} mm.` });
   }
-  const tot = stackHeight();
+  const { top: tot, lip: topLipH } = stackTop();
   /* Both say the unit count that fits, since units are what the height field takes. A
      stack's lip is only the top one's, so a stack fits the same number of units in all as
      a single bin does: that is one figure, and it is the one Checks gives. */
   const fit = unitsUnder(g.avail);
-  const fitText = fit < 1 ? 'There is no room above the baseplate for even a 1-unit bin.'
-    : `The tallest that fits is ${plural(fit, 'unit')} (${fit * SPEC.unitH} mm + lip), in one bin or a stack.`;
+  /* A bin with no stacking lip stands the height of its units and no more, so where the
+     layout has one the lip's 3.95 mm can hold a unit it would otherwise cost: say so, or
+     the figure above reads as the most any bin there can be. */
+  const bare = layers.some((L) => L.bins.some(lipOff));
+  const fitBare = unitsUnder(g.avail, 0);
+  const fitText = (fit < 1 ? 'There is no room above the baseplate for even a 1-unit bin.'
+    : `The tallest that fits is ${plural(fit, 'unit')} (${fit * SPEC.unitH} mm + lip), in one bin or a stack.`) +
+    (bare && fitBare > fit ? ` With no stacking lip, ${plural(fitBare, 'unit')} (${fitBare * SPEC.unitH} mm) fit${fitBare > 1 ? '' : 's'}.` : '');
   if (tot > g.avail + 0.001)
     out.push({ err: true, t: noRoomAbove(g) ? `The tallest stack is ${tot.toFixed(1)} mm, but ${whyNoRoom()}. ${fitText}`
       : `The tallest stack is ${tot.toFixed(1)} mm but only ${g.avail.toFixed(1)} mm is available above the baseplate. ${fitText}` });
   else if (tot > 0)
     // a stack within the 0.001 above of the room has a hair under none spare: not -0.0
-    out.push({ t: `Tallest stack ${tot.toFixed(1)} mm of ${g.avail.toFixed(1)} mm available — ${Math.max(0, g.avail - tot).toFixed(1)} mm spare (includes the ${LIP_H.toFixed(2)} mm top lip). ${fitText}` });
+    out.push({ t: `Tallest stack ${tot.toFixed(1)} mm of ${g.avail.toFixed(1)} mm available — ${Math.max(0, g.avail - tot).toFixed(1)} mm spare (${topLipH ? `includes the ${topLipH.toFixed(2)} mm top lip` : 'the top bin has no stacking lip'}). ${fitText}` });
 
   const claims = layers.map((_, k) => layerClaims(k));
   const where = (b, k) => `Layer ${k + 1}, the ${b.u}×${b.v} bin at column ${b.x + 1} row ${b.y + 1}`;
@@ -3559,7 +3613,7 @@ function drawWarnings() {
    filesystem-safe — a note with a slash in it has no business in a filename. */
 const typeLabel = (t) => `${t.b.u}×${t.b.v}×${t.b.hUnits}` +
   (t.b.solid ? ' solid' : '') + (insertText(t.b) ? `, ${insertText(t.b)}` : '') +
-  (fingerText(t.b) ? `, ${fingerText(t.b)}` : '') +
+  (fingerText(t.b) ? `, ${fingerText(t.b)}` : '') + (lipOff(t.b) ? ', no stacking lip' : '') +
   (holesText(t.b) ? `, ${holesText(t.b)} each` : '') +
   (t.qty > 1 ? ` × ${t.qty}` : '') +
   (t.notes && t.notes.length ? ` — ${t.notes.join(', ')}` : '');
@@ -3791,7 +3845,8 @@ function refresh() {
   $('halfCellLen').textContent = `${SPEC.pitch / 2} mm${also(SPEC.pitch / 2)}`;
   const src = scratch || (selected >= 0 && B()[selected] ? B()[selected] : state);
   $('binSizeHint').textContent =
-    `${(src.u * SPEC.pitch - 0.5).toFixed(1)} × ${(src.v * SPEC.pitch - 0.5).toFixed(1)} × ${(src.hUnits * SPEC.unitH).toFixed(1)} mm (+${LIP_H.toFixed(2)} lip)`;
+    `${(src.u * SPEC.pitch - 0.5).toFixed(1)} × ${(src.v * SPEC.pitch - 0.5).toFixed(1)} × ${(src.hUnits * SPEC.unitH).toFixed(1)} mm` +
+    (lipUp(src) ? ` (+${LIP_H.toFixed(2)} lip)` : '');
   drawHeight();
   // the speed menu's own entry says which kind of printer the list makes this one
   ESTIMATE.labelAuto($('printSpeed'), $('bedPreset'));
@@ -3832,6 +3887,7 @@ function refresh() {
     return `<tr><td class="mono">${t.b.u}×${t.b.v}×${t.b.hUnits}${t.b.solid ? ' solid' : ''}${compartments(t.b) ? ` · ${compartments(t.b)} comp` : ''}` +
       `${insertText(t.b) ? ` · ${asText(insertText(t.b))}` : ''}` +
       `${fingerText(t.b) ? ` · ${asText(fingerText(t.b))}` : ''}` +
+      `${lipOff(t.b) ? ' · no stacking lip' : ''}` +
       `${holesText(t.b) ? ` · ${asText(holesText(t.b))}` : ''}` +
       /* what it is for, beside what it is — the row is how you tell four identical
          shapes apart when they come off the plate */
@@ -4572,10 +4628,14 @@ const insertTag = (b) => { const h = holesIn(b); return h ? `-${h.p.tag}-holes` 
 /* A bin with finger slots says which walls, "bin-2x1x3-slot-fb-qty2.stl", in f, b, l, r
    order. One that ticked walls it gets none in is the plain bin, and named as one. */
 const fingerTag = (b) => (fingersBuilt(b) ? `-slot-${fingersBuilt(b)}` : '');
+/* A bin with its stacking lip turned off says so, "bin-1x1x3-nolip-qty2.stl": it is
+   not the bin of that size with a lip, and is not named as one. Its place in the name is
+   after the dividers, so the shape reads first. A bin with its lip is named as it was. */
+const lipTag = (b) => (lipOff(b) ? '-nolip' : '');
 function typeName(t) {
   const d = builtDivs(t.b);
   return `bin-${t.b.u}x${t.b.v}x${t.b.hUnits}${t.b.solid ? '-solid' : ''}` +
-         `${d.divX || d.divY ? `-${d.divX}x${d.divY}div` : ''}${insertTag(t.b)}` +
+         `${d.divX || d.divY ? `-${d.divX}x${d.divY}div` : ''}${lipTag(t.b)}${insertTag(t.b)}` +
          `${fingerTag(t.b)}${holeTag(t.b)}${noteTag(t.b)}-qty${t.qty}`;
 }
 /* typeName leaves out the walls and floor, lowered walls, a carved shape, the scoop and
@@ -4680,7 +4740,8 @@ function layoutReadme() {
     L.push('https://drawerforge.co.uk');
     L.push('');
     L.push(`Bin: ${b.u}x${b.v}x${b.hUnits}` + (b.note ? `  — ${b.note}` : ''));
-    L.push(`Size: ${gm.meta.W.toFixed(1)} x ${gm.meta.D.toFixed(1)} x ${gm.meta.totalH.toFixed(1)} mm incl. lip`);
+    L.push(`Size: ${gm.meta.W.toFixed(1)} x ${gm.meta.D.toFixed(1)} x ${gm.meta.totalH.toFixed(1)} mm` +
+      (lipOff(b) ? '' : ' incl. lip'));
     const holes = holesIn(b);
     if (compartments(b)) L.push(`Compartments: ${compartments(b)}` +
       (b.divRemovable ? '  (removable divider plates, printed loose)' : ''));
@@ -4693,6 +4754,7 @@ function layoutReadme() {
       `${+raised.fit.cap.toFixed(1)} mm letters on ${raised.fit.lines.length > 1 ? 'two lines' : 'one line'}` +
       (raised.fit.cut ? ', cut short to fit' : '') + '.');
     if (fingerText(b)) L.push(`Finger slots: ${fingerText(b)}`);
+    if (lipOff(b)) L.push('Stacking lip: none, a plain top edge at full height. Nothing stacks on this bin.');
     if (b.lid && lidFits(b)) L.push('Lid: yes — prints upside down, no supports.');
     L.push(...holesReadme([{ b, qty: 1 }]));
     const job = jobEstimate();
@@ -4725,10 +4787,11 @@ function layoutReadme() {
   for (const t of ts) {
     const gm = geomFor(t.b);
     L.push(`  ${String(t.qty).padStart(3)} x  ${t.b.u}x${t.b.v}x${t.b.hUnits}` +
-      `  (${gm.meta.W.toFixed(1)} x ${gm.meta.D.toFixed(1)} x ${gm.meta.totalH.toFixed(1)} mm incl. lip)` +
+      `  (${gm.meta.W.toFixed(1)} x ${gm.meta.D.toFixed(1)} x ${gm.meta.totalH.toFixed(1)} mm${lipOff(t.b) ? '' : ' incl. lip'})` +
       `${t.b.solid ? '  solid' : ''}${compartments(t.b) ? `  ${compartments(t.b)} compartments` : ''}` +
       `${insertText(t.b) ? `  ${insertText(t.b)}` : ''}` +
       `${fingerText(t.b) ? `  ${fingerText(t.b)}` : ''}` +
+      `${lipOff(t.b) ? '  no stacking lip' : ''}` +
       // a part of its own, with its note in letters on the shelf
       `${printedNote(t.b) ? '  note raised on the shelf' : ''}` +
       // the README is read beside a pile of printed parts, which is exactly when
@@ -4971,6 +5034,7 @@ const heightSrc = () => scratch || (selected >= 0 && B()[selected] ? B()[selecte
    where they fit, which is the whole bin (fingerSlotPlan, which binHeights asks). */
 const heightCfg = (b) => Object.assign((+b.insert > 0 || fingersAsked(b)) && !b.solid ? binCfg(b) : {}, {
                             floorT: b.floorT, screws: b.screws, solid: b.solid, edges: b.edges,
+                            lip: b.lip !== false,
                             ...builtDivs(b === state ? Object.assign({}, b, { divRemovable: false }) : b),
                             u: b.u || 1, v: b.v || 1,
                             cells: isHalfSize(b) ? null : b.cells || null });
@@ -5074,14 +5138,10 @@ function bedFitText() {
   const bins = scoped().map(({ b }) => b);
   if (!bins.length) return { cls: 'wait', t: 'No bins placed yet — drag across the drawer map to place one.' };
   const wide = bins.filter((b) => !fitsBed(b.u, b.v));
-  const tall = bins.filter((b) => {
-    const lip = hasLip(b) ? LIP_H : 0;
-    return b.hUnits * SPEC.unitH + lip > state.bedH + 0.001;
-  });
+  const tall = bins.filter((b) => b.hUnits * SPEC.unitH + lipUp(b) > state.bedH + 0.001);
   if (!wide.length && !tall.length) {
     const w = Math.max(...bins.map((b) => footW(b.u))), d = Math.max(...bins.map((b) => footW(b.v)));
-    const h = Math.max(...bins.map((b) => b.hUnits * SPEC.unitH +
-      (hasLip(b) ? LIP_H : 0)));
+    const h = Math.max(...bins.map((b) => b.hUnits * SPEC.unitH + lipUp(b)));
     return { cls: 'ok', t: `Everything fits your ${bed}. The largest bin is ` +
       `${Math.max(w, d).toFixed(0)} × ${Math.min(w, d).toFixed(0)} mm and the tallest ` +
       `stands ${h.toFixed(1)} mm, inside your ${state.bedH} mm Z height.` };
@@ -5732,7 +5792,7 @@ for (const id of ['drawerW', 'drawerD', 'drawerH', 'plateH', 'infill', 'bedW', '
                   'edgeF', 'edgeB', 'edgeL', 'edgeR', 'scoop', 'label', 'note',
                   'divRemovable', 'divT', 'divClr',
                   'lid', 'lidF', 'lidB', 'lidL', 'lidR',
-                  'fingerF', 'fingerB', 'fingerL', 'fingerR',
+                  'fingerF', 'fingerB', 'fingerL', 'fingerR', 'lip',
                   'magnets', 'screws', 'holesWhere', 'magnetD', 'magnetH',
                   'insert', 'insertDepth', 'holeClr'])
   $(id).addEventListener('input', schedule);
@@ -5740,7 +5800,7 @@ for (const id of ['drawerW', 'drawerD', 'drawerH', 'plateH', 'infill', 'bedW', '
    back to the one in use, and leaving fires change, not input. */
 for (const id of ['edgeF', 'edgeB', 'edgeL', 'edgeR', 'divRemovable',
                   'lid', 'lidF', 'lidB', 'lidL', 'lidR',
-                  'fingerF', 'fingerB', 'fingerL', 'fingerR',
+                  'fingerF', 'fingerB', 'fingerL', 'fingerR', 'lip',
                   'magnets', 'screws', 'holesWhere', 'magnetD', 'magnetH',
                   'insert', 'insertDepth', 'holeClr', ...BIN_FIELDS])
   $(id).addEventListener('change', schedule);
