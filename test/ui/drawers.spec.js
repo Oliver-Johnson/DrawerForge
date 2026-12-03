@@ -2363,6 +2363,374 @@ for (const tool of ['bins', 'plates']) {
   });
 }
 
+/* Two tabs of one tool on one drawer: a tab you left open, and the one you are working in.
+   Each page wrote its whole half of the drawer on every save, so the older tab's save put
+   back every setting of that half it had not seen change, and the other tab's change was
+   gone from the drawer without a word. A page now writes only the settings it changed, as
+   it already did for the drawer's size, and keeps the rest as stored. Having saved, the
+   older tab is behind the drawer in the settings it kept. It says so and offers to show
+   both, but is not reloaded under you: that took a number you were halfway through typing. */
+// a second change to a page's own half, in a different setting from ownChange's
+const ownOther = (tool) => (tool === 'bins' ? ['drawerH', '90', 'dh'] : ['alignX', 'end', 'ax']);
+const setOwn = (p, tool, field, v) => (tool === 'bins' ? H.setField(p, field, v)
+  : p.selectOption('#' + field, v));
+// how many pages this tab has loaded, to tell a reload from none
+const countLoads = () => sessionStorage.setItem('loads', String(Number(sessionStorage.getItem('loads') || 0) + 1));
+const loads = (page) => page.evaluate(() => Number(sessionStorage.getItem('loads') || 0)).catch(() => -1);
+// a second tab of `tool` on Kitchen, left open
+async function secondTab(context, tool, errors) {
+  const other = await context.newPage();
+  other.on('pageerror', (e) => errors.push(String(e)));
+  await other.addInitScript(countLoads);
+  await other.goto(base + (tool === 'bins' ? 'bins/' : ''));
+  await (tool === 'bins' ? binsReady : platesReady)(other);
+  await expect(other.locator('#drawerName')).toHaveText('Kitchen');
+  await settle(other);
+  return other;
+}
+const news = (page) => page.locator('#drawerNews');
+const across = (tool) => (tool === 'bins' ? toPlates : toBins);
+const home = (tool) => (tool === 'bins' ? toBins : toPlates);
+
+for (const tool of ['plates', 'bins']) {
+  test(`two ${tool} tabs changing different settings of one drawer both keep their change`,
+    async ({ page, context }) => {
+      const ready = tool === 'bins' ? binsReady : platesReady;
+      const errors = await kitchenOn(page, tool);
+      const other = await secondTab(context, tool, errors);
+      const [field, v, key] = ownChange(tool);
+      const [field2, v2, key2] = ownOther(tool);
+
+      await changeOwn(page, tool);
+      await expect.poll(() => stored(page).then((s) => s.Kitchen[key]),
+        { message: 'this tab\'s change is saved', timeout: 20000 }).toBe(v);
+      expect(await other.inputValue('#' + field), 'the other tab has not seen it').not.toBe(v);
+
+      const n = await loads(other);
+      await setOwn(other, tool, field2, v2);
+      await expect.poll(() => stored(page).then((s) => s.Kitchen),
+        { message: 'the drawer keeps both changes', timeout: 20000 })
+        .toMatchObject({ [key]: v, [key2]: v2 });
+      await expect(news(other)).toBeVisible();
+      await expect(news(other)).toContainText('changed in another tab');
+      await expect(news(other)).toContainText('only its own');
+      await other.waitForTimeout(1500);
+      expect(await loads(other), 'the tab you are working in is not reloaded under you').toBe(n);
+      expect(await other.inputValue('#' + field), 'so it still shows its own copy').not.toBe(v);
+      expect(await other.inputValue('#' + field2)).toBe(v2);
+
+      await other.click('#drawerNewsShow');
+      await expect.poll(() => other.inputValue('#' + field).catch(() => ''),
+        { message: 'asked to, it shows the other tab\'s change', timeout: 20000 }).toBe(v);
+      await ready(other);
+      expect(await other.inputValue('#' + field2), 'and keeps its own').toBe(v2);
+      await expect(other.locator('#drawerName')).toHaveText('Kitchen');
+      await expect(news(other)).toBeHidden();
+      await expect(other.locator('#setAside')).toBeHidden();
+      await settle(other);
+      expect((await stored(page)).Kitchen, 'and nothing after undoes either')
+        .toMatchObject({ [key]: v, [key2]: v2 });
+      await expect(news(page), 'the tab that saved first has nothing to say').toBeHidden();
+      expect(errors).toEqual([]);
+    });
+}
+
+/* The bins page keeps every bin under one setting, so a bin placed in one tab is a change to
+   that setting, and a gap changed in the other tab is not: both stay. */
+test('a bin placed in one tab and the gap changed in another are both kept', async ({ page, context }) => {
+  const errors = await kitchenOn(page, 'bins');
+  const other = await secondTab(context, 'bins', errors);
+  await H.dragCells(page, [0, 0], [1, 1]);
+  await expect.poll(() => stored(page).then((s) => s.Kitchen.bl || ''),
+    { message: 'the bin is saved', timeout: 20000 }).not.toBe('');
+  const bl = (await stored(page)).Kitchen.bl;
+  expect(await binCount(other), 'the other tab has not seen it').toBe(0);
+
+  await H.setField(other, 'gap', '4');
+  await expect.poll(() => stored(page).then((s) => s.Kitchen),
+    { message: 'the drawer keeps the bin and the gap', timeout: 20000 }).toMatchObject({ bl, bgap: '4' });
+  await expect(news(other)).toContainText('only its own');
+  expect(await binCount(other), 'not shown until asked').toBe(0);
+  await other.click('#drawerNewsShow');
+  await expect.poll(() => binCount(other).catch(() => -1),
+    { message: 'shown both, the other tab has the bin', timeout: 20000 }).toBe(1);
+  await binsReady(other);
+  expect(await other.inputValue('#gap')).toBe('4');
+  await settle(other);
+  expect((await stored(page)).Kitchen).toMatchObject({ bl, bgap: '4' });
+  expect(errors).toEqual([]);
+});
+
+/* And when the older tab's change is the last thing it does before going to the other
+   page: the save it makes as it leaves keeps the other tab's change, and coming back the
+   page shows the drawer, both changes in it, rather than the older copy it carried across.
+   Nothing is set aside: the page's save in this browser is the drawer's design, not the
+   older copy, which no drawer holds. Kept as the older copy, coming back set it aside and
+   offered to put it back, the other tab's change undone; and a visit to the site later,
+   with no address, came back to it unsaved, no longer in the drawer. */
+for (const tool of ['plates', 'bins']) {
+  const ready = tool === 'bins' ? binsReady : platesReady;
+  async function crossStraightAfter(page, context) {
+    const errors = await kitchenOn(page, tool);
+    const other = await secondTab(context, tool, errors);
+    const [, v, key] = ownChange(tool);
+    const [field2, v2, key2] = ownOther(tool);
+    await changeOwn(page, tool);
+    await expect.poll(() => stored(page).then((s) => s.Kitchen[key]),
+      { message: 'this tab\'s change is saved', timeout: 20000 }).toBe(v);
+    // inside the save's wait, so the save is the one made on the way out
+    await setOwn(other, tool, field2, v2);
+    await across(tool)(other);
+    await expect.poll(() => stored(page).then((s) => s.Kitchen),
+      { message: 'the drawer keeps both changes', timeout: 20000 }).toMatchObject({ [key]: v, [key2]: v2 });
+    await settle(other);
+    return { errors, other };
+  }
+  test(`a ${tool} tab that goes to the other page straight after its change comes back with both tabs' changes`,
+    async ({ page, context }) => {
+      const { errors, other } = await crossStraightAfter(page, context);
+      const [field, v, key] = ownChange(tool);
+      const [field2, v2, key2] = ownOther(tool);
+      await home(tool)(other);
+      await expect.poll(() => other.inputValue('#' + field).catch(() => ''),
+        { message: 'back on this page, the other tab\'s change is there', timeout: 20000 }).toBe(v);
+      await ready(other);
+      expect(await other.inputValue('#' + field2), 'with its own').toBe(v2);
+      await expect(other.locator('#drawerName')).toHaveText('Kitchen');
+      await expect(other.locator('#setAside'), 'and nothing set aside').toBeHidden();
+      await settle(other);
+      expect((await stored(page)).Kitchen).toMatchObject({ [key]: v, [key2]: v2 });
+      expect(errors).toEqual([]);
+    });
+  test(`after a ${tool} tab's save kept another tab's change, a visit with no address is still the drawer`,
+    async ({ page, context }) => {
+      const { errors, other } = await crossStraightAfter(page, context);
+      const [field, v] = ownChange(tool);
+      const [field2, v2] = ownOther(tool);
+      await page.close();
+      await other.close();
+      const third = await context.newPage();
+      third.on('pageerror', (e) => errors.push(String(e)));
+      await third.goto(base + (tool === 'bins' ? 'bins/' : ''));
+      await ready(third);
+      await expect(third.locator('#drawerName')).toHaveText('Kitchen');
+      expect(await third.inputValue('#' + field)).toBe(v);
+      expect(await third.inputValue('#' + field2)).toBe(v2);
+      expect(errors).toEqual([]);
+    });
+}
+
+/* Typing into the older tab: a pause between two keystrokes long enough for the save to
+   run on the first is when the save finds the other tab's change. The page says so, and
+   is not reloaded, so the second keystroke lands and is the value kept. Saving again keeps
+   the same change again, which is nothing new: the page does not say it again. */
+test('an older bins tab keeps a number typed in two keystrokes across its save', async ({ page, context }) => {
+  const errors = await kitchenOn(page, 'bins');
+  const other = await secondTab(context, 'bins', errors);
+  await H.setField(page, 'drawerH', '90');
+  await expect.poll(() => stored(page).then((s) => s.Kitchen.dh),
+    { message: 'this tab\'s change is saved', timeout: 20000 }).toBe('90');
+  const n = await loads(other);
+  const type = (v) => other.evaluate((v) => {
+    const e = document.getElementById('gap');
+    e.focus(); e.value = v;
+    e.dispatchEvent(new Event('input', { bubbles: true }));
+  }, v);
+  await type('4');
+  await other.waitForTimeout(470);   // past the 180 ms read, inside the 400 ms save after it
+  await type('4.5');
+  await expect.poll(() => stored(page).then((s) => s.Kitchen),
+    { message: 'both keystrokes and the other tab\'s change are kept', timeout: 20000 })
+    .toMatchObject({ bgap: '4.5', dh: '90' });
+  expect(await loads(other), 'not reloaded').toBe(n);
+  expect(await other.inputValue('#gap')).toBe('4.5');
+  await expect(news(other)).toContainText('only its own');
+  await other.click('#drawerNewsOk');
+  await expect(news(other)).toBeHidden();
+  await H.setField(other, 'gap', '5');
+  await expect.poll(() => stored(page).then((s) => s.Kitchen.bgap),
+    { message: 'a later change saves as well', timeout: 20000 }).toBe('5');
+  await settle(other);
+  await expect(news(other), 'with nothing new to say').toBeHidden();
+  expect((await stored(page)).Kitchen.dh).toBe('90');
+  expect(errors).toEqual([]);
+});
+
+/* Both tabs change the same setting. One of the two values has to go: the later save
+   wins, as it does for the drawer's size, and the tab that made it says that the other
+   tab had changed it too. */
+for (const tool of ['plates', 'bins']) {
+  test(`two ${tool} tabs changing the same setting keep the later change, and that tab says so`,
+    async ({ page, context }) => {
+      const errors = await kitchenOn(page, tool);
+      const other = await secondTab(context, tool, errors);
+      const [field, v, key] = ownChange(tool);
+      const later = ownChange2(tool);
+
+      await changeOwn(page, tool);
+      await expect.poll(() => stored(page).then((s) => s.Kitchen[key]),
+        { message: 'this tab\'s change is saved', timeout: 20000 }).toBe(v);
+      await changeOwn(other, tool, later);
+      await expect.poll(() => stored(page).then((s) => s.Kitchen[key]),
+        { message: 'the later change is the one kept', timeout: 20000 }).toBe(later);
+      await expect(news(other)).toBeVisible();
+      await expect(news(other)).toContainText('changed in another tab');
+      await expect(news(other)).toContainText('same');
+      await expect(other.locator('#drawerNewsShow'), 'it shows the drawer already').toBeHidden();
+      expect(await other.inputValue('#' + field)).toBe(later);
+      await expect(other.locator('#drawerName')).toHaveText('Kitchen');
+      await settle(other);
+      expect((await stored(page)).Kitchen[key]).toBe(later);
+      expect(errors).toEqual([]);
+    });
+}
+
+/* And after the tab has said it kept the other tab's changes without showing them, a
+   setting of those that you then change in it, still seeing the old value, writes over the
+   other tab's: that is said too, though the same kept changes are not said again. */
+for (const tool of ['plates', 'bins']) {
+  test(`a ${tool} tab that changes a setting the other tab changed, after saying it kept that tab's ` +
+    'changes, says so', async ({ page, context }) => {
+    const errors = await kitchenOn(page, tool);
+    const other = await secondTab(context, tool, errors);
+    const [field, v, key] = ownChange(tool);
+    const later = ownChange2(tool);
+    // two changes in this tab, so one is still kept from it after the other is written over
+    await changeOwn(page, tool);
+    if (tool === 'bins') await H.setField(page, 'drawerH', '90');
+    else await page.selectOption('#alignY', 'end');
+    const kept = tool === 'bins' ? { dh: '90' } : { ay: 'end' };
+    await expect.poll(() => stored(page).then((s) => s.Kitchen),
+      { message: 'this tab\'s changes are saved', timeout: 20000 }).toMatchObject({ [key]: v, ...kept });
+
+    if (tool === 'bins') await H.dragCells(other, [0, 0], [1, 1]);
+    else await other.selectOption('#alignX', 'end');
+    await expect(news(other)).toContainText('only its own');
+    await other.click('#drawerNewsOk');
+    await expect(news(other)).toBeHidden();
+    expect(await other.inputValue('#' + field), 'the other tab still shows the old value').not.toBe(v);
+
+    await changeOwn(other, tool, later);
+    await expect.poll(() => stored(page).then((s) => s.Kitchen[key]),
+      { message: 'the later change is the one kept', timeout: 20000 }).toBe(later);
+    await expect(news(other)).toBeVisible();
+    await expect(news(other)).toContainText('same');
+    expect((await stored(page)).Kitchen).toMatchObject(kept);
+    expect(errors).toEqual([]);
+  });
+}
+
+/* A tab left open on the drawer while another tab changes it is behind the drawer. It is
+   not reloaded under you while you are looking at it, but when you come back to it, which
+   the browser tells a page by showing it again or, for a window beside the other, by
+   bringing it to the front, it catches up before you change anything, and says why it
+   changed. Its own half changed in the other tab, or the drawer's size changed on the
+   other page in another tab. */
+const comeBack = {
+  shown: (p) => p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))),
+  focused: (p) => p.evaluate(() => window.dispatchEvent(new FocusEvent('focus'))),
+};
+for (const tool of ['plates', 'bins']) for (const what of ['its own settings', 'the drawer size']) {
+  for (const how of what === 'its own settings' ? ['shown', 'focused'] : ['shown']) {
+    test(`a ${tool} tab you come back to (${how}) after another tab changed ${what} catches up`,
+      async ({ page, context }) => {
+        const ready = tool === 'bins' ? binsReady : platesReady;
+        const there = what === 'the drawer size' ? (tool === 'bins' ? 'plates' : 'bins') : tool;
+        const errors = await kitchenOn(page, tool);
+        const other = await secondTab(context, there, errors);
+        const [field, v, key] = what === 'the drawer size' ? ['drawerW', '420', 'w'] : ownChange(tool);
+        if (what === 'the drawer size') await H.setField(other, 'drawerW', '420');
+        else await changeOwn(other, tool);
+        await expect.poll(() => stored(page).then((s) => s.Kitchen[key]),
+          { message: 'the other tab\'s change is saved', timeout: 20000 }).toBe(v);
+        expect(await page.inputValue('#' + field), 'shown all along, this tab is as it was').not.toBe(v);
+
+        await comeBack[how](page);
+        await expect.poll(() => page.inputValue('#' + field).catch(() => ''),
+          { message: 'come back to, it catches up', timeout: 20000 }).toBe(v);
+        await ready(page);
+        await expect(page.locator('#drawerName')).toHaveText('Kitchen');
+        await expect(news(page)).toContainText('changed in another tab');
+        await expect(page.locator('#setAside')).toBeHidden();
+        await settle(page);
+        expect((await stored(page)).Kitchen[key]).toBe(v);
+        expect(errors).toEqual([]);
+      });
+  }
+}
+
+/* Not with the drawers dialog open, though: closing the file picker of an import gives the
+   window its focus back while the file is still being read, and a name half typed there
+   would go too. It catches up the next time it is come back to. */
+test('a tab come back to with the drawers dialog open waits until it is closed', async ({ page, context }) => {
+  const errors = await kitchenOn(page, 'plates');
+  const other = await secondTab(context, 'plates', errors);
+  await changeOwn(other, 'plates');
+  await expect.poll(() => stored(page).then((s) => s.Kitchen.cn),
+    { message: 'the other tab\'s change is saved', timeout: 20000 }).toBe('hclip');
+  await page.addInitScript(countLoads);
+  await page.click('#drawersBtn');
+  await expect(dialog(page)).toBeVisible();
+  await page.fill('#drawersNewName', 'Gar');
+  await comeBack.focused(page);
+  await page.waitForTimeout(1500);
+  await expect(dialog(page)).toBeVisible();
+  expect(await page.inputValue('#drawersNewName'), 'the name half typed is still there').toBe('Gar');
+  expect(await page.inputValue('#connector')).not.toBe('hclip');
+  await page.click('#drawersClose');
+  await comeBack.focused(page);
+  await expect.poll(() => page.inputValue('#connector').catch(() => ''),
+    { message: 'closed and come back to, it catches up', timeout: 20000 }).toBe('hclip');
+  await platesReady(page);
+  expect(errors).toEqual([]);
+});
+
+/* And a tab on its own, come back to, has nothing to catch up with: no reload, nothing
+   said, whether it arrived by hand-over or has saved since. */
+for (const tool of ['plates', 'bins']) {
+  test(`a ${tool} tab on its own, come back to, stays as it is`, async ({ page }) => {
+    await page.addInitScript(countLoads);
+    const errors = await kitchenOn(page, tool);
+    const n = await loads(page);
+    for (const how of ['shown', 'focused']) await comeBack[how](page);
+    await page.waitForTimeout(1500);
+    expect(await loads(page), 'arrived by hand-over').toBe(n);
+    await changeOwn(page, tool);
+    await settle(page);
+    for (const how of ['shown', 'focused']) await comeBack[how](page);
+    await page.waitForTimeout(1500);
+    expect(await loads(page), 'saved since').toBe(n);
+    await expect(news(page)).toBeHidden();
+    expect(errors).toEqual([]);
+  });
+}
+
+/* Back from the cache in one tab, past a later page of the same tab that saved into the
+   drawer: the page catches up, as it always has (pageshow), and says nothing about another
+   tab, since there was none. Chromium shows the page again before pageshow runs, and left
+   to that as well, the catch-up for coming back said "changed in another tab". */
+test('Back from the cache past a later page of this tab says nothing of another tab',
+  async ({ playwright, launchOptions }) => {
+    await withCache(playwright, launchOptions, async (page) => {
+      const errors = await kitchenOn(page, 'plates');
+      await toBins(page);
+      await toPlates(page);
+      await page.selectOption('#connector', 'hclip');
+      await settle(page);
+      const count = () => page.evaluate(() => Number(sessionStorage.getItem('cached') || 0)).catch(() => -1);
+      const was = await count();
+      await page.evaluate(() => history.go(-2));
+      await expect.poll(count, { message: 'shown again from the cache', timeout: 20000 }).toBe(was + 1);
+      await expect.poll(() => page.inputValue('#connector').catch(() => ''),
+        { message: 'it catches up with the later page', timeout: 20000 }).toBe('hclip');
+      await platesReady(page);
+      await expect(page.locator('#drawerName')).toHaveText('Kitchen');
+      await page.waitForTimeout(1000);
+      await expect(news(page)).toBeHidden();
+      expect(errors).toEqual([]);
+    });
+  });
+
 test('export, clear the browser, import: the same design comes back', async ({ page }) => {
   const errors = await openPlates(page);
   await H.setField(page, 'drawerW', '412');
