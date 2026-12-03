@@ -448,11 +448,13 @@ footer .mono{font-family:var(--mono);font-size:11px}
 /* ---- bins: drawer fill map ---- */
 #fillwrap{position:relative;padding:10px 14px 14px;overflow-x:auto}
 #fillmap{display:block;margin:0 auto;max-width:100%;touch-action:none;cursor:crosshair}
-/* The map is one tab stop, and the cursor inside it is drawn only while the keyboard has it
-   (:focus-visible is not matched by a click), so nothing changes for a pointer. */
-#fillmap:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
+/* The map is one tab stop, and its ring and the cursor inside it are drawn only while the
+   keyboard has it (class kb, kept by the page: :focus-visible would match after a click that
+   focused it by script, when the keys are not the cursor's), so nothing changes for a pointer. */
+#fillmap:focus{outline:none}
+#fillmap.kb:focus{outline:2px solid var(--cyan);outline-offset:3px}
 #fillmap .kcursor{display:none;fill:rgba(232,179,79,.16);stroke:var(--amber);stroke-width:3;pointer-events:none}
-#fillmap:focus-visible .kcursor{display:block}
+#fillmap.kb .kcursor{display:block}
 /* What an empty map says (drawMapPrompt). It lies over the map and takes no press: a button
    that did would stand on a row of cells at 1366 x 768 and on a phone, and the first click
    or drag there would open a panel instead. The button is for the keyboard; a plain tap on

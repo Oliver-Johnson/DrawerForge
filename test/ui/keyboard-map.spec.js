@@ -469,10 +469,17 @@ test('an item chosen from the menu says what it did, and not that the bin is pic
   const errors = await H.openBins(page);
   await onMap(page);
   await page.keyboard.press('Enter');                // a 1 by 1, picked up
+  /* Every write, as it happens. A MutationObserver reports once a task and so sees only the
+     last: the "picked up" this guards against was written first and replaced at once. */
   await page.evaluate(() => {
     window.__say = [];
-    new MutationObserver(() => window.__say.push(document.getElementById('mapKeySay').textContent))
-      .observe(document.getElementById('mapKeySay'), { childList: true, characterData: true, subtree: true });
+    const el = document.getElementById('mapKeySay');
+    const d = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent');
+    Object.defineProperty(el, 'textContent', {
+      configurable: true,
+      get() { return d.get.call(this); },
+      set(v) { window.__say.push(v); d.set.call(this, v); },
+    });
   });
 
   await page.keyboard.press('Shift+F10');
@@ -589,4 +596,133 @@ test('a map too small for the words does not carry them', async ({ page }) => {
   await settle(page);
   expect(await page.evaluate(() => { const g = grid(); return [g.nx, g.ny]; })).toEqual([1, 1]);
   await expect(page.locator('#mapPrompt')).toBeHidden();
+});
+
+/* ---- what the second review found ------------------------------------------------- */
+
+/* A tap on a touch screen is read at the release, and the click the browser sends after it
+ * goes to whatever is then under the finger. The panel used to be opened at the release, so
+ * the page had moved by the time the click arrived and it landed on a control in the panel:
+ * at 412 x 915 one tap switched the drawer to inches. */
+for (const vp of [{ width: 390, height: 844 }, { width: 412, height: 915 }, { width: 360, height: 640 }]) {
+  test.describe(`a touch screen at ${vp.width} x ${vp.height}`, () => {
+    test.use({ viewport: vp, hasTouch: true, isMobile: true });
+
+    test('a tap on the words opens the drawer panel on the width, and presses nothing in it', async ({ page }) => {
+      for (const f of [0.1, 0.5, 0.9]) {
+        const errors = await H.openBins(page);
+        await H.cellPoint(page, 0, 0);                  // scrolls the map into view
+        const box = await page.locator('#mapPromptSize').boundingBox();
+        await page.touchscreen.tap(box.x + box.width * f, box.y + box.height / 2);
+        await expect(page.locator('#s-drawer'), `a tap ${f} of the way across`).not.toHaveClass(/closed/);
+        await expect.poll(() => activeId(page), { message: `the caret, ${f} of the way across` }).toBe('drawerW');
+        expect(await page.evaluate(() => [state.drawerW, state.drawerD, $('drawerW').value]),
+          'a control in the panel took the tap').toEqual([306, 380, '306']);
+        expect(await binsNow(page)).toEqual([]);
+        expect(errors).toEqual([]);
+      }
+    });
+  });
+}
+
+/* Blurring the map because the window went away, and focusing it as the window came back, is
+ * not the keyboard arriving: Delete then Space, with another page visited between, put a bin
+ * where the deleted one had been. Real activation needs the browser's focus emulation off. */
+test('coming back to the window does not hand the keys to the cursor', async ({ page, context }) => {
+  await H.openBins(page);
+  await H.dragCells(page, [2, 2], [3, 3]);
+  await H.clickCell(page, 2, 2);
+  await page.keyboard.press('Delete');
+  expect(await binsNow(page)).toEqual([]);
+
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: false });
+  const away = async () => {
+    const other = await context.newPage();
+    await other.goto('about:blank');
+    await other.bringToFront();
+    await other.waitForTimeout(300);
+    await page.bringToFront();
+    await page.waitForTimeout(300);
+    await other.close();
+  };
+  await away();
+  expect(await page.evaluate(() => document.hasFocus() && document.activeElement.id)).toBe('fillmap');
+  expect(await page.evaluate(() => kbMap), 'no key was pressed while away').toBe(false);
+  await page.keyboard.press('Space');
+  expect(await binsNow(page), 'a stray Space placed a bin').toEqual([]);
+
+  // and a map the keyboard had keeps it across the same trip, saying nothing new
+  await reachMap(page);
+  await page.keyboard.press('ArrowRight');
+  const said = await page.textContent('#mapKeySay');
+  await away();
+  expect(await page.evaluate(() => kbMap)).toBe(true);
+  expect(await page.textContent('#mapKeySay'), 'coming back is not news').toBe(said);
+  await page.keyboard.press('ArrowRight');
+  expect((await cursor(page))[0]).toBeGreaterThan(0);
+});
+
+/* The ring and the amber cursor are the keyboard's. After a click the keys are not the
+ * cursor's, so a cursor drawn there would answer to nothing. */
+test('the map shows its ring and cursor to the keyboard, not after a click', async ({ page }) => {
+  await H.openBins(page);
+  const look = () => page.evaluate(() => ({
+    cursor: getComputedStyle(document.querySelector('#fillmap .kcursor')).display,
+    ring: getComputedStyle(document.getElementById('fillmap')).outlineStyle,
+  }));
+  await H.dragCells(page, [2, 2], [2, 2]);
+  await H.clickCell(page, 2, 2);
+  await page.keyboard.press('Delete');
+  expect(await activeId(page)).toBe('fillmap');
+  expect(await look(), 'a pointer gets neither').toEqual({ cursor: 'none', ring: 'none' });
+
+  await reachMap(page);
+  const kb = await look();
+  expect(kb.cursor).toBe('block');
+  expect(kb.ring).not.toBe('none');
+});
+
+test('Duplicate from the menu says so only when there was room for a copy', async ({ page }) => {
+  await H.openBins(page);
+  await H.dragCells(page, [0, 0], [0, 0]);
+  await reachMap(page);
+  await page.keyboard.press('Shift+F10');
+  await menuItemKey(page, 'Duplicate');
+  expect(await binsNow(page)).toHaveLength(2);
+  await expect(page.locator('#mapKeySay')).toHaveText('Duplicated, and the copy is picked up.');
+
+  // a bin that fills the drawer has nowhere to be copied to
+  await page.click('#clearAll');
+  const [nx, ny] = await page.evaluate(() => { const g = grid(); return [g.nx, g.ny]; });
+  await H.dragCells(page, [0, 0], [nx - 1, ny - 1]);
+  await reachMap(page);
+  await page.keyboard.press('Shift+F10');
+  await menuItemKey(page, 'Duplicate');
+  expect(await binsNow(page), 'nothing was copied').toHaveLength(1);
+  await expect(page.locator('#mapKeySay')).toHaveText('There is no room for a copy.');
+});
+
+/* A press that does not move focus (a touch scroll over the page) says nothing about who
+ * gave the focus it leaves. */
+test('a press elsewhere leaves a button the keyboard reached the keyboard\'s', async ({ page }) => {
+  await H.openBins(page);
+  await H.dragCells(page, [2, 2], [2, 2]);
+  await page.keyboard.press('Shift');
+  await page.focus('#dupBtn');
+  await page.evaluate(() => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' })));
+  await page.keyboard.press('ArrowRight');
+  expect(await binsNow(page), 'the arrows are still the button\'s').toEqual([[2, 2, 1, 1]]);
+});
+
+test('the prompt fits a drawer of five columns, and not one of three', async ({ page }) => {
+  await H.openBins(page);
+  for (const [w, d, shown] of [[215, 300, true], [130, 130, false]]) {
+    await page.goto('about:blank');
+    await page.goto(H.BINS_URL + `#w=${w}&d=${d}`);
+    await page.waitForFunction(() => typeof THREE !== 'undefined');
+    await settle(page);
+    const [nx] = await page.evaluate(() => { const g = grid(); return [g.nx]; });
+    await expect(page.locator('#mapPrompt'), `${nx} columns`).toBeVisible({ visible: shown });
+  }
 });

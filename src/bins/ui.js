@@ -58,6 +58,8 @@ let kbX = 0, kbY = 0;
    Only the first gives the arrows, Enter and Space to the cursor: after a click the page
    must scroll with them, as it always did. */
 let kbMap = false;
+/* Set through here, so the cursor and the focus ring (class kb on the map) follow it. */
+function setKb(on) { kbMap = on; $('fillmap').classList.toggle('kb', on); }
 let hashExtras = {};
 let pendingNotes = null;
 let pendingFocus = null;    // "layer.index" from the hash, applied once the layout exists
@@ -2329,8 +2331,9 @@ const SAMPLE_DRAWER = { w: parseFloat($('drawerW').defaultValue), d: parseFloat(
 function drawMapPrompt() {
   const svg = $('fillmap');
   /* Not on a map smaller than its own words, which they would cover: a 1 × 1 drawer is
-     52 px square. The grid and the line under the map say the rest. */
-  const room = +svg.getAttribute('width') >= 220 && +svg.getAttribute('height') >= 150;
+     52 px square. The grid and the line under the map say the rest. The words wrap, so a
+     map of four or five columns has room for them. */
+  const room = +svg.getAttribute('width') >= 160 && +svg.getAttribute('height') >= 120;
   const empty = layers.every((L) => !L.bins.length) && !drag && room;
   $('mapPrompt').hidden = !empty;
   $('mapPromptSize').hidden = !(state.drawerW === SAMPLE_DRAWER.w && state.drawerD === SAMPLE_DRAWER.d);
@@ -2340,6 +2343,18 @@ function askForDrawerSize() {
   $('drawerW').focus();
 }
 $('mapPromptSize').addEventListener('click', askForDrawerSize);
+/* A tap on the words is read at the release, but the panel is opened by the click that
+   follows it, not at the release: on a touch screen that click is sent to whatever is under
+   the finger once the browser has the press over, and a panel opened first has pushed the
+   page down by then, so the click landed on a control in it (it could switch the page to
+   inches). The timer is for a click that never comes. */
+let askTimer = 0;
+function askAfterClick() {
+  clearTimeout(askTimer);
+  const go = () => { clearTimeout(askTimer); removeEventListener('click', go, true); askForDrawerSize(); };
+  addEventListener('click', go, { capture: true, once: true });
+  askTimer = setTimeout(go, 600);
+}
 /* The words are over a row of cells and take no press, so a drag from there still draws a
    bin. A plain tap on them, a press and a release in one cell inside their box, is the
    button's: that is what the words look like they are for. */
@@ -2485,14 +2500,23 @@ function mapKey(e) {
 /* The map is said as it gets the keyboard, but not for a press of the pointer, and not
    to someone who has a bin picked up: for them the cursor is not what the keys are on. */
 let quietFocus = false;                   // focus given back after a menu item: it has its own words
+/* The window being switched away from blurs the focused element, and coming back focuses it
+   again; neither is the keyboard arriving or leaving, so the map keeps what it had and says
+   nothing. The element is still the page's active one while the window is away, which is
+   how a blur from a window is told from one that moves focus on. */
+let mapAway = false;
 $('fillmap').addEventListener('focus', () => {
-  kbMap = lastWasKey;
+  if (mapAway) { mapAway = false; return; }
+  setKb(lastWasKey);
   if (!kbMap || quietFocus || focused) return;
   const b = selected >= 0 ? B()[selected] : null;
   keySay(b ? `The ${binWords(b)} at ${placeWords(b.x, b.y)} is picked up. ${HOLDING}` : cursorWords());
 });
-$('fillmap').addEventListener('blur', () => { kbMap = false; });
-addEventListener('pointerdown', () => { kbMap = false; }, true);
+$('fillmap').addEventListener('blur', () => {
+  if (document.activeElement === $('fillmap') || !document.hasFocus()) { mapAway = true; return; }
+  mapAway = false; setKb(false);
+});
+addEventListener('pointerdown', () => { mapAway = false; setKb(false); }, true);
 
 /* Screen point -> grid cell.
    Goes through the SVG's own screen matrix rather than measuring the element box.
@@ -2722,8 +2746,9 @@ function initMap() {
        browser would have done it at the press, but a press redraws the map under the
        pointer, which takes the cell that was pressed out of the page, and focus that had
        nothing to land on went to the top of the page. Here the press is over. A pointer
-       gets no focus ring from this (:focus-visible), only the Escape, Tab and arrows
-       that go on from where it was. Not for a right-click: its menu has the keyboard by
+       gets no focus ring or cursor from this (they follow kbMap), and Space, Enter and
+       the arrows stay the page's; only Escape, Tab and the selected bin's arrows go on
+       from where it was. Not for a right-click: its menu has the keyboard by
        now, and this would take it. */
     if (e.button === 0) svg.focus({ preventScroll: true });
     if (!drag) return;
@@ -2743,7 +2768,7 @@ function initMap() {
     }
     drag = null;
     readControls(); drawLayerTabs(); drawMap(); refresh();
-    if (asked) askForDrawerSize();
+    if (asked) askAfterClick();
   });
   /* and a sheet kept up for a drag that never finished goes the way a release over
      nothing would put it */
@@ -6018,7 +6043,7 @@ $('redoBtn').addEventListener('click', redo);
 $('dupBtn').addEventListener('click', duplicateSelected);
 
 function duplicateSelected() {
-  if (selected < 0) return;
+  if (selected < 0) return false;
   const src = B()[selected];
   /* First free spot scanning right then up from the original: by whole cells for a
      whole-size bin, which must stay on them, and by half cells for a half-size one, so
@@ -6033,8 +6058,9 @@ function duplicateSelected() {
       B().push(Object.assign({}, src, { x: nx, y: ny, edges: Object.assign({}, src.edges) }));
       selected = B().length - 1;
       readControls(); drawLayerTabs(); drawMap(); refresh();
-      return;
+      return true;
     }
+  return false;
 }
 
 /* Whether the focus is where it is because of a pointer press, not because the keyboard
@@ -6048,7 +6074,13 @@ let pointerFocus = false;
    after, so a button the mouse focused stays the mouse's however many keys follow. */
 let lastWasKey = true;
 addEventListener('keydown', () => { lastWasKey = true; }, true);
-addEventListener('pointerdown', () => { lastWasKey = false; pointerFocus = true; }, true);
+addEventListener('pointerdown', (e) => {
+  lastWasKey = false;
+  /* A press on the control that already has focus is the pointer's; one that lands
+     anywhere else (a touch scroll over the page) leaves focus, and who gave it, alone. */
+  const a = document.activeElement;
+  if (a && a !== document.body && a.contains(e.target)) pointerFocus = true;
+}, true);
 addEventListener('focusin', () => { pointerFocus = !lastWasKey; }, true);
 /* Arrows, Delete and Backspace are the selected bin's keys, unless they were typed at a
    control that has a use for them. The right-click menu takes the arrows to move down its
@@ -6462,7 +6494,10 @@ function openMenu(clientX, clientY, layerIdx, idx) {
      open; this is the one you reach from the bin itself, on the map or in the preview —
      which is where you are standing when you decide you want it on its own. */
   m.appendChild(menuItem('Edit on its own', () => { pick(); enterFocus(); }));
-  m.appendChild(menuItem('Duplicate', () => { pick(); duplicateSelected(); keySay('Duplicated, and the copy is picked up.'); }));
+  m.appendChild(menuItem('Duplicate', () => {
+    pick();
+    keySay(duplicateSelected() ? 'Duplicated, and the copy is picked up.' : 'There is no room for a copy.');
+  }));
 
   /* Moving between layers. Only the layers it actually fits in are offered — a bin
      dropped onto an occupied cell would either overlap or vanish, and finding out
