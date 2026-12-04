@@ -338,6 +338,16 @@ construction plus overlapping shells, so none of §2 is reachable. Keep it that 
   no slots built gets the same split lists and holes it always had, so it is byte for
   byte what it was, and weighs what it did. The audit reads every slot's bottom and sides
   off both faces of the mesh, and weighs slotted bins against what their meshes enclose.
+- **No wall starts on the plane the feet end on.** The feet's shells end at footH + BLOAT
+  (4.80), and a wall that starts there lies face to face with them. The floor clamp in
+  `floorTop` keeps the slab's top off that plane, but a carved bin's panels start a BLOAT
+  under the floor, so any floor of 0.1 mm or less put them on it: at 8 segments their
+  corner sectors and the feet's corner arcs shared edges (32 used four times on one cell,
+  48 on a U), and at 12 and 24 they shared only the plane, which an edge count cannot
+  see. Both bodies now start their walls at least 1.4 BLOAT above it: `zBase` for a
+  rectangle's ring, `wallProfile` in `carvedBody` for the panels. The audit counts the
+  faces lying on that plane in carved bins at their thinnest floors against the same bins
+  at 1.2 mm. Only floors under 0.12 mm moved; every other bin is byte for byte what it was.
 - Every rounded square in a bin shares the corner-arc centre **17.00 mm**
   (`41.5/2 − 3.75`). That constant is what makes clearance uniform around the perimeter
   instead of binding at the corners. See [socket-clearance.md](socket-clearance.md) for
