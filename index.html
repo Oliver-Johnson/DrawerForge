@@ -2785,8 +2785,10 @@ function clipToPlate(pts, outline) {
 // ---------- layout ----------
 /* The biggest grid the page will build in one go, a 1.26 m square at the spec pitch. It
    lives here because computeLayout has to honour it too (see the 'plates' split); the
-   page's MAX_CELLS is this number. */
+   page's MAX_CELLS is this number. The most pieces it will build is here for the same
+   reason: Fewest plates must not hand back a split the page then refuses. */
 const PLATE_MAX_CELLS = 900;
+const PLATE_MAX_PIECES = 60;
 /* The range the page accepts for each setting that reaches the geometry with nothing
    else bounding it. They live here, beside the geometry they protect, because
    test/plate-audit.js builds every joint at their ends — a limit the audit cannot read
@@ -6832,24 +6834,38 @@ function compositions(n, maxPart, maxParts, limit = COMPOSITION_LIMIT) {
  * than that on an axis — or exactly that many, with the margins tipping the even split
  * over the bed — has no pattern inside the limit, and the search came back empty: the
  * balanced split was used instead, which on a long drawer and a small printer is several
- * plates worse than a split nobody looked for (300 × 900 mm on a 220 mm bed: 12 plates,
- * where 7 will do). Only when the first look finds nothing is the limit lifted.
+ * plates worse than a split nobody looked for. Only when the first look finds nothing is
+ * the limit lifted.
  *
  * That second look is bounded by work rather than by the clock, so a design gives the
  * same answer on every machine: a trial costs about the square of its pieces (each one is
  * laid out, then packed against the plates already open), and the budget is what 4000
- * trials of twenty pieces cost, which is more than any plan the first look makes comes to.
- * A drawer of hundreds of pieces gets a few dozen trials. It keeps the result only when it
- * is strictly fewer plates than the balanced split, so a design never changes for the
- * worse, or for the same. */
+ * trials of twenty pieces cost, which is more than the first look ever spends. A drawer
+ * of hundreds of pieces gets a handful of trials.
+ *
+ * It keeps a split only where the page would build it as readily as the balanced one: not
+ * past the pieces the page builds (or more than the balanced split has, where that is
+ * past them already), with no keys that meet where the balanced split's did not, and with
+ * the room the balanced split leaves a magnet or a screw, up to the size asked for. A
+ * design that was refused stays refused, and one that built still builds. Fewer plates
+ * than the balanced split is the whole point, so a split that only ties it is not taken. */
 const PLATE_SEARCH_PARTS = 4;
 const PLATE_SEARCH_WORK = 4000 * 20 * 20;
 function optimizeForPlates(p) {
-  const first = searchPlateSplits(p, PLATE_SEARCH_PARTS, Infinity);
+  const first = searchPlateSplits(p, PLATE_SEARCH_PARTS, Infinity, null);
   if (first.best || !first.capped) return first.best;
-  const wide = searchPlateSplits(p, Infinity, PLATE_SEARCH_WORK);
-  if (!wide.best) return null;
   const balanced = computeLayout(Object.assign({}, p, { splitMode: 'balanced' }));
+  const keysClear = keysMeet(p, balanced).length === 0;
+  const sizes = [p.magnets && 'magnetD', p.screws && 'screwHoleD', p.screws && 'screwHeadD'].filter(Boolean);
+  const room = sizes.length ? mountLimits(p, balanced) : null;
+  const wide = searchPlateSplits(p, Infinity, PLATE_SEARCH_WORK, {
+    pieces: Math.max(PLATE_MAX_PIECES, balanced.pieces.length),
+    clear: (L) => {
+      if (keysClear && keysMeet(p, L).length) return false;
+      const m = room && mountLimits(p, L);
+      return !room || sizes.every((k) => m[k] >= Math.min(room[k], p[k]) - 1e-9);
+    } });
+  if (!wide.best) return null;
   const plates = packPlates(platePieceItems(balanced, p), p.bedW, p.bedD, 4, {}).length;
   return wide.best.plates < plates ? wide.best : null;
 }
@@ -6861,8 +6877,11 @@ function platePieceItems(L, p) {
     h: 4.25, qty: 1, stackable: false }));
 }
 /* The search itself. `capped` in what it returns says whether the limit on bands turned a
-   split away on either axis, which is what makes a second, wider look worth its time. */
-function searchPlateSplits(p, maxParts, workLimit) {
+   split away on either axis, which is what makes a second, wider look worth its time.
+   `keep`, when given, holds back a split the page would not take as it takes the balanced
+   one: at most `pieces` pieces, and `clear(layout)` true. It is asked only of a split that
+   would otherwise be the best so far, since it measures the joints and the mounting room. */
+function searchPlateSplits(p, maxParts, workLimit, keep) {
   // enumerate banded splits, pack each, keep the best
   const probe = computeLayout(Object.assign({}, p, { splitMode: 'balanced' }));
   const { nx, ny, mL, mR, mF, mB } = probe;
@@ -6904,13 +6923,14 @@ function searchPlateSplits(p, maxParts, workLimit) {
       const items = platePieceItems(L, p);
       const fitsAll = items.every(it =>
         (it.w <= p.bedW && it.d <= p.bedD) || (it.d <= p.bedW && it.w <= p.bedD));
-      if (fitsAll) {
+      if (fitsAll && !(keep && L.pieces.length > keep.pieces)) {
         const plates = packPlates(items, p.bedW, p.bedD, 4, {});
         const minDim = Math.min(...L.pieces.map(pc => Math.min(pc.nx, pc.ny)));
         const score = [plates.length, L.pieces.length, -minDim];
-        if (!best || score[0] < best.score[0] ||
+        if ((!best || score[0] < best.score[0] ||
             (score[0] === best.score[0] && (score[1] < best.score[1] ||
-             (score[1] === best.score[1] && score[2] < best.score[2])))) {
+             (score[1] === best.score[1] && score[2] < best.score[2])))) &&
+            !(keep && keep.clear && !keep.clear(L))) {
           best = { rowCuts: rowCuts.slice(), colCuts: colCuts.map(c => c.slice()), score, plates: plates.length };
         }
       }
@@ -6957,7 +6977,7 @@ const DEFAULTS = {
 
 if (typeof module !== 'undefined') {
   module.exports = { computeLayout, gridCells, halfStrips, pieceConnectors, keysMeet, jointsThatFit, buildPiece, buildTestTile, buildFitSample, jointKind, keyOutline, buildKey, puzzleShape, keyHalf, hclipPrm, snapTopClip, snapTopParts, snapTopPrm, keySiteOps, topPocketCup, snapTopPocket, build3mfXML, packPlates, optimizeForPlates, transformPolys, stlBinary, checkManifold, DEFAULTS, csgSubtract, csgUnion, extrudePoly, socketCutter, polysToTriangles,
-    platePad, cornerBosses, mountLimits, MOUNT_BORE, pieceColumn, compositions, PLATE_RANGES, PLATE_MAX_CELLS, MOUNT_SKIN,
+    platePad, cornerBosses, mountLimits, MOUNT_BORE, pieceColumn, compositions, PLATE_RANGES, PLATE_MAX_CELLS, PLATE_MAX_PIECES, MOUNT_SKIN,
     connClrCeiling, fitClearances, PRINT_LAYER,
     // shared mesh primitives — also used by the bins tool
     makePoly, triangulateRing, earTriangulate, roundedSquareRing, roundedRectRing, clampZ, profilePrism,
@@ -9439,13 +9459,14 @@ function pieceFits(pc) {
    through them one real CSG at a time with nothing on the page to say it would not
    finish. Both numbers are well past any drawer: MAX_CELLS is a 1.26 m square of grid
    at the spec pitch, MAX_PIECES more separate prints than anyone is going to run.
-   MAX_CELLS is core.js's, because the Fewest plates search has to stop at it too.
+   MAX_CELLS and MAX_PIECES are core.js's, because the Fewest plates search has to stop at
+   them too.
 
    MAX_PIECE_CELLS is the same idea for one piece, which is one synchronous build: the
    bed fields go to 2 m, so a 1260 mm drawer on a "2000 mm bed" was one 900-cell piece,
    22 s with the page frozen and a 189 MB STL at the end. 24 × 24 cells is a metre
    square at the spec pitch — bigger than any printer's bed. */
-const MAX_CELLS = PLATE_MAX_CELLS, MAX_PIECES = 60, MAX_PIECE_CELLS = 576;
+const MAX_CELLS = PLATE_MAX_CELLS, MAX_PIECES = PLATE_MAX_PIECES, MAX_PIECE_CELLS = 576;
 const overCap = () => !!layout &&
   (layout.nx * layout.ny > MAX_CELLS || layout.pieces.length > MAX_PIECES);
 
