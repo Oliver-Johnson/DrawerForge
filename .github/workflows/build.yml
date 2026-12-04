@@ -133,7 +133,10 @@ jobs:
   # the tests out one at a time instead, so every shard gets a share of every file.
   ui-shard:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # most of a shard is its tests, about ten minutes at the slowest. The rest is room for the
+    # system packages `--with-deps` fetches, which took thirteen minutes once when the Ubuntu
+    # mirror slowed to a crawl: that should be a slow run, not a failed one.
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
