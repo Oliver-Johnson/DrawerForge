@@ -1364,6 +1364,63 @@ for (const hUnits of [1, 3, 6]) {
       [`floor ${floorT.toFixed(2)}`, Object.assign({ hUnits, floorT }, base)]));
 }
 
+console.log('\na carved bin\'s thinnest floors, at every smoothness');
+/* A carved bin's wall panels start a BLOAT under its floor, so they fuse with the cell
+   slabs. With a floor of 0.1 mm or less that start was exactly the top of the feet's
+   overlap, footH + BLOAT, and at 8 segments the corner pieces of the walls (always 8
+   chords) and the feet's corner arcs (8 at that smoothness) met there edge for edge: 32
+   edges used four times on one cell of a 2x1, 40 on an L, 48 on a U. At 12 and 24 the
+   two still lay face to face on that plane, only without an edge in common, which the
+   edge count cannot see; so a thin floor must also put nothing on the plane that the
+   standard floor does not, which leaves the feet's own tops. The smoothnesses are the
+   page's own, from its menu, and the floors run from the field's minimum to past where
+   the walls' start comes off the feet. */
+{
+  const menu = (TEMPLATE.match(/<select id="arcSegs">([\s\S]*?)<\/select>/) || [])[1] || '';
+  const segs = [...menu.matchAll(/value="(\d+)"/g)].map((m) => +m[1]);
+  const lo = fieldAttr('floorT', 'min');
+  const floors = [lo, 0.01, 0.05, 0.1, 0.11, 0.12, 0.2].filter((f, i, a) => f >= lo && a.indexOf(f) === i);
+  if (!segs.includes(8) || !(lo >= 0)) {
+    console.log(`  the page's smoothness menu (${segs}) or floor minimum (${lo}) could not be read`);
+    bad++;
+  } else {
+    const SHAPES = [
+      ['one cell of a 2x1', { u: 2, v: 1, hUnits: 3, cells: [[0, 0]] }],
+      ['L-3x3', { u: 3, v: 3, hUnits: 3, cells: cellsExcept(3, 3, [[2, 2]]) }],
+      ['U-3x3', { u: 3, v: 3, hUnits: 3, cells: cellsExcept(3, 3, [[1, 2]]) }],
+      // a carved square: convex corners only, no reflex ones
+      ['2x2 carved from a 3x2', { u: 3, v: 2, hUnits: 3, cells: cellsExcept(3, 2, [[2, 0], [2, 1]]) }],
+      ['L-2x2, 1 unit, 0.4 walls', { u: 2, v: 2, hUnits: 1, wall: 0.4, cells: L3 }],
+      // magnets leave the floor where it is set; screws raise it to 1.85, so not those
+      ['L-2x2, no lip, magnets', { u: 2, v: 2, hUnits: 3, cells: L3, lip: false, magnets: true, holesEvery: true }],
+    ];
+    for (const [name, base] of SHAPES)
+      for (const arcSegs of segs)
+        sweepReport(`${name} at ${arcSegs}`, floors.map((floorT) =>
+          [`floor ${floorT}`, Object.assign({ arcSegs, floorT }, base)]));
+    // every face lying on the plane of the feet's tops
+    const capZ = SPEC.footH + 0.05;
+    const onCap = (cfg) => buildBin(G, cfg).polys
+      .filter((p) => p.verts.every((w) => Math.abs(w[2] - capZ) < 1e-6)).length;
+    const fails = [];
+    let n = 0;
+    for (const [name, base] of SHAPES.concat([['2x1 rectangle', { u: 2, v: 1, hUnits: 3 }]]))
+      for (const arcSegs of segs) {
+        const want = onCap(Object.assign({ arcSegs, floorT: 1.2 }, base));
+        for (const floorT of floors) {
+          const got = onCap(Object.assign({ arcSegs, floorT }, base));
+          if (got !== want) fails.push(`${name} at ${arcSegs}, floor ${floorT}: ${got} faces, ${want} at 1.2`);
+          n++;
+        }
+      }
+    console.log(`  ${'nothing more on the feet\'s tops'.padEnd(34)} ` +
+                (fails.length ? `FAILED ${fails.length} times, at ` + fails.slice(0, 4).join('; ') +
+                                (fails.length > 4 ? '; ...' : '')
+                              : `${n} builds, the feet's own tops and nothing else`));
+    if (fails.length) bad++;
+  }
+}
+
 console.log('\nas many dividers as the fields allow');
 /* The divider fields stop at what fits across the inside at one wall thickness, never
    counted thinner than 1.2 mm — the same rule the link uses. At exactly that many,

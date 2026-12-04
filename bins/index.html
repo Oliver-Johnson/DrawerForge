@@ -10047,6 +10047,9 @@ const lipHeight = (lipMin) => 2.6 + (1.90 - lipMin);   // 3.95 at the default
 /* The top of the cavity floor. Never less than two BLOAT above the foot, so the slab
    encloses the foot's overlap extension rather than ending exactly on it — ending on
    it leaves 128 boundary edges. Only a floor thinner than 0.1 mm ever hits that clamp.
+   The clamp keeps the slab's top clear of the feet, not what starts under the floor: a
+   carved bin's wall panels start a BLOAT below it, which for any floor of 0.1 or less is
+   the feet's top, so carvedBody holds them clear of that itself.
    A function of its own because the page quotes it: the inside depth shown beside the
    height field is measured from here, and a second copy of this sum in the UI would be
    a number that drifts from the bin the day the floor changes. The floor is the one the
@@ -10868,7 +10871,14 @@ function carvedBody(G, c, mask, H, floorZ, zTop, lipSteps, under) {
     const drop = lipSteps
       ? Math.min(Math.max(BLOAT, lipSteps[0][1] - wall), Math.max(BLOAT, top - floorZ - 0.3))
       : 0;
-    const st = [[floorZ - BLOAT, wall], [top - drop, wall]];
+    /* The panels start a BLOAT under the floor, buried in the cell slabs, but never on or
+       just above the top of the feet's overlap at footH + BLOAT. A floor of 0.1 mm or less
+       started them exactly there, so their bottoms lay face to face with the feet's tops:
+       at 8 segments the corner sectors (always 8 chords) and the feet's corner arcs met
+       edge for edge, 32 edges used four times on a single cell and 48 on a U. Lifted 1.4
+       BLOAT clear, as a rectangle's wall ring is; that is still under the slab's top at
+       floorZ + BLOAT, so the two fuse as before. Only a floor under 0.12 mm moves. */
+    const st = [[Math.max(floorZ - BLOAT, SPEC.footH + 1.4 * BLOAT), wall], [top - drop, wall]];
     if (lipSteps) for (const [dz, t] of lipSteps) st.push([H + dz, t]);
     return st;
   };
