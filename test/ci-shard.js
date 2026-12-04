@@ -10,7 +10,8 @@
  * length, and the slow tests are not spread through the list: drawers.spec.js is 118 tests
  * and 43% of the suite's time, in one stretch. On the first run of five shards one took 12.5
  * minutes of tests and another 4.9. Dealing the tests out one at a time, like cards, gives
- * every shard a share of every file, and the five finish within a minute of each other.
+ * every shard a share of every file, so the five finish much closer together (it does not
+ * weigh the tests by how long they take, so they are close, not equal).
  *
  * Tests written in a loop share one line, so the unit dealt is a place in a file, and all the
  * tests declared there go together. Every unit goes to exactly one shard, and the deal
@@ -33,6 +34,8 @@ const listing = (extra = []) => {
   const walk = (suite) => {
     for (const spec of suite.specs || []) {
       const place = `${rel}/${spec.file}:${spec.line}:${spec.column}`;
+      // the workflow hands these to the shell unquoted, and Playwright reads them as patterns
+      if (/[^\w./:@-]/.test(place)) throw new Error(`${JSON.stringify(place)} has a character that cannot be passed on the command line safely`);
       units.set(place, (units.get(place) || 0) + spec.tests.length);
     }
     for (const s of suite.suites || []) walk(s);

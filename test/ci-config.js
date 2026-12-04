@@ -58,6 +58,16 @@ const JOB_KEYS = ['name', 'runs-on', 'timeout-minutes', 'needs', 'if', 'env', 's
 const STEP_KEYS = ['name', 'id', 'uses', 'with', 'run', 'env'];
 const STRATEGY_KEYS = ['fail-fast', 'matrix'];
 const MATRIX_KEYS = ['shard'];
+/* The top level and the environment variables this knows the meaning of. A top-level
+   `defaults: run: shell:` can turn every run step into a no-op that exits 0, and an env
+   such as `CI: ''` or `NODE_OPTIONS` changes how the tests behave, so each is reported
+   until someone decides it is fine. */
+const TOP_KEYS = ['name', 'on', 'permissions', 'concurrency', 'jobs'];
+const JOB_ENV = ['RESULTS', 'PLAYWRIGHT_HTML_OPEN'];
+const STEP_ENV = ['PLAYWRIGHT_BLOB_OUTPUT_NAME', 'BEFORE', 'AFTER'];
+/* the one command that runs a shard's tests, to the letter: nothing after it can swallow
+   a failure (`|| true`) or stop it running anything (`--list`, `--pass-with-no-tests`) */
+const SHARD_TEST_RUN = 'npx playwright test $(cat shard-filters.txt) --reporter=list,blob';
 
 /* ---- reading the workflow ---- */
 
@@ -165,7 +175,8 @@ const parseWorkflow = (raw) => {
     }
     for (const k of Object.keys(jobs)) jobs[k] = parseJob(k, jobs[k].lines);
   }
-  return { permissions: block(lines, 'permissions'), concurrency: block(lines, 'concurrency'), jobs, unreadable };
+  const topKeys = lines.map((l) => /^([A-Za-z][\w-]*):/.exec(l)).filter(Boolean).map((m) => m[1]);
+  return { permissions: block(lines, 'permissions'), concurrency: block(lines, 'concurrency'), jobs, unreadable, topKeys };
 };
 
 /* ---- the rules ---- */
@@ -177,15 +188,19 @@ const dupes = (list) => list.filter((k, i) => list.indexOf(k) !== i);
 const GENERAL = {
   'the workflow was readable': (wf) => {
     const out = [...wf.unreadable];
+    for (const k of wf.topKeys.filter((x) => !TOP_KEYS.includes(x))) out.push(`top-level \`${k}:\` is not understood (\`defaults\` can turn every run step into a no-op, \`env\` changes how the tests behave)`);
+    for (const k of dupes(wf.topKeys)) out.push(`top-level \`${k}:\` is given twice`);
     if (!Object.keys(wf.jobs).length) out.push('no jobs found: this check reads plain block-style YAML');
     for (const j of Object.values(wf.jobs)) {
       if (!j.steps.length) out.push(`${j.name}: no steps found: this check reads plain block-style YAML`);
       for (const k of dupes(j.keys)) out.push(`${j.name}: \`${k}:\` is given twice`);
       for (const k of j.keys.filter((x) => !JOB_KEYS.includes(x))) out.push(`${j.name}: \`${k}:\` is not a job key this check understands`);
+      for (const k of Object.keys(j.env).filter((x) => !JOB_ENV.includes(x))) out.push(`${j.name}: env ${k} is not one this check understands`);
       for (const k of j.strategyKeys.filter((x) => !STRATEGY_KEYS.includes(x))) out.push(`${j.name}: strategy \`${k}:\` is not understood`);
       for (const k of j.matrixKeys.filter((x) => !MATRIX_KEYS.includes(x))) out.push(`${j.name}: matrix \`${k}:\` is not understood (an exclude or include changes which shards run)`);
       j.steps.forEach((s, i) => {
         for (const k of dupes(s.keys)) out.push(`${j.name}: step ${i + 1} has \`${k}:\` twice`);
+        for (const k of Object.keys(s.env).filter((x) => !STEP_ENV.includes(x))) out.push(`${j.name}: step ${i + 1} sets env ${k}, which this check does not understand`);
         for (const k of s.keys.filter((x) => !STEP_KEYS.includes(x))) {
           // a step condition is only understood on the artifact uploads, which run on failure on purpose
           if (k === 'if' && /^actions\/upload-artifact@/.test(s.uses || '')) continue;
@@ -247,7 +262,8 @@ const BUILD_RULES = {
     if (!/^ {2}cancel-in-progress:[ \t]*\$\{\{\s*github\.event_name == 'pull_request'\s*\}\}[ \t]*$/m.test(body)) out.push("cancel-in-progress must be exactly `${{ github.event_name == 'pull_request' }}`");
     return out;
   },
-  'the shards add up to the whole suite, and none can run nothing': (wf) => Object.values(wf.jobs).filter((j) => j.shards).flatMap((j) => {
+  'the shards add up to the whole suite, and none can run nothing': (wf) => Object.values(wf.jobs).filter((j) => j.shards || j.matrixKeys.includes('shard')).flatMap((j) => {
+    if (!j.shards) return [`${j.name}: the matrix \`shard:\` list is not in the [1, 2, 3] form this check reads, so it cannot tell which shards run`];
     const n = j.shards.length;
     const out = [];
     if (j.shards.some((v, i) => v !== i + 1)) out.push(`${j.name}: shard list ${JSON.stringify(j.shards)} is not 1..${n}`);
@@ -263,8 +279,8 @@ const BUILD_RULES = {
     }
     if (test.length !== 1) out.push(`${j.name}: needs exactly one step that runs \`playwright test\``);
     for (const r of test) {
-      if (!/^npx playwright test \$\(cat shard-filters\.txt\) /.test(r.run)) out.push(`${j.name}: the test step must run \`playwright test $(cat shard-filters.txt)\`, or it runs the whole suite in every shard`);
-      if (pick.length === 1 && pick[0].i > r.i) out.push(`${j.name}: the tests are picked after they run`);
+      if (r.run !== SHARD_TEST_RUN) out.push(`${j.name}: the test step must be exactly \`${SHARD_TEST_RUN}\` (without the filters it runs the whole suite in every shard; anything added can swallow a failure or stop it running tests)`);
+      if (pick.length === 1 && pick[0].i !== r.i - 1) out.push(`${j.name}: the test step must come straight after the step that picks the tests, so nothing can change the filters in between`);
       if (!/^report-\$\{\{\s*matrix\.shard\s*\}\}\.zip$/.test(r.env.PLAYWRIGHT_BLOB_OUTPUT_NAME || '')) out.push(`${j.name}: PLAYWRIGHT_BLOB_OUTPUT_NAME must be report-\${{ matrix.shard }}.zip, or the shards' reports overwrite one another`);
     }
     return out;
@@ -403,6 +419,14 @@ if (clean && !dl.length) {
     ['a shard missing from the matrix', swap('shard: [1, 2, 3, 4, 5]', 'shard: [1, 2, 3, 4]'), /shard/],
     ['a shard that is not verified after it is dealt', swap(' --check > shard-filters.txt', ' > shard-filters.txt'), /--check/],
     ['a test step that ignores the dealt tests', swap('npx playwright test $(cat shard-filters.txt) ', 'npx playwright test '), /whole suite/],
+    ['a test step that swallows a failure', swap('--reporter=list,blob\n        env', '--reporter=list,blob || true\n        env'), /exactly/],
+    ['a test step that only lists the tests', swap('--reporter=list,blob\n        env', '--reporter=list,blob --list\n        env'), /exactly/],
+    ['a test step that passes with no tests', swap('--reporter=list,blob\n        env', '--reporter=list,blob --grep=@nothing --pass-with-no-tests\n        env'), /exactly/],
+    ['a step that rewrites the filters between the pick and the test', swap('      # the pages are static and load over file://, so there is no server to start\n      - run: npx playwright test $(cat', '      - run: echo test/ui/a11y.spec.js:73:3 > shard-filters.txt\n      # the pages are static and load over file://, so there is no server to start\n      - run: npx playwright test $(cat'), /straight after/],
+    ['a matrix written as a block list', swap('        shard: [1, 2, 3, 4, 5]\n', '        shard:\n          - 1\n          - 2\n'), /not in the \[1, 2, 3\] form/],
+    ['a default shell that runs nothing', swap('permissions:\n  contents: read\n', 'permissions:\n  contents: read\n\ndefaults:\n  run:\n    shell: true {0}\n'), /top-level `defaults:`/],
+    ['a top-level env that changes how the tests behave', swap('permissions:\n  contents: read\n', 'permissions:\n  contents: read\n\nenv:\n  CI: \'\'\n'), /top-level `env:`/],
+    ['a job env that changes how a job runs', swap('  bin-audit:\n    runs-on: ubuntu-latest\n', '  bin-audit:\n    runs-on: ubuntu-latest\n    env:\n      NODE_OPTIONS: --require ./x.js\n'), /env NODE_OPTIONS/],
     ["Playwright's own --shard on top of the dealt tests", swap('npx playwright test $(cat shard-filters.txt) ', 'npx playwright test $(cat shard-filters.txt) --shard=1/5 '), /--shard/],
     ['shard reports that overwrite one another', swap('PLAYWRIGHT_BLOB_OUTPUT_NAME: report-${{ matrix.shard }}.zip', 'PLAYWRIGHT_BLOB_OUTPUT_NAME: report.zip'), /overwrite/],
     ['a matrix exclude', swap('        shard: [1, 2, 3, 4, 5]\n', '        shard: [1, 2, 3, 4, 5]\n        exclude:\n          - shard: 3\n'), /exclude/],
