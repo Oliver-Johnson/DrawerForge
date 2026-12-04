@@ -176,7 +176,9 @@ const parseWorkflow = (raw) => {
     for (const k of Object.keys(jobs)) jobs[k] = parseJob(k, jobs[k].lines);
   }
   const topKeys = lines.map((l) => /^([A-Za-z][\w-]*):/.exec(l)).filter(Boolean).map((m) => m[1]);
-  return { permissions: block(lines, 'permissions'), concurrency: block(lines, 'concurrency'), jobs, unreadable, topKeys };
+  // a map or list written on one line (`env: { A: b }`) is valid YAML that the block reader never sees into
+  const inline = lines.filter((l) => /^\s+(env|with|strategy|matrix|defaults|steps):[ \t]*[^\s#]/.test(l)).map((l) => l.trim());
+  return { permissions: block(lines, 'permissions'), concurrency: block(lines, 'concurrency'), jobs, unreadable, topKeys, inline };
 };
 
 /* ---- the rules ---- */
@@ -190,6 +192,7 @@ const GENERAL = {
     const out = [...wf.unreadable];
     for (const k of wf.topKeys.filter((x) => !TOP_KEYS.includes(x))) out.push(`top-level \`${k}:\` is not understood (\`defaults\` can turn every run step into a no-op, \`env\` changes how the tests behave)`);
     for (const k of dupes(wf.topKeys)) out.push(`top-level \`${k}:\` is given twice`);
+    for (const l of wf.inline) out.push(`${JSON.stringify(l)} is written on one line, which this check cannot read into: write it as an indented block`);
     if (!Object.keys(wf.jobs).length) out.push('no jobs found: this check reads plain block-style YAML');
     for (const j of Object.values(wf.jobs)) {
       if (!j.steps.length) out.push(`${j.name}: no steps found: this check reads plain block-style YAML`);
@@ -426,6 +429,8 @@ if (clean && !dl.length) {
     ['a matrix written as a block list', swap('        shard: [1, 2, 3, 4, 5]\n', '        shard:\n          - 1\n          - 2\n'), /not in the \[1, 2, 3\] form/],
     ['a default shell that runs nothing', swap('permissions:\n  contents: read\n', 'permissions:\n  contents: read\n\ndefaults:\n  run:\n    shell: true {0}\n'), /top-level `defaults:`/],
     ['a top-level env that changes how the tests behave', swap('permissions:\n  contents: read\n', 'permissions:\n  contents: read\n\nenv:\n  CI: \'\'\n'), /top-level `env:`/],
+    ['an env written on one line, out of the reader\'s sight', swap('  bin-audit:\n    runs-on: ubuntu-latest\n', '  bin-audit:\n    runs-on: ubuntu-latest\n    env: { NODE_OPTIONS: --require ./x.js }\n'), /on one line/],
+    ['a with written on one line', swap('        with:\n          persist-credentials: false\n', '        with: { persist-credentials: false, ref: main }\n'), /on one line/],
     ['a job env that changes how a job runs', swap('  bin-audit:\n    runs-on: ubuntu-latest\n', '  bin-audit:\n    runs-on: ubuntu-latest\n    env:\n      NODE_OPTIONS: --require ./x.js\n'), /env NODE_OPTIONS/],
     ["Playwright's own --shard on top of the dealt tests", swap('npx playwright test $(cat shard-filters.txt) ', 'npx playwright test $(cat shard-filters.txt) --shard=1/5 '), /--shard/],
     ['shard reports that overwrite one another', swap('PLAYWRIGHT_BLOB_OUTPUT_NAME: report-${{ matrix.shard }}.zip', 'PLAYWRIGHT_BLOB_OUTPUT_NAME: report.zip'), /overwrite/],
