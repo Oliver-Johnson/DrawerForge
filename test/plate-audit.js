@@ -3578,6 +3578,20 @@ console.log('\nFewest plates stays quick, and keeps its plans:');
   console.log(`  ${kept}/${KEPT.length} designs near the page's limits still build`);
   if (kept !== KEPT.length) bad++;
 
+  /* Those checks cost time too, and a split they turn away leaves the search nothing kept
+     to stop at: every trial asked again, each asked at about 2 ms a piece. They are charged
+     to the work budget like a trial, so a narrow bed at a small pitch with a key joint — the
+     pitch field passes 13.5 and 14 on the way to a value typed — is quick, not 3 to 9 s. */
+  const ASKED = [
+    { drawerW: 120, drawerD: 848, bedW: 55, bedD: 150, pitch: 14, connector: 'puzzlekey', magnets: true, screws: true },
+    { drawerW: 78.4, drawerD: 2528.4, bedW: 40, bedD: 500, pitch: 14, connector: 'snap', magnets: true, screws: true },
+  ];
+  const asked = ASKED.map((o) => time(Object.assign({}, o, { splitMode: 'plates' })));
+  const askedOk = asked.every((t) => !t.err && t.ms < 2000);
+  console.log(`  keys and magnets asked about at a small pitch on a narrow bed: ` +
+              asked.map((t) => t.err ? 'THREW ' + t.err : `${t.ms} ms`).join(', ') + (askedOk ? '' : '   FAIL'));
+  if (!askedOk) bad++;
+
   /* It also never makes a drawer worse, or only different. Where the wider look can do no
      better than the balanced split — a 200 × 700 mm drawer on a 100 mm bed is 16 pieces and
      16 plates whichever way it is cut — the design stays on the balanced split. */

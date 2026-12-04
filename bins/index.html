@@ -7072,6 +7072,15 @@ function compositions(n, maxPart, maxParts, limit = COMPOSITION_LIMIT) {
  * than the balanced split is the whole point, so a split that only ties it is not taken. */
 const PLATE_SEARCH_PARTS = 4;
 const PLATE_SEARCH_WORK = 4000 * 20 * 20;
+/* What a split turned away for its keys or mounting room costs the budget, a piece at a
+   time: about two hundred times what laying out and packing a trial does. Measuring them
+   is that dear, and when every split that beats the best so far is turned away, none is
+   ever kept, so a run of 4000 trials would measure 4000 times. Only a split turned away is
+   charged: asked of a design with no keys to meet and no magnets, the question costs
+   nothing, and one that is kept lowers the bar for the next. */
+const PLATE_GUARD_WORK = 2500;
+/* `p` is a whole design, as the page's state or DEFAULTS with changes laid over it: the
+   checks on keys and mounting read the joint's own dimensions. */
 function optimizeForPlates(p) {
   const first = searchPlateSplits(p, PLATE_SEARCH_PARTS, Infinity, null);
   if (first.best || !first.capped) return first.best;
@@ -7084,7 +7093,9 @@ function optimizeForPlates(p) {
     clear: (L) => {
       if (keysClear && keysMeet(p, L).length) return false;
       const m = room && mountLimits(p, L);
-      return !room || sizes.every((k) => m[k] >= Math.min(room[k], p[k]) - 1e-9);
+      // a size is also refused inside a gap under its ceiling (mountLimits' `gaps`)
+      const inGap = (r, k) => r.gaps[k].some(([a, b]) => p[k] > a && p[k] < b);
+      return !room || sizes.every((k) => m[k] >= Math.min(room[k], p[k]) - 1e-9 && (inGap(room, k) || !inGap(m, k)));
     } });
   if (!wide.best) return null;
   const plates = packPlates(platePieceItems(balanced, p), p.bedW, p.bedD, 4, {}).length;
@@ -7101,7 +7112,8 @@ function platePieceItems(L, p) {
    split away on either axis, which is what makes a second, wider look worth its time.
    `keep`, when given, holds back a split the page would not take as it takes the balanced
    one: at most `pieces` pieces, and `clear(layout)` true. It is asked only of a split that
-   would otherwise be the best so far, since it measures the joints and the mounting room. */
+   would otherwise be the best so far, since it measures the joints and the mounting room,
+   and a split it turns away is charged to the work budget (PLATE_GUARD_WORK). */
 function searchPlateSplits(p, maxParts, workLimit, keep) {
   // enumerate banded splits, pack each, keep the best
   const probe = computeLayout(Object.assign({}, p, { splitMode: 'balanced' }));
@@ -7148,10 +7160,11 @@ function searchPlateSplits(p, maxParts, workLimit, keep) {
         const plates = packPlates(items, p.bedW, p.bedD, 4, {});
         const minDim = Math.min(...L.pieces.map(pc => Math.min(pc.nx, pc.ny)));
         const score = [plates.length, L.pieces.length, -minDim];
-        if ((!best || score[0] < best.score[0] ||
+        let take = !best || score[0] < best.score[0] ||
             (score[0] === best.score[0] && (score[1] < best.score[1] ||
-             (score[1] === best.score[1] && score[2] < best.score[2])))) &&
-            !(keep && keep.clear && !keep.clear(L))) {
+             (score[1] === best.score[1] && score[2] < best.score[2])));
+        if (take && keep && keep.clear && !keep.clear(L)) { take = false; work += PLATE_GUARD_WORK * L.pieces.length; }
+        if (take) {
           best = { rowCuts: rowCuts.slice(), colCuts: colCuts.map(c => c.slice()), score, plates: plates.length };
         }
       }
