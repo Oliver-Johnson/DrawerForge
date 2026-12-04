@@ -3496,6 +3496,58 @@ console.log('\nFewest plates stays quick, and keeps its plans:');
   }
   console.log(`  ${same}/${PLANS.length} reference drawers split exactly as before`);
   if (same !== PLANS.length) bad++;
+
+  /* The drawers it used to give up on. Past four bands an axis (or four exactly, with the
+     margins tipping the even split over the bed) the first look finds no pattern, the
+     search returned nothing and the page used the balanced split — the same plates as
+     picking Balanced, several more than needed. The second look is held to a work budget
+     and keeps its answer only when it beats the balanced split, so each of these is
+     pinned at the plates it finds now, and must never be more, nor fall back to
+     balanced. What each one cost is time the page spends on every keystroke, so it is
+     held to two seconds as the drawers above are; the slowest takes about 0.1 s. */
+  const platesFor = (cfg) => {
+    const L = G.computeLayout(cfg);
+    const extra = cfg.connector === 'dovetail' ? 2.5 : 0;
+    return G.packPlates(L.pieces.map((pc) => ({
+      id: pc.id, w: pc.mL + pc.nx * cfg.pitch + pc.mR + extra, d: pc.mF + pc.ny * cfg.pitch + pc.mB + extra,
+      h: 4.25, qty: 1, stackable: false })), cfg.bedW, cfg.bedD, 4, {}).length;
+  };
+  const LONG = [
+    [{ drawerW: 300, drawerD: 900, bedW: 220, bedD: 220 }, 7],
+    [{ drawerW: 600, drawerD: 1000, bedW: 256, bedD: 256 }, 11],
+    [{ drawerW: 1000, drawerD: 600, bedW: 256, bedD: 256 }, 11],
+    [{ drawerW: 400, drawerD: 1100, bedW: 256, bedD: 256 }, 9],
+    [{ drawerW: 500, drawerD: 1260, bedW: 180, bedD: 180 }, 24],
+    [{ drawerW: 300, drawerD: 700, bedW: 180, bedD: 180 }, 8],
+    [{ drawerW: 1100, drawerD: 300, bedW: 180, bedD: 180 }, 12],
+    [{ drawerW: 300, drawerD: 900, bedW: 220, bedD: 220, connector: 'none' }, 7],
+  ];
+  let found = 0;
+  for (const [o, want] of LONG) {
+    const cfg = Object.assign({}, G.DEFAULTS, o);
+    const t = time(Object.assign({}, o, { splitMode: 'plates' }));
+    const fewest = t.err ? null : platesFor(Object.assign({}, cfg, { splitMode: 'manual', rowCuts: t.L.rowCuts, colCuts: t.L.colCuts }));
+    const balanced = platesFor(Object.assign({}, cfg, { splitMode: 'balanced' }));
+    const direct = G.optimizeForPlates(Object.assign({}, cfg, { splitMode: 'balanced' }));
+    const ok = !t.err && direct && direct.plates === want && fewest <= want && fewest < balanced && t.ms < 2000;
+    if (ok) found++;
+    else console.log(`  ${o.drawerW} × ${o.drawerD} on a ${o.bedW} mm bed: ` +
+      `${t.err ? 'THREW ' + t.err : `search ${direct ? direct.plates + ' plates' : 'FOUND NOTHING'}, ` +
+      `${fewest} plates split, balanced ${balanced}, ${t.ms} ms`}   FAIL`);
+  }
+  console.log(`  ${found}/${LONG.length} long drawers get fewer plates than the balanced split`);
+  if (found !== LONG.length) bad++;
+
+  /* It also never makes a drawer worse. Where the wider look can only match the balanced
+     split — a bed so small the drawer is hundreds of pieces whichever way it is cut — the
+     design stays on the balanced split rather than changing to a split that is no better. */
+  const TINY = Object.assign({}, G.DEFAULTS, { drawerW: 500, drawerD: 700, pitch: 20, bedW: 55, bedD: 55 });
+  const tiny = G.optimizeForPlates(Object.assign({}, TINY, { splitMode: 'balanced' }));
+  const tinyT = time({ drawerW: 500, drawerD: 700, pitch: 20, bedW: 55, bedD: 55, splitMode: 'plates' });
+  const tinyOk = tiny === null && !tinyT.err && tinyT.ms < 2000 &&
+    JSON.stringify(tinyT.L.rowCuts) === JSON.stringify(G.computeLayout(Object.assign({}, TINY, { splitMode: 'balanced' })).rowCuts);
+  console.log(`  a drawer of hundreds of pieces on a 55 mm bed stays balanced, in ${tinyT.ms} ms` + (tinyOk ? '' : '   FAIL'));
+  if (!tinyOk) bad++;
 }
 
 /* Piece names past Z. The ids were String.fromCharCode(65 + column), which runs on into
