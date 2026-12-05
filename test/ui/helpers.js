@@ -159,6 +159,56 @@ const setField = async (page, id, value) => {
   await page.waitForTimeout(250);
 };
 
+/* The baseplates page starts a rebuild 260 ms after the last change (scheduleBuild in
+   src/ui.js), and until it starts, the piece table still says "4 ready" about the design
+   from before the change, and printPlan still holds that design's plan. So a wait for
+   "ready" straight after a change finds the old build and goes on. setField's 250 ms was
+   a guess at that 260: it is 10 ms short of it, and any load on the machine moves the
+   rebuild further out, so a test that read the label, the print plan or the key count
+   then read them half way through the rebuild (a11y.spec.js, keys.spec.js).
+
+   `rebuilt` waits for the build the change itself causes. buildToken is the page's own
+   count of builds started, so a count above the one read before the change is a build
+   begun after it; and a finished one has printPlan set again and the tail back at "ready".
+   For a change that leaves the page unable to build (a drawer past the cap, a field
+   emptied), pass { refused: true }: the build has then started when it has stopped at the
+   checks, with "not building" in the tail. { timeout } is in ms, 40 s unless given.
+
+   Wrap ONE change, with the page at rest before it (the last thing before it was a load
+   that has said "ready", or another `rebuilt`): a debounce still running from an earlier
+   change can start its build between the count being read and the change being made, and
+   the wait would then end on that build. For several fields that change together there
+   is `setFields`, which makes them all in one go, and takes the same options. A change
+   that starts no build never gets there, so do not wait on one this way. */
+const rebuiltSince = (page, before, { timeout = 40000, refused = false } = {}) =>
+  page.waitForFunction(({ t, refused }) => buildToken > t && (refused
+    ? /not building/.test(document.getElementById('pieceTail').textContent)
+    : printPlan !== null && /ready/.test(document.getElementById('pieceTail').textContent)),
+  { t: before, refused }, { timeout });
+
+async function rebuilt(page, change, opts) {
+  const before = await page.evaluate(() => buildToken);
+  await change();
+  await rebuiltSince(page, before, opts);
+}
+
+/* Fields set one after another in a single script, as setField sets one, with the build
+   count read in the same breath, so that no build can start between two of them and
+   leave the wait on a design the next field then changed. Waits for the rebuild. */
+async function setFields(page, fields, opts) {
+  const before = await page.evaluate((fields) => {
+    const t = buildToken;
+    for (const [id, value] of Object.entries(fields)) {
+      const e = document.getElementById(id);
+      e.value = String(value);
+      e.dispatchEvent(new Event('input', { bubbles: true }));
+      e.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    return t;
+  }, fields);
+  await rebuiltSince(page, before, opts);
+}
+
 /* The site's own files over HTTP, for tests that go from one page to the other the way
    a visitor does. The header links point at directories ("bins/", "../"), which a
    file:// URL does not resolve to their index.html, and what one page stores for the
@@ -217,4 +267,5 @@ async function serveRoot() {
 }
 
 module.exports = { openBins, openPlates, blankFavicon, mapInView, cellPoint, dragCells, clickCell, bins, setField,
+                   rebuilt, setFields,
                    forgetSaved, serveRoot, SAVE_KEYS, BINS_URL, PLATES_URL, CELL, ROOT };

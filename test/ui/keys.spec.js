@@ -16,9 +16,6 @@
 const { test, expect } = require('@playwright/test');
 const H = require('./helpers.js');
 
-const ready = (page) => page.waitForFunction(
-  () => /ready/.test(document.getElementById('pieceTail').textContent), null, { timeout: 30000 });
-
 /* Everything the page believes about keys, read out of its own model and its own export
    path rather than scraped from the DOM — the numbers on screen are downstream of these,
    so they cannot also be the evidence. */
@@ -44,12 +41,9 @@ const keyFacts = (page) => page.evaluate(() => {
    gives that seam a mid-cell junction at x + 0.5, and a wall-housed key cannot go
    there. Eight junctions, seven keys. */
 async function stagger(page, mount) {
-  await H.setField(page, 'drawerW', 268);
-  await H.setField(page, 'drawerD', 268);
-  await page.locator('#splitSeg button[data-v="staggered"]').click();
-  await H.setField(page, 'connector', 'bowtie');
-  await H.setField(page, 'keyMount', mount);
-  await ready(page);
+  await H.setFields(page, { drawerW: 268, drawerD: 268 });
+  await H.rebuilt(page, () => page.locator('#splitSeg button[data-v="staggered"]').click());
+  await H.setFields(page, { connector: 'bowtie', keyMount: mount });
 }
 
 test('the print plan reserves exactly the keys the download contains', async ({ page }) => {
