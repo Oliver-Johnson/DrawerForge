@@ -50,6 +50,18 @@ jobs:
       # offers to install, icons at the size the manifest claims, and a worker that caches
       # every page and everything those pages load. Broken, none of it shows online.
       - run: node test/app-check.js
+      # Each page carries a Content-Security-Policy naming its own inline scripts by hash;
+      # the build writes it, this reads every committed page back and proves it is whole.
+      - run: node test/csp-check.js
+      # The check that stops a page asking another site for anything, shown every way a
+      # page can ask (and a set of pages that ask nothing), so it cannot quietly go blind.
+      - run: node test/offsite-check.js
+      # three.js and JSZip are the only code here that was not written here: pinned by
+      # their full SHA-256, so a changed byte or a third file is a failure and not a surprise.
+      - run: node test/vendor-check.js
+      # build.js's own checks (syntax, ids, hidden elements, off-site, policy) each shown a
+      # broken page, because a check that has stopped working looks like a clean tree.
+      - run: node test/build-checks.js
 
   # Everything above tests the geometry and the build. This tests the page: place
   # bins, carve, merge, resize, and assert what the interface actually did. Every
