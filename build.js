@@ -130,7 +130,7 @@ for (const tool of TOOLS) {
      joint diagrams -- is applied by tools/generated.js, which test/ci-sim.js also
      calls. Two lists of build steps kept in two places is what made ci-sim report a
      stale page three separate times. */
-  try { out = generated(out, require('./src/core.js'), tool); } catch (e) { fail(e.message); }
+  try { out = generated(out, require('./src/core.js'), tool); } catch (e) { fail(`[${tool.name}] ${e.message}`); }
 
   /* The same audit again, on the page as it will ship. The template is not the whole
      page: generated() adds tags of its own, and the spliced scripts can write markup at

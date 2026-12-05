@@ -127,8 +127,9 @@ function pocket(T, site, plateH, reach) {
 
 const settle = async (page) => {
   await page.evaluate(() => { printPlan = null; recomputeLayout(); });
+  // a function, not a string: the page's policy refuses code compiled from a string
   await page.waitForFunction(
-    'printPlan && layout && Object.keys(builds).length === layout.pieces.length',
+    () => printPlan && layout && Object.keys(builds).length === layout.pieces.length,
     null, { timeout: 40000 });
 };
 
@@ -245,7 +246,7 @@ for (const [name, hash] of [['a seam in y', VERTICAL], ['a seam in x', HORIZONTA
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
     await page.goto(H.PLATES_URL + hash);
     await page.waitForFunction(
-      'printPlan && layout && Object.keys(builds).length === layout.pieces.length',
+      () => printPlan && layout && Object.keys(builds).length === layout.pieces.length,
       null, { timeout: 40000 });
 
     const seenOpen = new Set();
@@ -350,7 +351,7 @@ test('a coupon taken before a change has built is the coupon it builds', async (
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await page.goto(H.PLATES_URL + VERTICAL);
   await page.waitForFunction(
-    'printPlan && layout && Object.keys(builds).length === layout.pieces.length',
+    () => printPlan && layout && Object.keys(builds).length === layout.pieces.length,
     null, { timeout: 40000 });
   // the change and the coupon in one go, so the rebuild cannot land between them; `was`
   // is the height of the plate built when the coupon is taken

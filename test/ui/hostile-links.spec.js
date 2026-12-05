@@ -1026,6 +1026,12 @@ for (const tool of ['plates', 'bins']) {
   });
 }
 
+/* The two tests below change the page's own script to make it throw, and a script that is
+   not the one its hash names is the one thing the page's Content-Security-Policy exists to
+   refuse. They are about what the boot does when it throws, not about the policy, so the page
+   they serve leaves the policy out. */
+const withoutPolicy = (html) => html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>\n?/, '');
+
 /* And the button is wired before the boot reads a link, so a link that throws partway
    through the boot does not take it away: Start fresh still clears the save and loads the
    bare page with the defaults, though the page never got as far as letting saves start.
@@ -1040,8 +1046,8 @@ for (const tool of ['plates', 'bins']) {
     await saved(page);
     await page.route((u) => u.href === url, async (route) => {
       const res = await route.fetch();
-      await route.fulfill({ response: res, body: (await res.text()).replace('loadFromHash(src);',
-        "loadFromHash(src); if (/(^|&)boom=/.test(src)) throw new Error('boom');") });
+      await route.fulfill({ response: res, body: withoutPolicy((await res.text()).replace('loadFromHash(src);',
+        "loadFromHash(src); if (/(^|&)boom=/.test(src)) throw new Error('boom');")) });
     });
     const thrown = [];
     page.on('pageerror', (e) => thrown.push(String(e)));
@@ -1072,8 +1078,8 @@ for (const tool of ['plates', 'bins']) {
     const wired = "$('startFresh').addEventListener('click', startFresh);";
     await page.route((u) => u.href === url, async (route) => {
       const res = await route.fetch();
-      await route.fulfill({ response: res, body: (await res.text()).replace(wired,
-        (m) => m + " if (/(^|&)boom=/.test(location.hash)) throw new Error('boom');") });
+      await route.fulfill({ response: res, body: withoutPolicy((await res.text()).replace(wired,
+        (m) => m + " if (/(^|&)boom=/.test(location.hash)) throw new Error('boom');")) });
     });
     const thrown = [];
     page.on('pageerror', (e) => thrown.push(String(e)));

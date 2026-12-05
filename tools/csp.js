@@ -48,7 +48,7 @@
  */
 'use strict';
 const crypto = require('crypto');
-const { tag } = require('./offsite.js');
+const { tag, decode, lineOf } = require('./offsite.js');
 
 const CHARSET = '<meta charset="utf-8">';
 const META_NAME = 'Content-Security-Policy';
@@ -67,8 +67,9 @@ function inlineScripts(html) {
   while ((m = open.exec(html))) {
     const t = tag(html, m.index);
     if (!t || t.name !== 'script') continue;
+    if (t.unreadable) throw new Error(`a <script> tag on line ${lineOf(html, m.index)} is too long to read, so it cannot be named in the policy`);
     const close = /<\/script[\s/>]/i.exec(html.slice(t.end));
-    if (!close) throw new Error('a <script> is never closed');
+    if (!close) throw new Error(`the <script> on line ${lineOf(html, m.index)} is never closed`);
     const body = html.slice(t.end, t.end + close.index);
     open.lastIndex = t.end + close.index;
     const has = (n) => t.attrs.some((a) => a[0] === n);
@@ -91,14 +92,17 @@ function handlers(html) {
   for (let at = html.indexOf('<'); at >= 0; at = html.indexOf('<', at + 1)) {
     const t = tag(html, at);
     if (!t) continue;
+    const where = `line ${lineOf(html, at)}`;
+    if (t.unreadable) { found.push(`a <${t.name}> too long to read, ${where}`); continue; }
     for (const [name, value] of t.attrs) {
-      if (/^on[a-z]+$/.test(name)) found.push(`${t.name} ${name}=`);
+      if (/^on[a-z]+$/.test(name)) found.push(`<${t.name} ${name}=…>, ${where}`);
       else if (/^(?:href|src|action|formaction|data|xlink:href)$/.test(name) &&
-               /^[\s\u0000- ]*j[\s]*a[\s]*v[\s]*a[\s]*s[\s]*c[\s]*r[\s]*i[\s]*p[\s]*t[\s]*:/i.test(value))
-        found.push(`${t.name} ${name}=javascript:`);
+               /^[\s\u0000-\u0020]*j[\s]*a[\s]*v[\s]*a[\s]*s[\s]*c[\s]*r[\s]*i[\s]*p[\s]*t[\s]*:/i.test(decode(value)))
+        found.push(`<${t.name} ${name}="javascript:…">, ${where}`);
     }
   }
-  for (const m of html.matchAll(/setAttribute\(\s*["'](on[a-z]+)["']/gi)) found.push(`setAttribute('${m[1]}')`);
+  for (const m of html.matchAll(/setAttribute\(\s*["'](on[a-z]+)["']/gi))
+    found.push(`setAttribute('${m[1]}'), line ${lineOf(html, m.index)}`);
   return found;
 }
 
@@ -116,6 +120,18 @@ function directives(scripts) {
   ];
 }
 
+/* The page's policy tags, found the way the browser finds them, by what the tag is, and
+   not by the header's name appearing somewhere in the text: a comment can say it. */
+function policyTags(html) {
+  const out = [];
+  for (const m of html.matchAll(/<meta\b/gi)) {
+    const t = tag(html, m.index);
+    if (t && !t.unreadable && t.attrs.some((a) => a[0] === 'http-equiv' && a[1].trim().toLowerCase() === META_NAME.toLowerCase()))
+      out.push({ at: m.index, t });
+  }
+  return out;
+}
+
 /* The policy for this page, as the string a meta tag carries. */
 function policy(html) {
   const seen = new Set();
@@ -126,7 +142,7 @@ function policy(html) {
 /* The page with its policy in it, directly after the charset so it is in force before
    anything else in the head is read. Refuses a page that cannot carry it. */
 function add(html) {
-  if (html.includes(META_NAME)) throw new Error(`the page already carries a ${META_NAME}`);
+  if (policyTags(html).length) throw new Error(`the page already carries a ${META_NAME}`);
   if (!html.includes(CHARSET))
     throw new Error(`the page has no ${CHARSET}, which is where its ${META_NAME} goes`);
   const bad = handlers(html);
@@ -141,15 +157,21 @@ function add(html) {
    rather than rebuilding it, so a hand edit to either shows. */
 function verify(html) {
   const problems = [];
-  const metas = [...html.matchAll(/<meta\b[^>]*>/gi)].map((m) => ({ at: m.index, t: tag(html, m.index) }))
-    .filter((m) => m.t && m.t.attrs.some((a) => a[0] === 'http-equiv' && a[1].toLowerCase() === META_NAME.toLowerCase()));
+  const metas = policyTags(html);
   if (metas.length !== 1) return [`${metas.length} ${META_NAME} tags, not 1`];
   const at = html.indexOf(CHARSET);
   if (at < 0 || metas[0].at !== at + CHARSET.length + 1)
     problems.push(`the ${META_NAME} is not directly after the charset`);
   const content = (metas[0].t.attrs.find((a) => a[0] === 'content') || [, ''])[1];
-  const have = new Map(content.split(';').map((d) => d.trim()).filter(Boolean)
-    .map((d) => [d.split(/\s+/)[0], d.split(/\s+/).slice(1)]));
+  /* A browser obeys the first of a directive written twice and ignores the rest, and
+     takes its name in any case; so a second one is a mistake whichever it says. */
+  const have = new Map();
+  for (const d of content.split(';').map((x) => x.trim()).filter(Boolean)) {
+    const [name, ...values] = d.split(/\s+/);
+    const key = name.toLowerCase();
+    if (have.has(key)) problems.push(`${key} is written twice`);
+    else have.set(key, values);
+  }
   const need = new Map(directives(inlineScripts(html)).map(([d, v]) => [d, v.split(' ')]));
   for (const [d, v] of need) {
     if (!have.has(d)) { problems.push(`no ${d}`); continue; }
@@ -173,4 +195,4 @@ function verify(html) {
   return problems;
 }
 
-module.exports = { add, policy, verify, inlineScripts, handlers, hashOf, META_NAME };
+module.exports = { add, policy, verify, inlineScripts, handlers, policyTags, hashOf, META_NAME };

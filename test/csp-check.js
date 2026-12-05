@@ -63,15 +63,19 @@ for (const p of pages) {
       `${named.length} hashes for ${new Set(mine).size} scripts`);
   say(`${p.out}: scripts only from itself and those`, script[0] === "'self'" &&
       script.slice(1).every((s) => s.startsWith("'sha256-")), script.join(' '));
-  for (const [d, v] of [['default-src', "'none'"], ['connect-src', "'none'"], ['base-uri', "'none'"],
-                        ['form-action', "'none'"], ['worker-src', "'self'"], ['manifest-src', "'self'"]])
+  // every directive, each pinned here rather than read back from what the builder says it wants
+  for (const [d, v] of [['default-src', "'none'"], ['style-src', "'unsafe-inline'"], ['img-src', "'self'"],
+                        ['connect-src', "'none'"], ['base-uri', "'none'"], ['form-action', "'none'"],
+                        ['worker-src', "'self'"], ['manifest-src', "'self'"]])
     say(`${p.out}: ${d} ${v}`, (directive(policy, d) || []).join(' ') === v, (directive(policy, d) || ['missing']).join(' '));
   say(`${p.out}: the whole policy is the one tools/csp.js writes`, csp.verify(html).length === 0,
       csp.verify(html).join('; '));
   say(`${p.out}: no inline handler or javascript: address`, csp.handlers(html).length === 0,
       csp.handlers(html).join(', '));
-  say(`${p.out}: the policy is in the page once`, (html.match(/Content-Security-Policy/g) || []).length === 1,
-      'named more than once');
+  say(`${p.out}: the policy is in the page once`,
+      (html.match(/<meta http-equiv="Content-Security-Policy"/g) || []).length === 1, 'not exactly one policy tag');
+  say(`${p.out}: and says nothing twice`, new Set(policy.split(';').map((d) => d.trim().split(/\s+/)[0].toLowerCase())).size ===
+      policy.split(';').length, 'a directive is written twice');
 }
 
 console.log('what is refused');
@@ -102,6 +106,10 @@ refused('unsafe-eval for scripts', base.replace("script-src 'self'", "script-src
 refused('any host for scripts', base.replace("script-src 'self'", "script-src 'self' https://cdn.test"), /cdn\.test/);
 refused('connections opened up', base.replace("connect-src 'none'", "connect-src *"), /connect-src/);
 refused('a default that is not none', base.replace("default-src 'none'", "default-src 'self'"), /default-src/);
+refused('a loosened connect-src written first, ahead of the real one', base.replace("default-src 'none';", "connect-src *; default-src 'none';"), /connect-src/);
+refused('a directive written twice in another case', base.replace("base-uri 'none'", "base-uri 'none'; Base-URI *"), /written twice/);
+refused('style-src opened to any host', base.replace("style-src 'unsafe-inline'", "style-src 'unsafe-inline' *"), /style-src/);
+refused('img-src given data: and blob:', base.replace("img-src 'self'", "img-src 'self' data: blob:"), /img-src/);
 refused('a directive dropped', base.replace("base-uri 'none'; ", ''), /no base-uri/);
 refused('a directive added', base.replace("base-uri 'none'", "base-uri 'none'; frame-src *"), /frame-src/);
 const meta = /<meta http-equiv="Content-Security-Policy"[^>]*>/.exec(base)[0];
@@ -114,6 +122,20 @@ thrown('building a page with an inline handler', () => csp.add(bare.replace('<bo
 thrown('building a page with a javascript: address', () => csp.add(bare.replace('</body>', '<a href="javascript:x()">x</a></body>')), /inline handler/);
 thrown('building a page that holds a handler in a string it writes later',
        () => csp.add(bare.replace('</body>', '<script>el.innerHTML = \'<b onclick="x()">x</b>\'</script></body>')), /inline handler/);
+// the policy's name in a comment is a comment, and does not stand in for the tag
+{
+  const talked = bare.replace('</body>', '<!-- the Content-Security-Policy refuses an onclick= handler -->\n</body>');
+  let built = '', err = '';
+  try { built = csp.add(talked); } catch (e) { err = e.message; }
+  say('a page whose comment names the policy still gets one', built.includes('<meta http-equiv="Content-Security-Policy"'),
+      err || 'no policy added');
+  say('and is whole', built && csp.verify(built).length === 0, built ? csp.verify(built).join('; ') : err);
+}
+thrown('building a page with a handler written with a character reference',
+       () => csp.add(bare.replace('</body>', '<a href="&#106;avascript:x()">x</a></body>')), /inline handler/);
+thrown('building a page whose handler is named by its line', () => csp.add(bare.replace('<body', '<body onclick="x()"')), /line \d+/);
+thrown('building a page with a script tag too long to read',
+       () => csp.add(bare.replace('</body>', `<script data-x="${'A'.repeat(7000)}">alert(1)</script></body>`)), /too long to read/);
 thrown('building a page that already has a policy', () => csp.add(base), /already carries/);
 thrown('building a page whose scripts the parser would read differently',
        () => csp.add(bare.replace('</body>', '<script>var a = "<!--<script>";</script></body>')), /read differently/);

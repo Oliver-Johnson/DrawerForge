@@ -11,8 +11,10 @@
  * independently. Changing one means changing the number here and in vendor/README.md in
  * the same commit, which is a visible act in a review rather than a quiet one.
  *
- * The check proves itself: it runs the same comparison on a copy of vendor/ with one bit
- * of one file flipped, a file added and a file removed, and each must be reported.
+ * The check proves itself: it runs the same comparison on a small made-up folder, with its
+ * own pins, that is exact, and then with one bit of one file flipped, a byte added, a file
+ * added, one removed and one put in the other's place, and each must be reported. The folder
+ * is made up so that a real vendor/ that is wrong reports once, not once for every case.
  */
 'use strict';
 const crypto = require('crypto');
@@ -38,12 +40,12 @@ const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
 /* What is wrong with a vendor folder, as a list of sentences; empty when it is exactly
    the pinned files. README.md is the one other file allowed. */
-function problems(dir) {
+function problems(dir, pins = PINNED) {
   const out = [];
   const have = fs.readdirSync(dir).filter((f) => f !== 'README.md').sort();
   for (const f of have)
-    if (!PINNED[f]) out.push(`${f} is in vendor/ and has no pinned hash`);
-  for (const [f, pin] of Object.entries(PINNED)) {
+    if (!pins[f]) out.push(`${f} is in vendor/ and has no pinned hash`);
+  for (const [f, pin] of Object.entries(pins)) {
     if (!have.includes(f)) { out.push(`${f} is missing`); continue; }
     const buf = fs.readFileSync(path.join(dir, f));
     if (buf.length !== pin.bytes) out.push(`${f} is ${buf.length} bytes, not ${pin.bytes}`);
@@ -76,42 +78,35 @@ for (const p of pages) {
 
 console.log('and when it is not');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vendor-check-'));
-const copy = (name) => { const d = path.join(tmp, name); fs.cpSync(VENDOR, d, { recursive: true }); return d; };
-{
-  const d = copy('flipped');
-  const f = path.join(d, 'jszip.min.js');
-  const b = fs.readFileSync(f);
-  b[1000] ^= 1;
-  fs.writeFileSync(f, b);
-  const got = problems(d);
-  say('one bit flipped in one file is reported', got.length === 1 && /jszip\.min\.js has sha256/.test(got[0]), got.join('; ') || 'passed');
+try {
+  // two small files with pins of their own, standing in for the two libraries
+  const files = { 'one.min.js': Buffer.alloc(3000, 'a'), 'two.min.js': Buffer.alloc(2000, 'b') };
+  const pins = Object.fromEntries(Object.entries(files).map(([f, b]) => [f, { sha256: sha256(b), bytes: b.length }]));
+  const folder = (name, change) => {
+    const d = path.join(tmp, name);
+    fs.mkdirSync(d);
+    for (const [f, b] of Object.entries(files)) fs.writeFileSync(path.join(d, f), b);
+    fs.writeFileSync(path.join(d, 'README.md'), 'notes');
+    if (change) change(d);
+    return problems(d, pins);
+  };
+  const reports = (what, got, ...parts) =>
+    say(what, got.length === parts.length && parts.every((p, i) => p.test(got[i])), got.join('; ') || 'passed');
+  reports('a folder of exactly the pinned files, and its README, is clean', folder('exact'));
+  reports('one bit flipped in one file is reported', folder('flipped', (d) => {
+    const b = Buffer.from(files['two.min.js']); b[1000] ^= 1; fs.writeFileSync(path.join(d, 'two.min.js'), b);
+  }), /two\.min\.js has sha256/);
+  reports('a single byte added is reported, by size and by hash', folder('appended', (d) =>
+    fs.appendFileSync(path.join(d, 'one.min.js'), '\n')), /bytes, not/, /has sha256/);
+  reports('a third file is reported', folder('extra', (d) =>
+    fs.writeFileSync(path.join(d, 'analytics.js'), 'console.log(1)')), /analytics\.js is in vendor\//);
+  reports('a file gone is reported', folder('missing', (d) => fs.unlinkSync(path.join(d, 'one.min.js'))),
+          /one\.min\.js is missing/);
+  reports('one library in the place of the other is reported', folder('swapped', (d) =>
+    fs.copyFileSync(path.join(d, 'two.min.js'), path.join(d, 'one.min.js'))), /one\.min\.js is 2000 bytes/, /one\.min\.js has sha256/);
+} finally {
+  fs.rmSync(tmp, { recursive: true, force: true });
 }
-{
-  const d = copy('appended');
-  fs.appendFileSync(path.join(d, 'three.min.js'), '\n');
-  const got = problems(d);
-  say('a single byte added is reported, by size and by hash',
-      got.length === 2 && /bytes, not/.test(got[0]) && /has sha256/.test(got[1]), got.join('; ') || 'passed');
-}
-{
-  const d = copy('extra');
-  fs.writeFileSync(path.join(d, 'analytics.js'), 'console.log(1)');
-  const got = problems(d);
-  say('a third file is reported', got.length === 1 && /analytics\.js is in vendor\//.test(got[0]), got.join('; ') || 'passed');
-}
-{
-  const d = copy('missing');
-  fs.unlinkSync(path.join(d, 'three.min.js'));
-  const got = problems(d);
-  say('a file gone is reported', got.length === 1 && /three\.min\.js is missing/.test(got[0]), got.join('; ') || 'passed');
-}
-{
-  const d = copy('swapped');
-  fs.copyFileSync(path.join(d, 'jszip.min.js'), path.join(d, 'three.min.js'));
-  const got = problems(d);
-  say('one library in the place of the other is reported', got.length >= 1 && /three\.min\.js/.test(got.join()), got.join('; ') || 'passed');
-}
-fs.rmSync(tmp, { recursive: true, force: true });
 
 console.log(bad ? `\n${bad} WRONG` : '\nall as expected');
 process.exit(bad ? 1 : 0);

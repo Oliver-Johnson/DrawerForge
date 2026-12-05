@@ -120,9 +120,19 @@ test.describe('the policy itself', () => {
         document.body.appendChild(a);
         a.click();
         out.handlerRan = !!window.__ranHandler;
+        // another site's stylesheet, and a picture written into the page: neither is allowed
+        const css = document.createElement('link');
+        css.rel = 'stylesheet';
+        css.href = 'https://offsite.invalid/a.css';
+        document.head.appendChild(css);
+        new Image().src = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
         return out;
       });
-      await page.waitForTimeout(100);
+      // the string is compiled when its timer fires, and the browser says so when it refuses
+      await expect.poll(async () => {
+        await seen.collect();
+        return seen.violations.some((v) => /^script-src /.test(v));
+      }, { message: 'the string was neither run nor reported' }).toBe(true);
       tried.stringRan = await page.evaluate(() => !!window.__ranString);
       expect(tried, 'something the page should refuse ran').toEqual(
         { inlineRan: false, handlerRan: false, stringRan: false });
@@ -140,11 +150,11 @@ test.describe('the policy itself', () => {
       expect(reached[0], 'fetch to another site was not refused').toBe(false);
       await seen.collect();
       const dirs = seen.violations.map((v) => v.split(' ')[0]);
-      for (const d of ['script-src-elem', 'script-src-attr', 'script-src', 'connect-src', 'img-src'])
+      for (const d of ['script-src-elem', 'script-src-attr', 'script-src', 'connect-src', 'img-src', 'style-src-elem'])
         expect(dirs, `no ${d} violation was reported`).toContain(d);
-      await page.waitForTimeout(200);
+      expect(seen.violations.some((v) => /^img-src data/.test(v)), 'a data: picture was let in').toBe(true);
       for (const u of asked)
-        expect(failed.get(u), `${u} was not refused by the policy`).toMatch(/csp/i);
+        await expect.poll(() => failed.get(u), { message: `${u} was not refused by the policy` }).toMatch(/csp/i);
     });
   }
 });
