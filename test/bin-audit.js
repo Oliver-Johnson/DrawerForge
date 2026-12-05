@@ -1373,13 +1373,13 @@ console.log('\na carved bin\'s thinnest floors, at every smoothness');
    two still lay face to face on that plane, only without an edge in common, which the
    edge count cannot see; so a thin floor must also put nothing on the plane that the
    standard floor does not, which leaves the feet's own tops. The smoothnesses are the
-   page's own, from its menu, and the floors run from the field's minimum to past where
-   the walls' start comes off the feet. */
+   page's own, from its menu, and the floors run from 0, which a link reaches whatever the
+   field allows, and the field's minimum to past where the walls' start comes off the feet. */
 {
   const menu = (TEMPLATE.match(/<select id="arcSegs">([\s\S]*?)<\/select>/) || [])[1] || '';
   const segs = [...menu.matchAll(/value="(\d+)"/g)].map((m) => +m[1]);
   const lo = fieldAttr('floorT', 'min');
-  const floors = [lo, 0.01, 0.05, 0.1, 0.11, 0.12, 0.2].filter((f, i, a) => f >= lo && a.indexOf(f) === i);
+  const floors = [0, lo, 0.01, 0.05, 0.1, 0.11, 0.12, 0.2].filter((f, i, a) => a.indexOf(f) === i);
   if (!segs.includes(8) || !(lo >= 0)) {
     console.log(`  the page's smoothness menu (${segs}) or floor minimum (${lo}) could not be read`);
     bad++;
@@ -1398,15 +1398,19 @@ console.log('\na carved bin\'s thinnest floors, at every smoothness');
       for (const arcSegs of segs)
         sweepReport(`${name} at ${arcSegs}`, floors.map((floorT) =>
           [`floor ${floorT}`, Object.assign({ arcSegs, floorT }, base)]));
-    // every face lying on the plane of the feet's tops
+    /* Every face lying on the plane of the feet's tops, or within 5 microns of it: the mesh
+       check welds at a micron, so a wall started a hair off the plane is no better. The
+       walls start 20 microns over it now. The standard floor must find the feet's tops
+       there, or the plane is not where this thinks and the count proves nothing. */
     const capZ = SPEC.footH + 0.05;
     const onCap = (cfg) => buildBin(G, cfg).polys
-      .filter((p) => p.verts.every((w) => Math.abs(w[2] - capZ) < 1e-6)).length;
+      .filter((p) => p.verts.every((w) => Math.abs(w[2] - capZ) < 0.005)).length;
     const fails = [];
     let n = 0;
     for (const [name, base] of SHAPES.concat([['2x1 rectangle', { u: 2, v: 1, hUnits: 3 }]]))
       for (const arcSegs of segs) {
         const want = onCap(Object.assign({ arcSegs, floorT: 1.2 }, base));
+        if (!want) fails.push(`${name} at ${arcSegs}: no faces on the feet's tops at floor 1.2`);
         for (const floorT of floors) {
           const got = onCap(Object.assign({ arcSegs, floorT }, base));
           if (got !== want) fails.push(`${name} at ${arcSegs}, floor ${floorT}: ${got} faces, ${want} at 1.2`);
