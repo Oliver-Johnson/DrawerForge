@@ -55,11 +55,21 @@ const META_NAME = 'Content-Security-Policy';
 
 const hashOf = (text) => `'sha256-${crypto.createHash('sha256').update(text, 'utf8').digest('base64')}'`;
 
+/* A <script> the browser runs as JavaScript: no type, an empty one, a JavaScript MIME type
+   (the list the HTML standard keeps, parameters aside) or a module. Anything else is data
+   to the page, and some of it is data a browser acts on: a speculation-rules block makes
+   the browser prefetch or prerender whatever it lists, or any link the visitor hovers, from
+   another site, and that is a navigation, which no <meta> policy can stop. */
+const JS_TYPES = new Set(['', 'module', 'text/javascript', 'application/javascript', 'application/ecmascript',
+  'application/x-ecmascript', 'application/x-javascript', 'text/ecmascript', 'text/jscript',
+  'text/livescript', 'text/x-ecmascript', 'text/x-javascript', 'text/javascript1.0', 'text/javascript1.1',
+  'text/javascript1.2', 'text/javascript1.3', 'text/javascript1.4', 'text/javascript1.5']);
+
 /* The page's inline scripts, as { body, hash }, in the order they come. A script with a
-   src is the vendored libraries and is the 'self' part. Structured data is not run, and
-   the browser does not ask for a hash for it. Whatever else is inline is hashed, even a
-   type the browser would not run, because naming one too many does no harm and missing
-   one stops a page. */
+   src is the vendored libraries and is the 'self' part. Structured data (JSON-LD) is not
+   run, and the browser does not ask for a hash for it. A script is named only if it runs as
+   JavaScript; any other type is a decision for this file and fails the build, because a hash
+   is what lets a browser act on a speculation-rules block or an import map. */
 function inlineScripts(html) {
   const out = [];
   const open = /<script\b/gi;
@@ -75,6 +85,9 @@ function inlineScripts(html) {
     const has = (n) => t.attrs.some((a) => a[0] === n);
     const type = (t.attrs.find((a) => a[0] === 'type') || [, ''])[1].trim().toLowerCase();
     if (has('src') || type === 'application/ld+json') continue;
+    if (!JS_TYPES.has(type.split(';')[0].trim()))
+      throw new Error(`the <script type="${type}"> on line ${lineOf(html, m.index)} is not JavaScript or structured data: ` +
+        'speculation rules and import maps in particular are a decision for tools/csp.js, since a browser acts on them');
     // The HTML parser reads a script that holds both of these differently from a plain
     // search for the closing tag, so a hash taken here might not be the one it checks.
     if (/<!--/.test(body) && /<script/i.test(body))

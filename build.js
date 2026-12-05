@@ -203,6 +203,11 @@ for (const tool of TOOLS) {
   let sw;
   try { sw = app.serviceWorker(swSource, TOOLS, bytes); } catch (e) { fail(e.message); }
   syntaxCheck(app.SW, sw);
+  /* The worker is a script of its own, not a page: the policy in each page does not govern
+     it, so what keeps it from asking another site is this and the offline test. */
+  const swAsks = thirdParty(sw);
+  if (swAsks.length)
+    fail(`the service worker asks another site for something`, swAsks);
 
   for (const [rel, text] of [[app.MANIFEST, manifest], [app.SW, sw]]) {
     const p = path.join(ROOT, rel);

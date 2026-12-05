@@ -29,12 +29,8 @@ const say = (what, ok, detail) => {
    committed is the one tried. Not the gitignored folders of a developer's checkout. */
 const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z'],
   { cwd: ROOT, encoding: 'utf8', maxBuffer: 1e8 }).split('\0')
-  .filter((f) => f && !/^(test|docs|\.github)\//.test(f) && fs.existsSync(path.join(ROOT, f)));
+  .filter((f) => f && !/^(test|docs|\.github)\//.test(f) && fs.lstatSync(path.join(ROOT, f), { throwIfNoEntry: false })?.isFile());
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'build-checks-'));
-for (const f of files) {
-  fs.mkdirSync(path.dirname(path.join(tmp, f)), { recursive: true });
-  fs.copyFileSync(path.join(ROOT, f), path.join(tmp, f));
-}
 
 const run = () => {
   const r = spawnSync(process.execPath, ['build.js', '--check'], { cwd: tmp, encoding: 'utf8' });
@@ -60,6 +56,10 @@ function breaks(what, rel, change, expect) {
 }
 
 try {
+  for (const f of files) {
+    fs.mkdirSync(path.dirname(path.join(tmp, f)), { recursive: true });
+    fs.copyFileSync(path.join(ROOT, f), path.join(tmp, f));
+  }
   console.log('a copy of the site as it is');
   {
     const r = run();
@@ -90,6 +90,8 @@ try {
   breaks('4 off-site, only in the finished page: a fetch a script makes', 'src/shared-ui/chrome.js',
          (t) => t + "\nfetch('https://cdn.test/beacon');\n",
          /third-party subresource\(s\) in the built index\.html/);
+  breaks('4 off-site, in the service worker, which no page\'s policy governs', 'src/sw.js',
+         (t) => t + "\nfetch('https://cdn.test/ping');\n", /service worker asks another site/);
   breaks('5 policy: a page with no charset tag to put it after', TEMPLATE,
          (t) => t.replace('<meta charset="utf-8">', ''), /no <meta charset="utf-8">/);
   breaks('5 policy: a page with an inline handler the policy would refuse', TEMPLATE,

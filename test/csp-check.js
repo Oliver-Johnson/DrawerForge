@@ -68,6 +68,10 @@ for (const p of pages) {
                         ['connect-src', "'none'"], ['base-uri', "'none'"], ['form-action', "'none'"],
                         ['worker-src', "'self'"], ['manifest-src', "'self'"]])
     say(`${p.out}: ${d} ${v}`, (directive(policy, d) || []).join(' ') === v, (directive(policy, d) || ['missing']).join(' '));
+  // exactly these and no others: a directive added would otherwise be read back as wanted
+  say(`${p.out}: no directive beyond the nine`, policy.split(';').map((d) => d.trim().split(/\s+/)[0].toLowerCase()).sort().join(' ') ===
+      ['base-uri', 'connect-src', 'default-src', 'form-action', 'img-src', 'manifest-src', 'script-src', 'style-src', 'worker-src'].join(' '),
+      policy.split(';').map((d) => d.trim().split(/\s+/)[0]).join(' '));
   say(`${p.out}: the whole policy is the one tools/csp.js writes`, csp.verify(html).length === 0,
       csp.verify(html).join('; '));
   say(`${p.out}: no inline handler or javascript: address`, csp.handlers(html).length === 0,
@@ -92,7 +96,7 @@ const thrown = (what, fn, part) => {
 // the same page before the policy went in, from the page itself
 const bare = base.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>\n/, '');
 say('a bare page is the one the policy is added to',
-    bare !== base && !/Content-Security-Policy/.test(bare), 'could not take the policy out');
+    bare !== base && csp.policyTags(bare).length === 0, 'could not take the policy out');
 say('adding the policy to it gives back the committed page', csp.add(bare) === base,
     'the committed guide is not what the builder makes');
 
@@ -136,6 +140,17 @@ thrown('building a page with a handler written with a character reference',
 thrown('building a page whose handler is named by its line', () => csp.add(bare.replace('<body', '<body onclick="x()"')), /line \d+/);
 thrown('building a page with a script tag too long to read',
        () => csp.add(bare.replace('</body>', `<script data-x="${'A'.repeat(7000)}">alert(1)</script></body>`)), /too long to read/);
+thrown('building a page with speculation rules, which a browser acts on once they are named',
+       () => csp.add(bare.replace('</body>', '<script type="speculationrules">{"prefetch":[{"where":{"selector_matches":"a"}}]}</script></body>')),
+       /speculationrules[\s\S]*line \d+/);
+thrown('building a page with an import map', () => csp.add(bare.replace('</body>', '<script type="importmap">{"imports":{}}</script></body>')), /importmap/);
+thrown('building a page with a script of a type nobody has heard of', () => csp.add(bare.replace('</body>', '<script type="text/x-nothing">1</script></body>')), /not JavaScript/);
+for (const type of ['module', 'text/javascript', 'application/javascript; charset=utf-8', 'TEXT/JAVASCRIPT']) {
+  let built = '', err = '';
+  try { built = csp.add(bare.replace('</body>', `<script type="${type}">var inert = 1;</script></body>`)); } catch (e) { err = e.message; }
+  say(`a script of type ${type} is named, and the page is whole`, built !== '' && csp.verify(built).length === 0 &&
+      built.includes(csp.hashOf('var inert = 1;')), err || csp.verify(built).join('; '));
+}
 thrown('building a page that already has a policy', () => csp.add(base), /already carries/);
 thrown('building a page whose scripts the parser would read differently',
        () => csp.add(bare.replace('</body>', '<script>var a = "<!--<script>";</script></body>')), /read differently/);
