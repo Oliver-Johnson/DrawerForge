@@ -40,8 +40,9 @@ const INSERTS = ['bottom', 'top'];
    true a quarter of a second before the plan is that connector's. */
 const settle = async (page) => {
   await page.evaluate(() => { printPlan = null; recomputeLayout(); });
+  // a function, not a string: the page's policy refuses code compiled from a string
   await page.waitForFunction(
-    'printPlan && layout && Object.keys(builds).length === layout.pieces.length',
+    () => printPlan && layout && Object.keys(builds).length === layout.pieces.length,
     null, { timeout: 40000 });
 };
 
@@ -146,7 +147,7 @@ test('the print plate and the loose STL hold the same part, in every configurati
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await page.goto(H.PLATES_URL + ONE);
-  await page.waitForFunction('printPlan && Object.keys(builds).length === layout.pieces.length',
+  await page.waitForFunction(() => printPlan && Object.keys(builds).length === layout.pieces.length,
                              null, { timeout: 40000 });
 
   const seen = new Map();   // "cn/km/ki" -> triangle count of the one part, or 0

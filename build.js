@@ -34,6 +34,9 @@ const TOOLS = require('./tools/manifest.js');
 
 const seo = require('./tools/seo.js');
 const generated = require('./tools/generated.js');
+/* What counts as a page asking another site for something lives in tools/offsite.js, with
+   its own test, so the check and the cases it has to find are kept together. */
+const { thirdParty } = require('./tools/offsite.js');
 const app = require('./tools/app.js');
 /* Everything the build reads is LF, so everything it writes is LF, so the bytes
    written are the bytes git stores are the bytes a checkout produces — on every
@@ -66,14 +69,6 @@ function syntaxCheck(rel, source) {
     fs.unlinkSync(tmp);
   }
 }
-
-/* Tags that would make the visitor's browser fetch something from another origin. Read
-   by check 4 on the template and again on the finished page. A canonical or alternate
-   link names a URL without fetching it, so those are exempt. */
-const thirdParty = (html) =>
-  [...html.matchAll(/<(script|link|img|iframe)\b[^>]*\b(?:src|href)\s*=\s*["'](https?:)?\/\/[^"']+["'][^>]*>/gi)]
-    .filter((m) => !/rel\s*=\s*["'](canonical|alternate)["']/i.test(m[0]))
-    .map((m) => m[0].slice(0, 110));
 
 const MARK = (name) => new RegExp(`[ \\t]*\\r?\\n?/\\*__${name}__\\*/[ \\t]*\\r?\\n?`);
 let stale = 0;
@@ -135,7 +130,7 @@ for (const tool of TOOLS) {
      joint diagrams -- is applied by tools/generated.js, which test/ci-sim.js also
      calls. Two lists of build steps kept in two places is what made ci-sim report a
      stale page three separate times. */
-  try { out = generated(out, require('./src/core.js'), tool); } catch (e) { fail(e.message); }
+  try { out = generated(out, require('./src/core.js'), tool); } catch (e) { fail(`[${tool.name}] ${e.message}`); }
 
   /* The same audit again, on the page as it will ship. The template is not the whole
      page: generated() adds tags of its own, and the spliced scripts can write markup at
@@ -208,6 +203,11 @@ for (const tool of TOOLS) {
   let sw;
   try { sw = app.serviceWorker(swSource, TOOLS, bytes); } catch (e) { fail(e.message); }
   syntaxCheck(app.SW, sw);
+  /* The worker is a script of its own, not a page: the policy in each page does not govern
+     it, so what keeps it from asking another site is this and the offline test. */
+  const swAsks = thirdParty(sw);
+  if (swAsks.length)
+    fail(`the service worker asks another site for something`, swAsks);
 
   for (const [rel, text] of [[app.MANIFEST, manifest], [app.SW, sw]]) {
     const p = path.join(ROOT, rel);
