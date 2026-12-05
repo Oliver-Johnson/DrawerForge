@@ -1,0 +1,176 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later
+ * Drawerforge — https://drawerforge.co.uk — Copyright (C) 2026 Oliver Johnson
+ * GNU AGPL v3 or later, with additional terms under section 7: see LICENSE and NOTICE.
+ * Additional permission: the files this program generates — STL, 3MF, ZIP — are not
+ * covered by this licence. The models you make with it are yours. */
+/* The Content-Security-Policy every page carries.
+ *
+ * Every page says nothing is uploaded and nothing is tracked, and tools/offsite.js fails
+ * the build if the text of a page says otherwise. A policy is the same promise made to
+ * the browser: it will not run a script the page did not ship, and will not make a request
+ * the page has no reason to make, whatever got into the page and however it was spelled.
+ * The notes field once let markup through into a page; under this it would have been a
+ * no-op that the browser reports instead of a hole.
+ *
+ * GitHub Pages cannot send headers, so it is a <meta> tag. The one thing that costs is
+ * that a meta policy ignores frame-ancestors, report-uri and sandbox, which are left out.
+ *
+ * What it says, and why each part is what it is:
+ *
+ *  - default-src 'none': anything not named below is refused. Fonts, media, frames and
+ *    plugins are not used and stay that way until someone decides otherwise on purpose.
+ *  - script-src 'self' and a hash of each inline <script>: the page is one file with its
+ *    code spliced in, so its scripts are inline and are named by what they contain. A
+ *    script anyone adds to the page's text is not one of those and does not run, and
+ *    nor does an inline handler (onclick=) or a string given to eval. The vendored
+ *    libraries are the 'self' part. Adding a script to a template changes its hash and
+ *    so changes the policy in the same build; nothing is kept in step by hand.
+ *  - style-src 'unsafe-inline': the styles are inline, and a style attribute cannot be
+ *    hashed. A style cannot run code, so this is the one place the policy is open, on
+ *    purpose.
+ *  - img-src, manifest-src and worker-src 'self': the icon, the app manifest and the
+ *    service worker. No page loads a picture from a data: or blob: address (the tools
+ *    draw into a canvas, and a download is a link the visitor follows, which no policy
+ *    governs), so those are not allowed; a feature that needs one says so here.
+ *  - connect-src 'none': the page makes no request of its own once it is loaded. The
+ *    service worker's own fetches are not the page's and are not covered by this.
+ *  - base-uri and form-action 'none': a page cannot be pointed somewhere else by a
+ *    <base>, and no form can post anywhere.
+ *
+ * The hashes are worked out from the finished page, last of all the steps that make it
+ * (tools/generated.js), so they are of the bytes that ship and the service worker's
+ * cache name covers them. A page whose scripts cannot be named safely makes the build
+ * fail, rather than ship a policy that is wrong or one that is missing.
+ *
+ * test/csp-check.js reads the committed pages back and proves the policy is whole, and
+ * test/ui/csp.spec.js proves in a browser that it blocks what it should and nothing the
+ * tools do.
+ */
+'use strict';
+const crypto = require('crypto');
+const { tag } = require('./offsite.js');
+
+const CHARSET = '<meta charset="utf-8">';
+const META_NAME = 'Content-Security-Policy';
+
+const hashOf = (text) => `'sha256-${crypto.createHash('sha256').update(text, 'utf8').digest('base64')}'`;
+
+/* The page's inline scripts, as { body, hash }, in the order they come. A script with a
+   src is the vendored libraries and is the 'self' part. Structured data is not run, and
+   the browser does not ask for a hash for it. Whatever else is inline is hashed, even a
+   type the browser would not run, because naming one too many does no harm and missing
+   one stops a page. */
+function inlineScripts(html) {
+  const out = [];
+  const open = /<script\b/gi;
+  let m;
+  while ((m = open.exec(html))) {
+    const t = tag(html, m.index);
+    if (!t || t.name !== 'script') continue;
+    const close = /<\/script[\s/>]/i.exec(html.slice(t.end));
+    if (!close) throw new Error('a <script> is never closed');
+    const body = html.slice(t.end, t.end + close.index);
+    open.lastIndex = t.end + close.index;
+    const has = (n) => t.attrs.some((a) => a[0] === n);
+    const type = (t.attrs.find((a) => a[0] === 'type') || [, ''])[1].trim().toLowerCase();
+    if (has('src') || type === 'application/ld+json') continue;
+    // The HTML parser reads a script that holds both of these differently from a plain
+    // search for the closing tag, so a hash taken here might not be the one it checks.
+    if (/<!--/.test(body) && /<script/i.test(body))
+      throw new Error('an inline script holds both "<!--" and "<script", which browsers read differently from a search for </script>');
+    out.push({ body, hash: hashOf(body) });
+  }
+  return out;
+}
+
+/* What would run from the page's own markup without being a script element: an inline
+   event handler, a javascript: address. The policy refuses both, so one found is a
+   button that will never work; better the build says so than a visitor finds out. */
+function handlers(html) {
+  const found = [];
+  for (let at = html.indexOf('<'); at >= 0; at = html.indexOf('<', at + 1)) {
+    const t = tag(html, at);
+    if (!t) continue;
+    for (const [name, value] of t.attrs) {
+      if (/^on[a-z]+$/.test(name)) found.push(`${t.name} ${name}=`);
+      else if (/^(?:href|src|action|formaction|data|xlink:href)$/.test(name) &&
+               /^[\s\u0000- ]*j[\s]*a[\s]*v[\s]*a[\s]*s[\s]*c[\s]*r[\s]*i[\s]*p[\s]*t[\s]*:/i.test(value))
+        found.push(`${t.name} ${name}=javascript:`);
+    }
+  }
+  for (const m of html.matchAll(/setAttribute\(\s*["'](on[a-z]+)["']/gi)) found.push(`setAttribute('${m[1]}')`);
+  return found;
+}
+
+function directives(scripts) {
+  return [
+    ["default-src", "'none'"],
+    ["script-src", ["'self'", ...scripts.map((s) => s.hash)].join(' ')],
+    ["style-src", "'unsafe-inline'"],
+    ["img-src", "'self'"],
+    ["manifest-src", "'self'"],
+    ["worker-src", "'self'"],
+    ["connect-src", "'none'"],
+    ["base-uri", "'none'"],
+    ["form-action", "'none'"],
+  ];
+}
+
+/* The policy for this page, as the string a meta tag carries. */
+function policy(html) {
+  const seen = new Set();
+  const unique = inlineScripts(html).filter((s) => !seen.has(s.hash) && seen.add(s.hash));
+  return directives(unique).map(([d, v]) => `${d} ${v}`).join('; ');
+}
+
+/* The page with its policy in it, directly after the charset so it is in force before
+   anything else in the head is read. Refuses a page that cannot carry it. */
+function add(html) {
+  if (html.includes(META_NAME)) throw new Error(`the page already carries a ${META_NAME}`);
+  if (!html.includes(CHARSET))
+    throw new Error(`the page has no ${CHARSET}, which is where its ${META_NAME} goes`);
+  const bad = handlers(html);
+  if (bad.length)
+    throw new Error(`the page has ${bad.length} inline handler(s) its ${META_NAME} would refuse: ${bad.slice(0, 5).join(', ')}`);
+  const meta = `<meta http-equiv="${META_NAME}" content="${policy(html)}">`;
+  return html.replace(CHARSET, () => `${CHARSET}\n${meta}`);
+}
+
+/* What is wrong with the policy this page carries, as a list of sentences; empty when it
+   is whole. Reads the meta back out of the page and compares it with the page's scripts
+   rather than rebuilding it, so a hand edit to either shows. */
+function verify(html) {
+  const problems = [];
+  const metas = [...html.matchAll(/<meta\b[^>]*>/gi)].map((m) => ({ at: m.index, t: tag(html, m.index) }))
+    .filter((m) => m.t && m.t.attrs.some((a) => a[0] === 'http-equiv' && a[1].toLowerCase() === META_NAME.toLowerCase()));
+  if (metas.length !== 1) return [`${metas.length} ${META_NAME} tags, not 1`];
+  const at = html.indexOf(CHARSET);
+  if (at < 0 || metas[0].at !== at + CHARSET.length + 1)
+    problems.push(`the ${META_NAME} is not directly after the charset`);
+  const content = (metas[0].t.attrs.find((a) => a[0] === 'content') || [, ''])[1];
+  const have = new Map(content.split(';').map((d) => d.trim()).filter(Boolean)
+    .map((d) => [d.split(/\s+/)[0], d.split(/\s+/).slice(1)]));
+  const need = new Map(directives(inlineScripts(html)).map(([d, v]) => [d, v.split(' ')]));
+  for (const [d, v] of need) {
+    if (!have.has(d)) { problems.push(`no ${d}`); continue; }
+    const got = have.get(d);
+    if (d === 'script-src') continue;
+    if (got.join(' ') !== v.join(' ')) problems.push(`${d} is ${got.join(' ')}, not ${v.join(' ')}`);
+  }
+  for (const d of have.keys()) if (!need.has(d)) problems.push(`${d} is not one the page's policy names`);
+  const script = have.get('script-src') || [];
+  const hashes = new Set(script.filter((s) => /^'sha256-/.test(s)));
+  for (const s of inlineScripts(html))
+    if (!hashes.has(s.hash)) problems.push(`an inline script (${s.body.length} characters, "${s.body.trim().slice(0, 30).replace(/\s+/g, ' ')}…") is not in script-src`);
+  const mine = new Set(inlineScripts(html).map((s) => s.hash));
+  for (const h of hashes) if (!mine.has(h)) problems.push(`script-src names ${h}, which no inline script on the page matches`);
+  for (const s of script)
+    if (s !== "'self'" && !/^'sha256-[A-Za-z0-9+/]{43}='$/.test(s))
+      problems.push(`script-src allows ${s}, which it should not`);
+  if (!script.includes("'self'")) problems.push("script-src does not allow 'self', so the vendored libraries would not load");
+  const bad = handlers(html);
+  if (bad.length) problems.push(`inline handlers the policy would refuse: ${bad.slice(0, 5).join(', ')}`);
+  return problems;
+}
+
+module.exports = { add, policy, verify, inlineScripts, handlers, hashOf, META_NAME };
