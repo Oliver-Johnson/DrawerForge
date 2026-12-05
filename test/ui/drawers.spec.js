@@ -26,7 +26,34 @@ let site, base;
 test.beforeAll(async () => { site = await H.serveRoot(); base = site.base; });
 test.afterAll(() => site.close());
 
-const settle = (page) => page.waitForTimeout(900);   // past the 400 ms save debounce
+/* Both tools save 400 ms after the last change, and the bins page takes a typed edit into
+   the layout 180 ms before that (`schedule` in src/bins/ui.js). `settle` was a sleep of 900
+   ms past both: a guess that a busy machine can beat, and 143 of them were over two minutes
+   of sleeping in every run. It now waits for the page's own timers. The init script below
+   keeps the 180 and 400 ms ones that are set and have neither fired nor been cleared, and
+   `settle` returns when none is left, so the save has run, however late it ran. Every other
+   timer goes straight through. It is on the context, so a second tab has it too.
+   `window.__lateSave`, if a test sets one, is how late (in ms) the 400 ms save then runs. */
+function watchSaves() {
+  const waiting = new Set();
+  window.__savesWaiting = waiting;
+  const set = window.setTimeout, clear = window.clearTimeout;
+  window.setTimeout = function (fn, ms, ...rest) {
+    if (ms !== 400 && ms !== 180) return set.call(this, fn, ms, ...rest);
+    const id = set.call(this, function (...args) { waiting.delete(id); return fn.apply(this, args); },
+      (ms === 400 && window.__lateSave) || ms, ...rest);
+    waiting.add(id);
+    return id;
+  };
+  window.clearTimeout = function (id) { waiting.delete(id); return clear.call(this, id); };
+}
+test.beforeEach(({ context }) => context.addInitScript(watchSaves));
+/* A page that lacks the watch would have `settle` return at once and every check after it
+   run before the save: it is an error, not a pass. */
+const settle = (page) => page.waitForFunction(() => {
+  if (!window.__savesWaiting) throw new Error('settle: this page is not watching its saves');
+  return window.__savesWaiting.size === 0;
+}, null, { polling: 25, timeout: 30000 });
 const platesReady = (page) => page.waitForFunction(() => {
   const t = document.getElementById('pieceTail');
   return typeof drawers !== 'undefined' && t && /ready/.test(t.textContent);
@@ -89,6 +116,23 @@ async function openDrawer(page, name, ready) {
   ]);
   await ready(page);
   await expect(page.locator('#drawerName')).toHaveText(name);
+}
+
+/* `settle` is held to the save, not to a time. Here the 400 ms save runs 1.5 s late, as it
+   can on a machine with its cores taken, and the design is read out of storage right
+   after: a sleep of 900 ms would read it before the save, and found nothing. Both pages,
+   for the bins page also has the 180 ms edit before its save. */
+for (const tool of ['plates', 'bins']) {
+  test(`settle waits for a ${tool} save that runs late`, async ({ page }) => {
+    await page.addInitScript(() => { window.__lateSave = 1500; });
+    const errors = await openPlates(page);
+    if (tool === 'bins') await toBins(page);
+    await H.setField(page, 'drawerW', '437');
+    await settle(page);
+    const saved = await page.evaluate((t) => localStorage.getItem(`drawerforge:${t}:v1`), tool);
+    expect(saved, 'the save had not run when settle returned').toContain('w=437');
+    expect(errors).toEqual([]);
+  });
 }
 
 /* The page records which drawer it is at its first save, 400 ms after it loads. A reload
@@ -1641,6 +1685,7 @@ async function withCache(playwright, launchOptions, run) {
   try {
     const context = await browser.newContext({ serviceWorkers: 'block',
       viewport: { width: 1440, height: 1000 } });
+    await context.addInitScript(watchSaves);   // a context of its own, so not the one from beforeEach
     const page = await context.newPage();
     await page.addInitScript(() => addEventListener('pageshow', (e) => {
       if (!e.persisted) return;
