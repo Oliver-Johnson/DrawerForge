@@ -21,21 +21,21 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-const state = (page) => page.evaluate(() => ({
+const facts = (page) => page.evaluate(() => ({
   token: buildToken, plan: printPlan !== null, tail: document.getElementById('pieceTail').textContent,
   nx: layout.nx,
 }));
 
 test('rebuilt returns only once the change has been rebuilt', async ({ page }) => {
   await H.openPlates(page);
-  const was = await state(page);
+  const was = await facts(page);
   await H.rebuilt(page, () => page.evaluate(() => {
     const e = document.getElementById('connector');
     e.value = 'hclip';
     e.dispatchEvent(new Event('input', { bubbles: true }));
     e.dispatchEvent(new Event('change', { bubbles: true }));
   }));
-  const now = await state(page);
+  const now = await facts(page);
   expect(now.token, 'a build began after the change').toBeGreaterThan(was.token);
   expect(now.plan, 'and it finished, with a print plan').toBe(true);
   expect(await page.locator('#three').getAttribute('aria-label')).toMatch(/H-clips/);
@@ -43,22 +43,24 @@ test('rebuilt returns only once the change has been rebuilt', async ({ page }) =
 
 test('setFields makes every change, then waits for the rebuild of all of them', async ({ page }) => {
   await H.openPlates(page);
-  const was = await state(page);
-  await H.setFields(page, { drawerW: 500, drawerD: 330, connector: 'bowtie' });
-  const now = await state(page);
-  expect(now.nx).toBeGreaterThan(was.nx);
+  const was = await facts(page);
+  // two changes that leave the same pieces, so the old build still says "ready" meanwhile
+  await H.setFields(page, { connector: 'bowtie', keyMount: 'wall' });
+  const now = await facts(page);
+  expect(now.token, 'a build began after the changes').toBeGreaterThan(was.token);
   expect(now.plan).toBe(true);
+  expect(await page.evaluate(() => [state.connector, state.keyMount]), 'both fields were set')
+    .toEqual(['bowtie', 'wall']);
   expect(await page.evaluate(() => Object.keys(builds).length === layout.pieces.length),
-    'every piece of the design the three fields made is built').toBe(true);
-  expect(await page.evaluate(() => [state.connector, layout.ny >= 1])).toEqual(['bowtie', true]);
+    'every piece is built').toBe(true);
   expect(await page.locator('#three').getAttribute('aria-label')).toMatch(/bowtie/i);
 });
 
 test('a change the page refuses to build is waited for as refused, not as ready', async ({ page }) => {
   await H.openPlates(page);
-  const was = await state(page);
+  const was = await facts(page);
   await H.setFields(page, { drawerW: 9999, drawerD: 9999 }, { refused: true });
-  const now = await state(page);
+  const now = await facts(page);
   expect(now.token, 'the rebuild began and stopped at the checks').toBeGreaterThan(was.token);
   expect(now.tail).toMatch(/not building/);
   expect(now.plan, 'and the old print plan is gone').toBe(false);

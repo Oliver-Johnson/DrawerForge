@@ -171,8 +171,11 @@ const setField = async (page, id, value) => {
    count of builds started, so a count above the one read before the change is a build
    begun after it; and a finished one has printPlan set again and the tail back at "ready".
    For a change that leaves the page unable to build (a drawer past the cap, a field
-   emptied), pass { refused: true }: the build has then started when it has stopped at the
-   checks, with "not building" in the tail. { timeout } is in ms, 40 s unless given.
+   emptied), pass { refused: true }: the wait is then for the build to have started AND
+   stopped at the checks. The tail says "not building" from the change itself, so what
+   shows the build has stopped is the status line, which only that early return writes
+   and any build that goes on overwrites at once with "building A1…". { timeout } is in
+   ms, 40 s unless given.
 
    Wrap ONE change, with the page at rest before it (the last thing before it was a load
    that has said "ready", or another `rebuilt`): a debounce still running from an earlier
@@ -182,7 +185,8 @@ const setField = async (page, id, value) => {
    that starts no build never gets there, so do not wait on one this way. */
 const rebuiltSince = (page, before, { timeout = 40000, refused = false } = {}) =>
   page.waitForFunction(({ t, refused }) => buildToken > t && (refused
-    ? /not building/.test(document.getElementById('pieceTail').textContent)
+    ? /not building/.test(document.getElementById('pieceTail').textContent) &&
+      document.getElementById('status').textContent === 'resolve the errors above to generate'
     : printPlan !== null && /ready/.test(document.getElementById('pieceTail').textContent)),
   { t: before, refused }, { timeout });
 

@@ -28,8 +28,8 @@ test.afterAll(() => site.close());
 
 /* Both tools save 400 ms after the last change, and the bins page takes a typed edit into
    the layout 180 ms before that (`schedule` in src/bins/ui.js). `settle` was a sleep of 900
-   ms past both: a guess that a busy machine can beat, and 143 of them were over two minutes
-   of sleeping in every run. It now waits for the page's own timers. The init script below
+   ms past both: a guess that a busy machine can beat, and there were about 150 of them, over
+   two minutes of sleeping in every run. It now waits for the page's own timers. The init script below
    keeps the 180 and 400 ms ones that are set and have neither fired nor been cleared, and
    `settle` returns when none is left, so the save has run, however late it ran. Every other
    timer goes straight through. It is on the context, so a second tab has it too.
@@ -121,13 +121,21 @@ async function openDrawer(page, name, ready) {
 /* `settle` is held to the save, not to a time. Here the 400 ms save runs 1.5 s late, as it
    can on a machine with its cores taken, and the design is read out of storage right
    after: a sleep of 900 ms would read it before the save, and found nothing. Both pages,
-   for the bins page also has the 180 ms edit before its save. */
+   for the bins page also has the 180 ms edit before its save. That edit is typed with one
+   input event and no sleep after it (setField's 250 ms would let the timer fire first),
+   and the page's own arrival save is let run first, so the edit's is the only one left. */
 for (const tool of ['plates', 'bins']) {
   test(`settle waits for a ${tool} save that runs late`, async ({ page }) => {
     await page.addInitScript(() => { window.__lateSave = 1500; });
     const errors = await openPlates(page);
     if (tool === 'bins') await toBins(page);
-    await H.setField(page, 'drawerW', '437');
+    await settle(page);
+    await page.evaluate(() => {
+      const e = document.getElementById('drawerW');
+      e.value = '437';
+      e.dispatchEvent(new Event('input', { bubbles: true }));
+      e.dispatchEvent(new Event('change', { bubbles: true }));
+    });
     await settle(page);
     const saved = await page.evaluate((t) => localStorage.getItem(`drawerforge:${t}:v1`), tool);
     expect(saved, 'the save had not run when settle returned').toContain('w=437');
@@ -926,7 +934,8 @@ test('a second tab resizing the drawer is not undone when the first tab saves', 
   await H.setField(other, 'drawerW', '400');
   await settle(other);
 
-  // the first tab still shows 306, and changes something of its own
+  /* the first tab still shows 306 (nothing in the page listens to storage for the design,
+     so this reads the tab as it did when it waited 900 ms), and changes something of its own */
   expect(await page.inputValue('#drawerW')).toBe('306');
   await page.selectOption('#connector', 'hclip');
   await settle(page);
