@@ -34,6 +34,9 @@ const TOOLS = require('./tools/manifest.js');
 
 const seo = require('./tools/seo.js');
 const generated = require('./tools/generated.js');
+/* What counts as a page asking another site for something lives in tools/offsite.js, with
+   its own test, so the check and the cases it has to find are kept together. */
+const { thirdParty } = require('./tools/offsite.js');
 const app = require('./tools/app.js');
 /* Everything the build reads is LF, so everything it writes is LF, so the bytes
    written are the bytes git stores are the bytes a checkout produces — on every
@@ -66,14 +69,6 @@ function syntaxCheck(rel, source) {
     fs.unlinkSync(tmp);
   }
 }
-
-/* Tags that would make the visitor's browser fetch something from another origin. Read
-   by check 4 on the template and again on the finished page. A canonical or alternate
-   link names a URL without fetching it, so those are exempt. */
-const thirdParty = (html) =>
-  [...html.matchAll(/<(script|link|img|iframe)\b[^>]*\b(?:src|href)\s*=\s*["'](https?:)?\/\/[^"']+["'][^>]*>/gi)]
-    .filter((m) => !/rel\s*=\s*["'](canonical|alternate)["']/i.test(m[0]))
-    .map((m) => m[0].slice(0, 110));
 
 const MARK = (name) => new RegExp(`[ \\t]*\\r?\\n?/\\*__${name}__\\*/[ \\t]*\\r?\\n?`);
 let stale = 0;
