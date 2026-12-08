@@ -62,6 +62,10 @@ module.exports = [
     out: 'guide/drawer-sizes/index.html',
     changefreq: 'monthly', priority: '0.7',
     parts: { CSS, CHROME } },
+  { name: 'guide-bins', template: 'src/guide/bins.html',
+    out: 'guide/bins/index.html',
+    changefreq: 'monthly', priority: '0.7',
+    parts: { CSS, CHROME } },
   /* The page GitHub Pages sends, with a 404 status, for an address that has no page.
      Built like the others, but `unlisted`: it is not a page a visitor can be sent to, so
      it stays out of the sitemap, out of what the service worker caches and out of what is

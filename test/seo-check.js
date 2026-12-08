@@ -10,7 +10,7 @@ const seo = require('../tools/seo.js');
 
 const ROOT = path.join(__dirname, '..');
 const PAGES = ['index.html', 'bins/index.html', 'guide/index.html',
-               'guide/split/index.html', 'guide/drawer-sizes/index.html'];
+               'guide/split/index.html', 'guide/drawer-sizes/index.html', 'guide/bins/index.html'];
 const SITE = 'https://drawerforge.co.uk';
 
 let bad = 0;
@@ -42,7 +42,8 @@ for (const rel of PAGES) {
 /* Every FAQ answer must be the answer the reader sees. Regenerating from the page
    and comparing catches a hand-edit to one and not the other. */
 console.log('\nFAQ markup matches the visible questions');
-for (const rel of ['guide/index.html', 'guide/split/index.html', 'guide/drawer-sizes/index.html']) {
+for (const rel of ['guide/index.html', 'guide/split/index.html', 'guide/drawer-sizes/index.html',
+                   'guide/bins/index.html']) {
   const html = fs.readFileSync(path.join(ROOT, rel), 'utf8');
   const visible = seo.questions(html);
   const block = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)]
@@ -188,6 +189,48 @@ console.log('\nlink previews and icons');
       say(`${rel} ${what}`, !!href && !/^(https?:)?\/\//.test(href) && fs.existsSync(target),
           href ? 'points at a file that is not there' : 'no such link');
     }
+  }
+}
+
+/* Every guide page is a page of its own and has to behave like one: one h1, a canonical
+ * address that is the page's own, no script or stylesheet from another site, and links
+ * that go somewhere. A guide page is mostly links into the tools and into its sisters, and
+ * a link to a heading that was renamed, or to a page that moved, fails quietly: nothing
+ * on the page looks wrong until someone clicks it. So each link is followed to the built
+ * file it names, and a #fragment to the id it names. */
+console.log('\nthe guide pages stand on their own');
+{
+  const guides = PAGES.filter((r) => r.startsWith('guide/'));
+  const ids = new Map();
+  const idsOf = (rel) => {
+    if (!ids.has(rel)) {
+      const f = path.join(ROOT, rel);
+      ids.set(rel, fs.existsSync(f)
+        ? new Set([...fs.readFileSync(f, 'utf8').matchAll(/\bid\s*=\s*["']([^"']+)["']/g)].map((m) => m[1])) : null);
+    }
+    return ids.get(rel);
+  };
+  for (const rel of guides) {
+    const html = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    const url = SITE + '/' + rel.replace(/index\.html$/, '');
+    say(`${rel} has one h1`, (html.match(/<h1[\s>]/gi) || []).length === 1, 'wrong number of h1');
+    say(`${rel} canonical is its own address`,
+        (html.match(/<link rel="canonical" href="([^"]*)"/) || [, ''])[1] === url, 'canonical differs');
+    const external = [...html.matchAll(/<(script|link)\b[^>]*\b(?:src|href)\s*=\s*["']https?:\/\/[^"']+["'][^>]*>/gi)]
+      .filter((m) => !/rel\s*=\s*["'](canonical|alternate)["']/i.test(m[0]));
+    say(`${rel} loads nothing from another site`, external.length === 0, external.map((m) => m[0]).join(' '));
+    const broken = [];
+    for (const m of html.replace(/<script[\s\S]*?<\/script>/gi, '').matchAll(/<a\b[^>]*\bhref\s*=\s*"([^"]*)"/g)) {
+      const href = m[1];
+      if (/^(mailto:|https?:\/\/(?!drawerforge\.co\.uk))/i.test(href)) continue;   // another site
+      const u = new URL(href, url);
+      if (u.origin !== SITE) continue;
+      const target = u.pathname === '/' ? 'index.html' : u.pathname.replace(/^\//, '') + 'index.html';
+      const have = idsOf(target);
+      if (!have) broken.push(href + ' (no such page)');
+      else if (u.hash && !have.has(decodeURIComponent(u.hash.slice(1)))) broken.push(href + ' (no such heading)');
+    }
+    say(`${rel} every link in it goes somewhere`, broken.length === 0, broken.join(', '));
   }
 }
 

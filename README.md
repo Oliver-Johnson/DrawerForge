@@ -53,6 +53,9 @@ tool:
   tables in millimetres and inches, and where to put the remainder
 - **[Baseplate too big for your printer?](https://drawerforge.co.uk/guide/split/)** — how
   many cells each bed takes, why rotating diagonally never helps, and how to split and rejoin
+- **[Bin settings](https://drawerforge.co.uk/guide/bins/)** — wall heights and trays,
+  removable dividers, scoops and finger slots, label shelves and raised notes, magnets and
+  screws, lids and the stacking lip
 
 ## How to use it
 
