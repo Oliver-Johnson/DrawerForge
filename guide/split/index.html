@@ -1155,6 +1155,45 @@ warns when a piece exceeds your bed rather than letting you discover it in the s
       location.href = a.getAttribute('href').split('#')[0] + location.hash;
     });
 
+  /* "Report a problem with this design", in the footer of each tool. It opens the repository's
+     bug form with this design's link already in the form's first field, because the whole
+     design lives in the address and a report without it cannot be reproduced. The markup's own
+     href is the plain form, which is what it stays for a visitor with no script and for a page
+     with no design in its address yet. Nothing is requested here: the visitor goes to GitHub
+     only by following the link, and presses Submit there, with the link in front of them.
+
+     The address given is the site's own (the page's canonical link) plus the page's fragment,
+     not location.href: a copy opened from a folder or served from a fork would otherwise put
+     a file path or a private address in a public issue, and a link to either is no use to the
+     person reading the report.
+
+     It is aimed when it is about to be used, not when the address changes. Both tools write
+     their address with replaceState, which fires no hashchange, so a listener on that would
+     point at the design as it was when the page opened. The events are the ways a link is
+     reached: the pointer arriving or pressing, focus by keyboard, the context menu's "copy
+     link address", and the click itself, which runs before the browser follows the link.
+
+     A design that would make the address longer than 7000 characters falls back to the plain
+     form, which asks for the link itself: the link is percent-encoded, so a large layout (a
+     bin with long notes) grows several times over, and a very long address is refused by
+     GitHub with an error instead of a form. */
+  var report = document.getElementById('reportLink');
+  if (report) {
+    var form = report.getAttribute('href');
+    var canonical = document.querySelector('link[rel="canonical"]');
+    var aim = function () {
+      var href = form;
+      if (canonical && canonical.href && location.hash.length >= 3) {
+        var filled = form + '&layout=' + encodeURIComponent(canonical.href + location.hash);
+        if (filled.length <= 7000) href = filled;
+      }
+      report.setAttribute('href', href);
+    };
+    ['mouseover', 'focus', 'pointerdown', 'contextmenu', 'click', 'auxclick']
+      .forEach(function (type) { report.addEventListener(type, aim); });
+    aim();
+  }
+
   /* Skip links move focus and leave the address alone. Followed the ordinary way, one
      put #stage in the address bar where the tools keep the layout, and a hash change
      reloads both tools — so the first thing Tab reaches wiped the drawer on screen and

@@ -14,8 +14,9 @@ body:
     attributes:
       label: Layout link
       description: >
-        Press "Copy layout link" on the tool and paste it here. Nothing about you is
-        in it — it is only the dimensions and the bins.
+        Press "Copy layout link" (Bins) or "Copy settings link" (Baseplates) and paste it
+        here. Nothing about you is in it — it is only the dimensions, the bins and any notes
+        you typed on them. (Reporting from the page's footer fills this in for you.)
       placeholder: https://drawerforge.co.uk/bins/#...
     validations:
       required: false

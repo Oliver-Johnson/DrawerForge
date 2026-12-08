@@ -75,6 +75,21 @@ Setting `core.autocrlf` to fight this brings those false failures back.
 If a clone predates this and `--check` fails on pages you have not touched, run
 `node build.js` and then `git add --renormalize .`. Neither changes any content.
 
+## How long the checks take
+
+`npm run test:all` takes about 55 minutes on a laptop: `test/bin-audit.js` about 12,
+`test/plate-audit.js` about 7, the browser tests about 33, and everything else under a minute.
+(Those were measured with other work running; an idle machine is quicker.) You do not need
+all of it while you work. The quick loop is:
+
+```bash
+node build.js && node test/stack-check.js && npm run test:ui -- test/ui/bins.spec.js
+```
+
+with whichever browser spec covers the page you changed. Run `node test/bin-audit.js` when
+you have changed `src/bins/bin.js`, `text.js` or `font.js`, and `node test/plate-audit.js`
+when you have changed `src/core.js`. A pull request runs all of it either way.
+
 ## Taking the service worker out
 
 `sw.js` keeps a copy of the whole site in every visitor's browser. If that ever has to
