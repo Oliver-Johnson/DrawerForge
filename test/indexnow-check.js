@@ -88,6 +88,7 @@ check('a Windows-style path still matches',
 check('every page in the manifest is reachable by a change to itself',
       pages.every((p) => idx.urlsFor([p.out]).length === 1));
 check('a change to the 404 page submits nothing',
+      allPages.some((p) => p.unlisted) &&
       allPages.filter((p) => p.unlisted).every((p) => idx.urlsFor([p.out]).length === 0),
       'it is not a page a crawler should be told about');
 

@@ -61,10 +61,10 @@ instead of guessing.</p>
   <tbody>
     <tr><th scope="row">Drawer size in, grid out</th>
       <td>Yes, in mm or inches; leftover space becomes margins or half cells</td>
-      <td>Yes; fits the largest whole grid, with padding on each side</td>
-      <td>Not stated on its pages</td>
+      <td>Yes; suggests the largest grid that fits, with padding on each side</td>
+      <td>Custom-size baseplates with a padding option; no drawer wording</td>
       <td>Yes, in mm or inches; leftover centred, to one side or a solid border</td>
-      <td>Not stated; its baseplate takes grid rows and columns</td>
+      <td>Grid rows and columns, or a minimum length and width in mm that padding is added to fill</td>
       <td>Plate size entered directly; filler cells take up leftover space</td></tr>
     <tr><th scope="row">Splits a big baseplate for your print bed</th>
       <td>Yes: a printer or any bed size, with four split modes including fewest plates</td>
@@ -74,7 +74,7 @@ instead of guessing.</p>
       <td>Not stated on its pages</td>
       <td>Yes, from a bed size or printer presets</td></tr>
     <tr><th scope="row">Joins the pieces</th>
-      <td>Yes: dovetail, puzzle and bowtie tabs or keys, snap clips, H-clips</td>
+      <td>Yes: dovetail and puzzle tabs, bowtie and puzzle keys, snap clips, H-clips</td>
       <td>Yes: connector styles chosen in a Connectors setting</td>
       <td>Yes: connection clips on baseplates</td>
       <td>Not stated; it gives an assembly diagram</td>
@@ -92,13 +92,13 @@ instead of guessing.</p>
       <td>STL, 3MF and STEP</td>
       <td>STL, STEP and GLB, not 3MF, says its llms.txt; its home page mentions STL only</td>
       <td>STL</td>
-      <td>STL</td>
+      <td>STL and STEP</td>
       <td>STL</td></tr>
     <tr><th scope="row">Languages</th>
       <td>English only</td>
       <td>16, says its settings page; its landing page links 13</td>
       <td>8: English, German, Spanish, Japanese, Portuguese, Russian, Swedish and Ukrainian</td>
-      <td>Not stated on its pages</td>
+      <td>Many: a language menu, with the page offered in German, French, Spanish, Japanese and more</td>
       <td>Not stated on its pages</td>
       <td>Not stated on its pages</td></tr>
     <tr><th scope="row">Account</th>
@@ -113,7 +113,7 @@ instead of guessing.</p>
       <td>Yes: STL and SVG import, photo trace, phone scan</td>
       <td>Yes: STL import</td>
       <td>No: rectangular compartments only</td>
-      <td>Not stated on its generator page</td>
+      <td>Not stated on its generator page, which links to other sites&rsquo; shadow-bin tools</td>
       <td>Not stated on its pages</td></tr>
   </tbody>
 </table>
@@ -131,14 +131,16 @@ from</a>.</p>
   Layout Tool does the same job, and Meshy does the drawer sizing and the split, though
   it does not state how the pieces join.</li>
   <li><strong>A whole drawer of bins, planned in layers.</strong> Drawerforge and the
-  Gridfinity Layout Tool both do it. The others make one bin or box at a time.</li>
-  <li><strong>STEP files, to edit a part in CAD.</strong> The Gridfinity Layout Tool and
-  gridfinitygenerator.com export STEP. Drawerforge does not, and exports STL and 3MF only.</li>
+  Gridfinity Layout Tool both do it. gridfinitygenerator.com arranges saved models on a
+  shared grid in its collections, and Meshy and Perplexing Labs make one bin at a time.</li>
+  <li><strong>STEP files, to edit a part in CAD.</strong> The Gridfinity Layout Tool,
+  gridfinitygenerator.com and Perplexing Labs export STEP. Drawerforge does not, and exports
+  STL and 3MF only.</li>
   <li><strong>A bin cut to the shape of a tool.</strong> The Gridfinity Layout Tool imports
   STL and SVG shapes, traces a photo and scans with a phone, and gridfinitygenerator.com
   imports an STL. Drawerforge has no cut-outs shaped like your tools.</li>
-  <li><strong>The page in your own language.</strong> The Gridfinity Layout Tool offers 16
-  and gridfinitygenerator.com 8. Drawerforge is English only.</li>
+  <li><strong>The page in your own language.</strong> The Gridfinity Layout Tool offers 16,
+  gridfinitygenerator.com 8, and Meshy has a language menu too. Drawerforge is English only.</li>
   <li><strong>Click latches or a different way of holding a bin.</strong> GridFlock&rsquo;s
   site offers click latches and thumbscrew holes for baseplates, and Perplexing Labs offers a
   thumbscrew option on bins and a vase-mode bin.</li>
@@ -158,16 +160,19 @@ repository in December 2026. Nothing comes from a third-party listing or a revie
   <a href="https://gridfinitylayouttool.com/docs/layouts/drawer-setup" rel="noopener">drawer set-up</a>,
   <a href="https://gridfinitylayouttool.com/docs/baseplates/splitting" rel="noopener">splitting</a>,
   <a href="https://gridfinitylayouttool.com/docs/settings/settings" rel="noopener">settings</a> and
-  <a href="https://www.gridfinitylayouttool.com/gridfinity-bin-generator" rel="noopener">bin generator</a> pages.</li>
+  <a href="https://www.gridfinitylayouttool.com/gridfinity-bin-generator" rel="noopener">bin generator</a> pages, and
+  <a href="https://github.com/andymai/gridfinity-layout-tool" rel="noopener">its repository</a>.</li>
   <li><strong>gridfinitygenerator.com</strong>:
-  <a href="https://gridfinitygenerator.com/llms.txt" rel="noopener">its llms.txt</a>,
+  <a href="https://gridfinitygenerator.com/" rel="noopener">its home page</a>,
+  <a href="https://gridfinitygenerator.com/llms.txt" rel="noopener">llms.txt</a>,
   <a href="https://gridfinitygenerator.com/en/changelog" rel="noopener">changelog</a> and
   <a href="https://gridfinitygenerator.com/en/docs" rel="noopener">docs</a>.</li>
   <li><strong>Meshy</strong>:
-  <a href="https://www.meshy.ai/3d-tools/gridfinity-generator" rel="noopener">its Gridfinity generator page</a>.</li>
+  <a href="https://www.meshy.ai/3d-tools/gridfinity-generator" rel="noopener">its Gridfinity generator page</a>
+  and its language menu.</li>
   <li><strong>Perplexing Labs</strong>:
   <a href="https://gridfinity.perplexinglabs.com/" rel="noopener">its generator</a>, read with its
-  Bin and Baseplate models open.</li>
+  Basic Bin, Baseplate and Vase Mode Bin models open.</li>
   <li><strong>GridFlock</strong>:
   <a href="https://gridflock.yawk.at/" rel="noopener">its generator</a> and
   <a href="https://github.com/yawkat/GridFlock" rel="noopener">its repository</a>.</li>
@@ -186,8 +191,8 @@ tool says it does not do something, the table says no.</p>
 
 <h3>Does Drawerforge export STEP files?</h3>
 <p>No. It exports STL and 3MF, including print plates already arranged for your printer&rsquo;s
-bed. If you need STEP to edit a part in CAD, the Gridfinity Layout Tool and
-gridfinitygenerator.com both list it.</p>
+bed. If you need STEP to edit a part in CAD, the Gridfinity Layout Tool,
+gridfinitygenerator.com and Perplexing Labs all list it.</p>
 
 <h3>Do I need an account for Drawerforge?</h3>
 <p>No. There is no account, nothing is uploaded and nothing is tracked: the geometry is

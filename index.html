@@ -580,7 +580,11 @@ article.doc .wide{width:min(1100px,calc(100vw - 60px));margin-left:calc(50% - mi
 @media (max-width:820px){article.doc .wide{width:auto;margin-left:0}}
 article.doc table.doc.compare{display:block;overflow-x:auto}
 article.doc table.doc.compare td{font-family:inherit;vertical-align:top;min-width:150px;line-height:1.4}
-article.doc table.doc.compare th[scope=row]{vertical-align:top;color:var(--ink);min-width:110px}
+article.doc table.doc.compare th{font-size:12px}
+/* the first column stays in view as the table scrolls, so a cell on a phone is still
+   next to the name of its row */
+article.doc table.doc.compare th[scope=row]{vertical-align:top;color:var(--ink);min-width:110px;
+  position:sticky;left:0;background:var(--bg)}
 article.doc .cta{margin-top:34px;padding-top:18px;border-top:1px solid var(--line);font-size:14px}
 
 /* The drawer map moved out of the settings rail and into the stage, where it is the

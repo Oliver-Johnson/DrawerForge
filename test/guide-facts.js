@@ -520,7 +520,7 @@ console.log('\nthe comparison page against Drawerforge itself');
   // the joint types it lists are the ones the baseplate page offers
   const J = require('../tools/joints.js');
   verdict('the joints it names are the six the page draws',
-          J.KINDS.length === 6 && /dovetail, puzzle and bowtie tabs or keys, snap clips, H-clips/.test(g),
+          J.KINDS.length === 6 && /dovetail and puzzle tabs, bowtie and puzzle keys, snap clips, H-clips/.test(g),
           `the code has ${J.KINDS.join(', ')}`);
 
   // the table is rectangular, so no cell has slipped under the wrong tool
