@@ -149,6 +149,12 @@ test('bins: the height menu and the two divider counts say what they are', async
   await expect(page.getByRole('combobox', { name: 'Height unit' })).toBeVisible();
   await expect(page.getByRole('spinbutton', { name: 'Dividers (left to right)' })).toBeAttached();
   await expect(page.getByRole('spinbutton', { name: 'Dividers (front to back)' })).toBeAttached();
+  /* The rest of the page (Checks, the plates' names) still says "across" and "along", so the
+     hint under the fields says which is which, in those words. */
+  await page.locator('#divHint button.more').click();
+  await expect(page.locator('#divHint .moretext')).toBeVisible();
+  await expect(page.locator('#divHint')).toContainText('left-to-right ones across');
+  await expect(page.locator('#divHint')).toContainText('front-to-back ones along');
 });
 
 /* An empty drawer is where everyone starts, not something wrong with the layout: the line
@@ -212,7 +218,7 @@ test.describe('a floor too thin to print between the feet', () => {
     await page.evaluate(() => { const e = document.getElementById('screws'); e.checked = true;
       e.dispatchEvent(new Event('change', { bubbles: true })); });
     await page.waitForTimeout(250);
-    expect(await page.evaluate(() => builtFloorT(B()[0]))).toBeGreaterThan(1);
+    await expect.poll(() => page.evaluate(() => builtFloorT(B()[0]))).toBeGreaterThan(1);
     await expect(noteOf(page)).toHaveCount(0);
     await page.evaluate(() => { const e = document.getElementById('screws'); e.checked = false;
       e.dispatchEvent(new Event('change', { bubbles: true })); });

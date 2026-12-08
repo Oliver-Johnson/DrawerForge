@@ -302,7 +302,10 @@ try {
       <label class="f"><b>Dividers (left to right)</b><input id="divX" type="number" step="1" min="0" value="0"></label>
       <label class="f"><b>Dividers (front to back)</b><input id="divY" type="number" step="1" min="0" value="0"></label>
     </div>
-    <div class="hint" id="divHint">Dividers are counts of walls, not compartments — 1 divider makes 2 compartments.</div>
+    <!-- The two names the rest of the page uses for these counts (Checks, the plates' names)
+         are "across" for the first and "along" for the second, so they are said once here,
+         where the fields are. -->
+    <div class="hint" id="divHint">Dividers are counts of walls, not compartments — 1 divider makes 2 compartments. <button type="button" class="more" aria-expanded="false">more</button><span class="moretext" hidden>Each count is how many you cross going that way; Checks and the plate names call the left-to-right ones <b>across</b> and the front-to-back ones <b>along</b>.</span></div>
     <!-- Holes across the floor, built into the bin, for things that stand up in it. The
          depth shows only once there are holes to be that deep; blank is the automatic
          depth. The hint under them says what is built and is written by the page, as

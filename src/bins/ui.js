@@ -3087,17 +3087,17 @@ function binIssues(b, k, claims) {
      is a V-shaped channel between each pair, and over it the floor is the only plastic: the
      slab the engine builds from BLOAT under the feet's tops to BLOAT over the floor's, which
      measured on the mesh is 0.2 mm at a floor of 0 or 0.1, 0.4 at 0.3 and 1.3 at the default
-     1.2. Under three 0.2 mm layers of that can tear or print as a slit, and the floor field
+     1.2. Less than three 0.2 mm layers of that can tear or print as a slit, and the floor field
      takes 0, so a note, as for the thin wall: it prints. Said once for all the bins with the
      same floor (warnings). */
   if (!b.solid && builtFloorT(b) < 0.5 && binFeet(binCfg(b)).length > 1) {
     const floor = +builtFloorT(b).toFixed(2);
     const seam = +(floorTop(binCfg(b)) - (SPEC.footH - BLOAT) + BLOAT).toFixed(2);
     out.push({ note: true, group: `thin-floor:${floor}`,
-      t: `has a ${floor} mm floor, so between its feet it is only ${seam} mm of plastic, under three 0.2 mm layers, ` +
+      t: `has a ${floor} mm floor, so between its feet it is only ${seam} mm of plastic, less than three 0.2 mm layers, ` +
          'and the seams there may print as a slit',
       many: (n, names) => `${n} bins have a ${floor} mm floor, so between their feet they are only ${seam} mm of ` +
-        `plastic, under three 0.2 mm layers, and the seams there may print as a slit: ${names}` });
+        `plastic, less than three 0.2 mm layers, and the seams there may print as a slit: ${names}` });
   }
   /* Past the stacking lip's base a thicker wall buys nothing at the top edge — the lip
      already stands on it — and every tenth of a millimetre comes out of the inside on
