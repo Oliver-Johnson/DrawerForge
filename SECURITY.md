@@ -4,8 +4,9 @@
 
 Worth stating plainly, because it is unusually small: Drawerforge is a set of static
 pages. There is no server, no database, no account, no session, no analytics and no
-third-party script. Nothing you enter is transmitted anywhere — the geometry is
-computed in your browser and the files are generated there.
+third-party script. Nothing you enter is transmitted anywhere (apart from the report link described
+below, which you press yourself) — the geometry is computed in your browser and the files
+are generated there.
 
 A layout is carried in the URL fragment so a link can be shared. Fragments are not
 sent to servers by browsers. The layout holds the drawer dimensions, the bin settings and
@@ -28,7 +29,8 @@ That leaves a short list of things that would count as a vulnerability here:
 - an exported file name, or an entry in the ZIP, that escapes its folder when unpacked
 - an exported STL or 3MF that could harm a slicer that opens it
 - the service worker's offline copy of the site serving something it should not
-- anything reaching the network, since nothing should
+- anything else reaching the network, since nothing should (the report link below is the
+  one thing that does, and only when you follow it)
 
 ## Reporting
 

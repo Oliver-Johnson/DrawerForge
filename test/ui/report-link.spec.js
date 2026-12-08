@@ -63,6 +63,8 @@ for (const tool of TOOLS) {
   test(`${tool.name}: with no design in the address the link opens the plain bug form`,
     async ({ page }) => {
       await open(page, tool);
+      // the first save has landed, so nothing is pending that could write a design back
+      await expect.poll(() => page.evaluate(() => location.hash)).not.toBe('');
       for (const hash of ['', '#', '#a'])
         await page.evaluate((h) => history.replaceState(null, '', location.pathname + h), hash);
       expect(await hrefOf(page)).toBe(FORM);
@@ -187,6 +189,44 @@ for (const tool of TOOLS) {
       expect(href).not.toMatch(/file:|%3A%2F%2F%2F|Users|home/i);
     });
 }
+
+/* The link saves a waiting change, but not a press still held on the map: the timed save
+   waits for the release (a save in the middle of a drag moved the map under the pointer
+   and put the bin a row off), and so does this. */
+test('Bins: reaching the link while a bin is held does not save it half way across the map',
+  async ({ page }) => {
+    await open(page, TOOLS[1]);
+    await H.dragCells(page, [0, 0], [1, 1]);
+    await expect.poll(() => page.evaluate(() => location.hash), { message: 'the bin is saved' }).toMatch(/bl=\d/);
+    const before = await page.evaluate(() => location.hash);
+    const from = await H.cellPoint(page, 0, 0), to = await H.cellPoint(page, 3, 3);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 6 });
+    await page.waitForTimeout(700);
+    await page.focus('#reportLink');
+    expect(await page.evaluate(() => location.hash), 'the held bin is not in the address').toBe(before);
+    await page.mouse.up();
+  });
+
+test('Baseplates: reaching the link while a press is held on the cut map does not save',
+  async ({ page }) => {
+    await open(page, TOOLS[0]);
+    await expect.poll(() => page.evaluate(() => location.hash)).not.toBe('');
+    await page.evaluate(() => {
+      document.getElementById('cutmap').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      const w = document.getElementById('drawerW');
+      w.value = '477';
+      w.dispatchEvent(new Event('input', { bubbles: true }));
+      w.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.focus('#reportLink');
+    await page.waitForTimeout(700);
+    expect(await page.evaluate(() => location.hash), 'nothing saved while the press is held').not.toMatch(/477/);
+    // let go: the save that was held goes ahead, as it does without the link
+    await page.evaluate(() => dispatchEvent(new PointerEvent('pointerup')));
+    await expect.poll(() => page.evaluate(() => location.hash)).toMatch(/477/);
+  });
 
 test('the guide pages have no such link: they hold no design', async ({ page }) => {
   for (const rel of ['guide/', 'guide/split/', 'guide/drawer-sizes/']) {
