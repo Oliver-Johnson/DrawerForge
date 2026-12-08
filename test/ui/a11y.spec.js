@@ -434,6 +434,7 @@ test('baseplates: a cut can be made, unmade and undone from the keyboard, throug
     // closed, it costs the page nothing
     expect(await page.locator('#cutChecksBody input').count()).toBe(0);
 
+    await expect(page.locator('#cutDetails summary'), 'no list of cuts on the page').toHaveCount(1);
     await page.focus('#cutDetails summary');
     await page.keyboard.press('Enter');
     await expect(page.locator('#cutDetails')).toHaveAttribute('open', '');
@@ -492,12 +493,59 @@ test('baseplates: a cut can be made, unmade and undone from the keyboard, throug
     expect(rowed.pieces).toBeGreaterThan(before.pieces);
     expect(await agrees()).toEqual([]);
 
-    // Undo is the page's own, and one step is one cut
+    /* A column in a band that is not the first, now that the row cut has made three: its
+       box names its own band, so the other two are left alone, and the focus that comes
+       back is on it and not on the same column of the first band. Every band starts with the
+       same cuts, so a box that cut the wrong band would show only here. */
+    await page.focus('#cutChecksBody input[data-cut="c1-3"]');
+    await page.keyboard.press('Space');
+    const later = await model();
+    expect(later.cols.length, 'fixture: the row cut made three bands').toBe(3);
+    expect(later.cols[1]).toContain(3);
+    expect(later.cols[0]).not.toContain(3);
+    expect(later.cols[2]).not.toContain(3);
+    expect(await page.evaluate(() => document.activeElement.dataset.cut)).toBe('c1-3');
+    expect(await agrees()).toEqual([]);
+
+    // Undo is the page's own, and one step is one cut: the column, then the row
     await expect(page.locator('#undoBtn')).toBeEnabled();
+    await page.click('#undoBtn');
+    const undone = await model();
+    expect(undone.cols[1]).not.toContain(3);
+    expect(undone.rows).toContain(1);
+    expect(await agrees()).toEqual([]);
     await page.click('#undoBtn');
     expect((await model()).rows).not.toContain(1);
     expect(await agrees()).toEqual([]);
   });
+
+/* A split into more than the 60 pieces the page allows is an error to fix, not a grid too big
+   to cut: the boxes stay, so the cut that went over can be unticked from the keyboard. They
+   were swapped for "the grid is larger than this tool will build", with nothing left to
+   work, and focus went to the page. */
+test('baseplates: past 60 pieces the list of cuts stays, to take a cut away', async ({ page }) => {
+  await page.goto(H.PLATES_URL + '#w=1260&d=1260&sp=manual&rc=&cc=');
+  await page.waitForFunction(() => typeof layout !== 'undefined' && layout && layout.nx > 20);
+  await page.focus('#cutDetails summary');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#cutChecksBody input').first()).toBeVisible();
+  const pieces = () => page.evaluate(() => layout.pieces.length);
+  expect(await pieces(), 'fixture: a drawer of many cells, under the limit').toBeLessThan(60);
+  // cut across the whole plate until it is over the limit
+  for (let j = 1; j < 30 && await pieces() <= 60; j++)
+    await page.evaluate((j) => document.querySelector(`#cutChecksBody input[data-cut="r${j}"]`).click(), j);
+  const over = await pieces();
+  expect(over, 'fixture: over the limit').toBeGreaterThan(60);
+  await expect(page.locator('#cutChecksBody')).not.toContainText('larger than this tool');
+  expect(await page.locator('#cutChecksBody input[data-row]:checked').count()).toBeGreaterThan(0);
+  // and a keyboard can take the last cut away again
+  const last = await page.evaluate(() => [...document.querySelectorAll('#cutChecksBody input[data-row]:checked')]
+    .pop().dataset.cut);
+  await page.focus(`#cutChecksBody input[data-cut="${last}"]`);
+  await page.keyboard.press('Space');
+  expect(await pieces()).toBeLessThan(over);
+  expect(await page.evaluate(() => document.activeElement.dataset.cut), 'focus left the list').toBe(last);
+});
 
 /* A screen reader says what is written into a live region, and says it again for a write
    that put the same words back. drawWarnings runs a dozen times for one change, so the
@@ -547,9 +595,38 @@ test('baseplates: the checks and the pieces line are live regions that speak onc
     expect(said.length, `said once the build was done: ${JSON.stringify(said)}`).toBe(1);
     expect(said[0]).toBe(await page.textContent('#pieceTail'));
 
-    // blocked: said, and it is the line the visible tail shows
+    /* A size typed back over a blank one inside the build's wait: the pieces still held are
+       the last design's, and "ready" for them was said at once, and again when the build
+       was done. */
+    await page.evaluate(() => { window.__said.length = 0; });
+    await page.evaluate(() => {
+      const e = document.getElementById('drawerW');
+      for (const v of ['', '330']) {
+        e.value = v;
+        e.dispatchEvent(new Event('input', { bubbles: true }));
+        e.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    });
+    await settled();
+    const again = await page.evaluate(() => window.__said.filter((t) => /ready/.test(t)));
+    expect(again, `ready, said before the new design was built: ${JSON.stringify(again)}`).toHaveLength(1);
+
+    /* Blocked by a check that is not a stop: no cuts left, so the one piece is bigger than the
+       bed. The pieces line says so, as it does for a blank size. The boxes are unticked from
+       the list, since a drawer this size has no other cuts to take away. */
+    await page.focus('#cutDetails summary');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#cutChecksBody input').first()).toBeVisible();
+    for (let i = 0; i < 20; i++)
+      if (!await page.evaluate(() => { const b = document.querySelector('#cutChecksBody input:checked');
+        if (b) b.click(); return !!b; })) break;
+    await expect(page.locator('#warnings')).toContainText(/exceeds the \d+ × \d+ bed/);
+    await expect(page.locator('#pieceLive')).toHaveText(/not building/);
+
+    // and for a size that is not one: said, and it is the line the visible tail shows
     await H.setField(page, 'drawerW', '');
     await expect(page.locator('#pieceLive')).toHaveText(/not building/);
+    expect(await page.textContent('#pieceTail')).toMatch(/not building/);
   });
 
 /* Four buttons in the table all read "STL". Their name now says which piece, so a list of

@@ -1071,7 +1071,9 @@ function drawCutChecks() {
   const box = (key, attrs, on, text) => `<label class="tog"><input type="checkbox" data-cut="${key}" ` +
     `${attrs}${on ? ' checked' : ''}> ${text}</label>`;
   let h = '';
-  if (overCap())
+  /* The cells only: a split into more than the 60 pieces the page allows is no reason to take
+     the boxes away, since the one that made it too many is a box to untick. */
+  if (layout.nx * layout.ny > MAX_CELLS)
     h = '<p class="hint">The grid is larger than this tool will build, so there are no cuts to set. See the checks under the map.</p>';
   else if (layout.nx < 2 && layout.ny < 2)
     h = '<p class="hint">The drawer is one cell: there is nothing to cut.</p>';
@@ -1097,8 +1099,9 @@ function drawCutChecks() {
   }
   body.innerHTML = h;
   if (held) {
+    // a box that is gone (Undo took its band away) leaves focus on the list's own button, not the page
     const again = [...body.querySelectorAll('[data-cut]')].find((el) => el.dataset.cut === held);
-    if (again) again.focus();
+    (again || $('cutDetails').querySelector('summary')).focus();
   }
 }
 
@@ -1161,7 +1164,11 @@ function drawPieceTable() {
   $('pieceTail').textContent = blocked ? 'not building — see the checks above'
     : buildFailed ? `build failed at piece ${buildFailed} — try different cuts`
     : okc < tot ? `building ${okc}/${tot}…` : `${tot} ready`;
-  sayPieces(okc < tot && !blocked && !buildFailed ? '' : $('pieceTail').textContent);
+  /* Not "ready" until the design on screen is the one built: for the 260 ms a build waits to
+     start, the pieces held are the last design's, and a blank size made valid said "4 ready"
+     at once and again when the build finished. */
+  sayPieces((okc < tot || buildToken === buildAskedAt) && !blocked && !buildFailed
+    ? '' : $('pieceTail').textContent);
   updatePreviewLabel(blocked);
   // this runs once per piece as the build proceeds, which is exactly the cadence an
   // open dialog needs to keep its readiness line and its file list honest
@@ -1199,8 +1206,13 @@ function updatePreviewLabel(blocked) {
 
 // ---------- async build ----------
 let buildTimer = null;
+/* The build token as it was when a build was asked for. runBuild takes the next one, so while
+   the two are equal a build is waiting out its 260 ms and what the page holds is still the
+   last design's pieces (sayPieces keeps quiet for that). */
+let buildAskedAt = -1;
 function scheduleBuild() {
   clearTimeout(buildTimer);
+  buildAskedAt = buildToken;
   buildTimer = setTimeout(runBuild, 260);
 }
 /* The id of the piece whose build threw, until the next build starts. A failure used to
