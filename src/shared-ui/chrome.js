@@ -50,7 +50,8 @@
      A design that would make the address longer than 7000 characters falls back to the plain
      form, which asks for the link itself: the link is percent-encoded, so a large layout (a
      bin with long notes) grows several times over, and a very long address is refused by
-     GitHub with an error instead of a form. */
+     GitHub with an error instead of a form. 7000 is our own cautious figure; GitHub does not
+     state one. */
   var report = document.getElementById('reportLink');
   if (report) {
     var form = report.getAttribute('href');

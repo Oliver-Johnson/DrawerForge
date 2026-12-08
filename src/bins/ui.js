@@ -5751,6 +5751,13 @@ $('navGuide').addEventListener('click', (e) => {
   e.preventDefault();
   leave(() => '../guide/#' + descString());
 });
+/* The footer's "Report a problem" link (chrome.js) puts the address into the bug form, and the
+   address is written a moment after a change, not at once. A change still waiting is saved
+   first, as leaving the page does (leave), or the report would carry the design from before
+   it: a width typed and the link pressed at once went to GitHub with the old one. These
+   listeners are added before chrome.js adds its own to the link, so they run first. */
+for (const type of ['focus', 'pointerdown', 'contextmenu', 'click', 'auxclick'])
+  $('reportLink').addEventListener(type, () => { landEdit(); if (hashReady) saveNow(); });
 $('shareBtn').addEventListener('click', () => {
   const link = shareLink();
   navigator.clipboard.writeText(link).then(

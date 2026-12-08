@@ -16,7 +16,9 @@ body:
       description: >
         Press "Copy layout link" (Bins) or "Copy settings link" (Baseplates) and paste it
         here. Nothing about you is in it — it is only the dimensions, the bins and any notes
-        you typed on them. (Reporting from the page's footer fills this in for you.)
+        you typed on them. (Reporting from the page's footer fills this in for you, and
+        sends it to GitHub when you follow that link; clear this box if you would rather
+        not share it.)
       placeholder: https://drawerforge.co.uk/bins/#...
     validations:
       required: false

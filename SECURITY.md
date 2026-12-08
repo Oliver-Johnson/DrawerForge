@@ -13,6 +13,12 @@ any notes you type on a bin, so a link you share carries those notes with it. It
 nothing else about you. Your saved drawers are kept in your browser's local storage, on
 your device, and can be exported to a design file to move to another device.
 
+There is one place the layout does leave your browser, and only when you ask it to: the
+"Report a problem with this design" link in the footer of each tool opens GitHub's bug form
+with the layout link in the address. Because it is in the address, GitHub receives it,
+notes included, when you follow the link, before you decide whether to press Submit. If a
+note is private, clear the "Layout link" box in the form (or remove the note first).
+
 That leaves a short list of things that would count as a vulnerability here:
 
 - a crafted layout link that executes script when opened (the URL is parsed by the page)

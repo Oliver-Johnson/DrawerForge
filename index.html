@@ -1340,7 +1340,7 @@ body.binfocus.focuscarve .stagetop{grid-template-columns:auto minmax(340px,1fr)}
 <footer>
   <div><b>Drawerforge</b> is free and open. Gridfinity was created by <a href="https://www.youtube.com/c/ZackFreedman" rel="noopener">Zack Freedman</a> (Voidstar Lab) as an open standard — this tool implements the published baseplate profile and adds drawer-first workflow, split control, and printable connectors.</div>
   <div style="margin-top:10px">Got your grid sorted? <a id="toBins" href="bins/">Design the bins that go in it →</a> Your drawer dimensions carry across.</div>
-  <div style="margin-top:10px">Free software under the <a href="https://github.com/Oliver-Johnson/DrawerForge/blob/main/LICENSE" rel="noopener">AGPL</a>, and the models you make with it <a href="https://github.com/Oliver-Johnson/DrawerForge/blob/main/NOTICE" rel="noopener">are yours</a>. <a href="https://github.com/Oliver-Johnson/DrawerForge" rel="noopener">Source code</a>, <a href="https://github.com/Oliver-Johnson/DrawerForge/issues" rel="noopener">issues and feature requests</a> on GitHub. <a id="reportLink" href="https://github.com/Oliver-Johnson/DrawerForge/issues/new?template=bug_report.yml" rel="noopener">Report a problem with this design</a> and the form opens with your layout link in it. If it saved you time you can <a href="https://ko-fi.com/oliver_johnson" rel="noopener">buy me a coffee</a>.</div>
+  <div style="margin-top:10px">Free software under the <a href="https://github.com/Oliver-Johnson/DrawerForge/blob/main/LICENSE" rel="noopener">AGPL</a>, and the models you make with it <a href="https://github.com/Oliver-Johnson/DrawerForge/blob/main/NOTICE" rel="noopener">are yours</a>. <a href="https://github.com/Oliver-Johnson/DrawerForge" rel="noopener">Source code</a>, <a href="https://github.com/Oliver-Johnson/DrawerForge/issues" rel="noopener">issues and feature requests</a> on GitHub. <a id="reportLink" href="https://github.com/Oliver-Johnson/DrawerForge/issues/new?template=bug_report.yml" rel="noopener">Report a problem with this design</a>: the form opens with your layout link in it, or tells you how to copy it. If it saved you time you can <a href="https://ko-fi.com/oliver_johnson" rel="noopener">buy me a coffee</a>.</div>
   <!-- The header's privacy line, word for word. After the first visit the header is one line
        and leaves it out, so this is where it stays said. -->
   <div class="mono privacy" style="margin-top:8px">Runs entirely in your browser — nothing is uploaded, no account, no tracking. Your layout is kept on this device so you can come back to it. All geometry is computed locally; STL/3MF output is mm scale. v1.2</div>
@@ -11448,6 +11448,13 @@ $('navGuide').addEventListener('click', (e) => {
   const h = binsHref();
   leave('guide/' + h.slice(h.indexOf('#')));
 });
+/* The footer's "Report a problem" link (chrome.js) puts the address into the bug form, and the
+   address is written a moment after a change, not at once. A change still waiting is saved
+   first, as leaving the page does (leave), or the report would carry the design from before
+   it: a width typed and the link pressed at once went to GitHub with the old one. These
+   listeners are added before chrome.js adds its own to the link, so they run first. */
+for (const type of ['focus', 'pointerdown', 'contextmenu', 'click', 'auxclick'])
+  $('reportLink').addEventListener(type, () => { if (hashReady) saveNow(); });
 $('shareBtn').addEventListener('click', () => {
   const link = shareLink();
   navigator.clipboard.writeText(link).then(
@@ -11932,7 +11939,8 @@ drawers.attach(arrivedWith);              // is that a saved drawer this browser
      A design that would make the address longer than 7000 characters falls back to the plain
      form, which asks for the link itself: the link is percent-encoded, so a large layout (a
      bin with long notes) grows several times over, and a very long address is refused by
-     GitHub with an error instead of a form. */
+     GitHub with an error instead of a form. 7000 is our own cautious figure; GitHub does not
+     state one. */
   var report = document.getElementById('reportLink');
   if (report) {
     var form = report.getAttribute('href');

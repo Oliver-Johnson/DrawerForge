@@ -13,6 +13,10 @@
  *   - it carries the design as it is NOW, not as it was at load: the tools write their
  *     address with replaceState, which fires no hashchange, so the link has to be read
  *     when it is used,
+ *   - a change typed a moment before the link is pressed is in it: the tools write their
+ *     address a few hundred milliseconds after a change, and the link saves a waiting
+ *     change first, as leaving the page does,
+ *   - it is aimed by the click itself and by keyboard focus, not only by the pointer,
  *   - an address too long for GitHub falls back to the plain form instead of a 414,
  *   - nothing is requested until the link is followed, and prose pages have no such link.
  */
@@ -53,10 +57,18 @@ test('the form the link opens, and the field it fills, are the repository\'s own
 });
 
 for (const tool of TOOLS) {
-  test(`${tool.name}: with no design yet the link opens the plain bug form`, async ({ page }) => {
-    await open(page, tool);
-    expect(await hrefOf(page)).toBe(FORM);
-  });
+  /* Both tools write their default design into the address a moment after loading, so
+     "no design" is made here rather than waited for. A fragment of one or two characters
+     is not a design either: chrome.js asks for three. */
+  test(`${tool.name}: with no design in the address the link opens the plain bug form`,
+    async ({ page }) => {
+      await open(page, tool);
+      for (const hash of ['', '#', '#a'])
+        await page.evaluate((h) => history.replaceState(null, '', location.pathname + h), hash);
+      expect(await hrefOf(page)).toBe(FORM);
+      await page.evaluate(() => history.replaceState(null, '', location.pathname));
+      expect(await hrefOf(page)).toBe(FORM);
+    });
 
   test(`${tool.name}: the link carries the design as it is now, and only on request`,
     async ({ page }) => {
@@ -94,6 +106,64 @@ for (const tool of TOOLS) {
 
       expect(asked.filter((u) => !u.startsWith(site.base)), 'nothing asked of another site').toEqual([]);
     });
+
+  /* No wait between the edit and the press: the address is written after a pause, and a
+     link that read it as it stood sent GitHub the design from before the edit. The edit is
+     made with no helper that waits, and the page is not allowed to save in between. */
+  test(`${tool.name}: a change made an instant before the press is in the link`,
+    async ({ page }) => {
+      await open(page, tool);
+      await H.setField(page, 'drawerW', '378');
+      await expect.poll(() => page.evaluate(() => location.hash)).toMatch(/378/);
+      await page.evaluate(() => {
+        const a = document.getElementById('reportLink');
+        a.addEventListener('click', (e) => { e.preventDefault(); window.__followed = a.href; });
+        const w = document.getElementById('drawerW');
+        w.value = '433';
+        w.dispatchEvent(new Event('input', { bubbles: true }));
+        w.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      await page.locator('#reportLink').click();
+      const followed = layoutOf(await page.evaluate(() => window.__followed));
+      expect(followed, 'the link holds the width just typed').toMatch(/433/);
+      expect(followed).toBe(tool.canonical + await page.evaluate(() => location.hash));
+    });
+
+  /* A link is reached more ways than a pointer arriving. The click is what runs before
+     the browser follows it, whatever came before: a script-made click, with no pointer
+     events ahead of it, must still read the design as it is at that moment. A keyboard
+     reaches the link by focus and follows it with Enter. Each edit here is typed in with
+     no wait, so the link has to save it as well as aim at it. */
+  const type = (page, width) => page.evaluate((w) => {
+    const f = document.getElementById('drawerW');
+    f.value = w;
+    f.dispatchEvent(new Event('input', { bubbles: true }));
+    f.dispatchEvent(new Event('change', { bubbles: true }));
+  }, width);
+  test(`${tool.name}: the click itself, and keyboard focus, aim the link`, async ({ page }) => {
+    await open(page, tool);
+    await page.evaluate(() => {
+      const a = document.getElementById('reportLink');
+      a.addEventListener('click', (e) => { e.preventDefault(); window.__followed = a.href; });
+    });
+    await type(page, '391');
+    await page.evaluate(() => document.getElementById('reportLink')
+      .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })));
+    let followed = layoutOf(await page.evaluate(() => window.__followed));
+    expect(followed, 'a click alone').toMatch(/391/);
+    expect(followed).toBe(tool.canonical + await page.evaluate(() => location.hash));
+
+    await type(page, '402');
+    await page.focus('#reportLink');
+    const focused = layoutOf(await page.evaluate(() => document.getElementById('reportLink').href));
+    expect(focused, 'focus alone').toMatch(/402/);
+    await type(page, '417');
+    await page.evaluate(() => { window.__followed = null; });
+    await page.keyboard.press('Enter');
+    followed = layoutOf(await page.evaluate(() => window.__followed));
+    expect(followed, 'Enter on the focused link').toMatch(/417/);
+    expect(followed).toBe(tool.canonical + await page.evaluate(() => location.hash));
+  });
 
   test(`${tool.name}: a design too long for an address falls back to the plain form`,
     async ({ page }) => {

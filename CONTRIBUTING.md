@@ -50,7 +50,7 @@ That covers:
 
 | check | what it proves |
 |---|---|
-| `build.js --check` | pages match `src/`, scripts parse, every `$('id')` exists, no unreachable `display:none` element |
+| `build.js --check` | pages match `src/`, scripts parse, every `$('id')` exists, no unreachable `display:none` element, no script, stylesheet, image or frame from another site |
 | `test/bin-audit.js` | bin geometry against the published spec, and **every mesh watertight** |
 | `test/plate-audit.js` | the same, for baseplates: every piece of every representative plate configuration, plus the minimum CSG cases and the rim cap tiling |
 | `test/fit-check.js` | a spec bin fits the socket the baseplate ships |
@@ -60,6 +60,7 @@ That covers:
 | `test/drawers-file.js` | a saved drawer survives the design file round trip byte for byte, and a malformed or hostile file is refused with a reason rather than half-read |
 | `test/seo-check.js` | structured data parses and matches the visible prose; the link-preview image and icons exist at the size and path every page's tags claim |
 | `test/guide-facts.js` | the numbers the guides quote, recomputed from `core.js` and the bin spec — every row of the drawer-size and printer tables, and each worked example in the prose — and that the split guide and both tools list the same printers on the same beds as `tools/printers.js` |
+| `test/indexnow-check.js` | the IndexNow key file is one self-consistent file at the site root that `robots.txt` leaves fetchable, and the URLs a change would submit are exactly the sitemap's, on the host the key authorises |
 | `test/app-check.js` | the web manifest has what a browser needs to offer an install, each icon is the size the manifest claims, and the service worker caches exactly the pages in `tools/manifest.js` and everything they load |
 | `test/ui/` | Playwright: place, carve, merge, resize, share, open offline |
 | `test/ci-sim.js` | what CI will see, spliced from git's stored bytes rather than your working tree — so a page you rebuilt but never staged fails here, as it would on CI |
@@ -87,8 +88,9 @@ node build.js && node test/stack-check.js && npm run test:ui -- test/ui/bins.spe
 ```
 
 with whichever browser spec covers the page you changed. Run `node test/bin-audit.js` when
-you have changed `src/bins/bin.js`, `text.js` or `font.js`, and `node test/plate-audit.js`
-when you have changed `src/core.js`. A pull request runs all of it either way.
+you have changed `src/bins/bin.js`, `text.js` or `font.js`, and both audits when you have
+changed `src/core.js`, which the bins are built with as well. A pull request runs all of
+it either way.
 
 ## Taking the service worker out
 
