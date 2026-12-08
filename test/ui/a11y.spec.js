@@ -27,6 +27,7 @@ const OWNED_PAGES = [
   ['guide/split', 'guide/split/index.html'],
   ['guide/drawer-sizes', 'guide/drawer-sizes/index.html'],
   ['guide/bins', 'guide/bins/index.html'],
+  ['guide/compare', 'guide/compare/index.html'],
 ];
 
 /* Both tools have the same rail of collapsing panels, and both ship at least one of

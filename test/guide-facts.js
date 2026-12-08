@@ -21,7 +21,7 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8').replace(/&nbsp;/
    two source lines is one sentence to a person, so it has to be one string here too. */
 const text = (p) => read(p).replace(/<[^>]+>/g, '').replace(/\s+/g, ' ');
 const PAGES = ['guide/index.html', 'guide/split/index.html', 'guide/drawer-sizes/index.html',
-               'guide/bins/index.html'];
+               'guide/bins/index.html', 'guide/compare/index.html'];
 const prose = PAGES.map((p) => [p, read(p)]);
 
 let bad = 0;
@@ -469,6 +469,72 @@ console.log('\nthe bins guide against the Bins page');
     /sets all four walls to Open and switches off finger\s+slots/.test(g);
   console.log(`  ${'the flat tray opens all four walls, slots off'.padEnd(56)}${trayOk ? 'ok' : 'WRONG — the button does something else now'}`);
   if (!trayOk) bad++;
+}
+
+/* The comparison page says what Drawerforge itself does and does not do, and that is the
+   part of it this repository can check. What it says about the other tools comes from their
+   own sites and goes stale on their schedule, not this one's; that is why the page says when
+   it was read and a person re-reads it. What can be tested here is the half that is ours: when
+   Drawerforge gains STEP export, a second language or a cut-out tool, the page is wrong and
+   this says so, rather than the page going on telling readers it lacks one. */
+console.log('\nthe comparison page against Drawerforge itself');
+{
+  const html = read('guide/compare/index.html');
+  const g = text('guide/compare/index.html');
+  const srcFiles = [];
+  const walk = (d) => { for (const f of fs.readdirSync(path.join(ROOT, d), { withFileTypes: true })) {
+    const rel = path.join(d, f.name);
+    if (f.isDirectory()) walk(rel); else if (/\.(js|html)$/.test(f.name)) srcFiles.push(rel); } };
+  walk('src');
+  const mention = (re) => srcFiles.filter((f) => re.test(fs.readFileSync(path.join(ROOT, f), 'utf8')));
+  const verdict = (what, ok, detail) => {
+    console.log(`  ${what.padEnd(56)}${ok ? 'ok' : 'WRONG — ' + detail}`);
+    if (!ok) bad++;
+  };
+
+  // "no STEP": nothing in the sources writes one, and the guide says it does not
+  const step = mention(/ISO-10303|\.stp\b|\.step\b|application\/step/i);
+  verdict('Drawerforge exports no STEP, and the page says so', !step.length && /no STEP/.test(g),
+          step.length ? `${step.join(', ')} mention a STEP file: update the page` : 'the page no longer says it');
+
+  // "STL and 3MF": the README and llms.txt, which the page repeats, say the same
+  verdict('the formats it names are the ones the README names',
+          /STL, 3MF and a ZIP/.test(g) && /STL and 3MF/.test(read('README.md')) && /STL and 3MF/.test(read('llms.txt')),
+          'the page, the README and llms.txt disagree about what is exported');
+
+  // "English only": every page is lang=en and carries no other language's alternate
+  const others = ['index.html', 'bins/index.html', ...PAGES].flatMap((p) => {
+    const h = read(p);
+    return [...h.matchAll(/<link rel="alternate" hreflang="([^"]+)"/g)].map((m) => m[1])
+      .filter((l) => l !== 'en' && l !== 'x-default').concat(/<html lang="en">/.test(h) ? [] : [`${p} is not lang=en`]);
+  });
+  verdict('Drawerforge is English only, and the page says so', !others.length && /English only/.test(g),
+          others.join(', ') || 'the page no longer says it');
+
+  // "no cut-outs shaped like your tools": nothing here imports a shape to cut from
+  const cutout = mention(/\bcut-?outs?\b[^.\n]{0,40}\b(import|trace|scan)|\b(import|trace|scan)\b[^.\n]{0,40}\bcut-?outs?\b/i)
+    .filter((f) => !/guide\//.test(f));
+  verdict('Drawerforge has no tool-shaped cut-outs, and the page says so', !cutout.length && /Cut-outs shaped like your tools/.test(html),
+          cutout.length ? `${cutout.join(', ')} suggest one: update the page` : 'the page no longer says it');
+
+  // the joint types it lists are the ones the baseplate page offers
+  const J = require('../tools/joints.js');
+  verdict('the joints it names are the six the page draws',
+          J.KINDS.length === 6 && /dovetail, puzzle and bowtie tabs or keys, snap clips, H-clips/.test(g),
+          `the code has ${J.KINDS.join(', ')}`);
+
+  // the table is rectangular, so no cell has slipped under the wrong tool
+  const rows = [...html.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((m) => (m[1].match(/<t[hd]\b/g) || []).length);
+  verdict('every row of the table has a cell for each of the six tools', rows.length >= 8 && rows.every((n) => n === 7),
+          `cells per row: ${rows.join(', ')}`);
+
+  // when it was read, and where each column came from
+  verdict('it says when the other tools were read', /read in December 2026/.test(g) && /as of December 2026/.test(g),
+          'no date');
+  for (const tool of ['Gridfinity Layout Tool', 'gridfinitygenerator.com', 'Meshy', 'Perplexing Labs', 'GridFlock']) {
+    const sec = html.slice(html.indexOf('id="sources"'));
+    verdict(`its sources name ${tool}`, new RegExp('<strong>' + tool.replace(/\./g, '\\.') + '</strong>').test(sec), 'not named');
+  }
 }
 
 console.log(bad ? `\n${bad} claim(s) in the guides are WRONG` : '\nthe guides still tell the truth');

@@ -10,7 +10,8 @@ const seo = require('../tools/seo.js');
 
 const ROOT = path.join(__dirname, '..');
 const PAGES = ['index.html', 'bins/index.html', 'guide/index.html',
-               'guide/split/index.html', 'guide/drawer-sizes/index.html', 'guide/bins/index.html'];
+               'guide/split/index.html', 'guide/drawer-sizes/index.html', 'guide/bins/index.html',
+               'guide/compare/index.html'];
 const SITE = 'https://drawerforge.co.uk';
 
 let bad = 0;
@@ -43,7 +44,7 @@ for (const rel of PAGES) {
    and comparing catches a hand-edit to one and not the other. */
 console.log('\nFAQ markup matches the visible questions');
 for (const rel of ['guide/index.html', 'guide/split/index.html', 'guide/drawer-sizes/index.html',
-                   'guide/bins/index.html']) {
+                   'guide/bins/index.html', 'guide/compare/index.html']) {
   const html = fs.readFileSync(path.join(ROOT, rel), 'utf8');
   const visible = seo.questions(html);
   const block = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)]
@@ -231,6 +232,11 @@ console.log('\nthe guide pages stand on their own');
       else if (u.hash && !have.has(decodeURIComponent(u.hash.slice(1)))) broken.push(href + ' (no such heading)');
     }
     say(`${rel} every link in it goes somewhere`, broken.length === 0, broken.join(', '));
+    /* A link out of the site is the reader's choice and carries no referrer to the other
+       site's owner or handle to the opener: rel="noopener", as every other guide link has. */
+    const bare = [...html.replace(/<script[\s\S]*?<\/script>/gi, '').matchAll(/<a\b[^>]*\bhref\s*=\s*"(https?:\/\/(?!drawerforge\.co\.uk)[^"]*)"[^>]*>/g)]
+      .filter((m) => !/\brel\s*=\s*"[^"]*\bnoopener\b/.test(m[0])).map((m) => m[1]);
+    say(`${rel} every outbound link is rel=noopener`, bare.length === 0, bare.join(', '));
   }
 }
 
