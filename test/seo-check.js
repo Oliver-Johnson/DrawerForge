@@ -191,5 +191,40 @@ console.log('\nlink previews and icons');
   }
 }
 
+/* The page a mistyped address lands on.
+ *
+ * GitHub Pages serves 404.html, with a 404 status, for any address the site has no page
+ * for, so a visitor who follows an old or mistyped guide link used to get GitHub's grey
+ * default page with no way back to the tools. This one has to do three things and stay
+ * out of the way of the rest: say where to go, never be indexed or listed as a page
+ * (the sitemap and the worker's cache are for pages a visitor can be sent to), and
+ * load nothing but what is in the file, since it opens at addresses of any depth where
+ * a relative link or script would resolve to another missing page. */
+console.log('\nthe 404 page');
+{
+  const p = path.join(ROOT, '404.html');
+  const have = fs.existsSync(p);
+  say('404.html exists at the site root', have, 'missing, so a mistyped address gets the host\'s grey page');
+  if (have) {
+    const html = fs.readFileSync(p, 'utf8');
+    say('it carries noindex', /<meta name="robots" content="[^"]*\bnoindex\b/i.test(html),
+        'a not-found page in the index is a page that does not exist, listed');
+    say('it has one h1', (html.match(/<h1[\s>]/gi) || []).length === 1, 'wrong number of h1');
+    say('it has no script at all', !/<script\b/i.test(html), 'a script tag');
+    say('it makes no request to another site',
+        !/<(link|img|iframe|script)\b[^>]*\b(?:src|href)\s*=\s*["'](https?:)?\/\//i.test(
+          html.replace(/<link rel="(canonical|alternate)"[^>]*>/gi, '')),
+        'a link, image or script from another origin');
+    for (const [what, u] of [['baseplates', SITE + '/'], ['bins', SITE + '/bins/'], ['guide', SITE + '/guide/']])
+      say(`it links to ${what}`, html.includes(`href="${u}"`), 'no such link');
+    // an address of any depth gets this page, so nothing in it may be relative
+    const rel = [...html.matchAll(/\b(?:href|src)\s*=\s*"([^"]*)"/g)].map((m) => m[1])
+      .filter((u) => !/^(https?:\/\/|\/|#|mailto:)/.test(u));
+    say('every link in it works from any address', rel.length === 0, 'relative: ' + rel.join(', '));
+    const sm = fs.readFileSync(path.join(ROOT, 'sitemap.xml'), 'utf8');
+    say('it is not in sitemap.xml', !/404/.test(sm), 'a crawler would be sent to a page that says not found');
+  }
+}
+
 console.log(bad ? `\n${bad} check(s) FAILED` : '\nstructured data is sound');
 process.exit(bad ? 1 : 0);

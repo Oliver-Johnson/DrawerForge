@@ -62,4 +62,13 @@ module.exports = [
     out: 'guide/drawer-sizes/index.html',
     changefreq: 'monthly', priority: '0.7',
     parts: { CSS, CHROME } },
+  /* The page GitHub Pages sends, with a 404 status, for an address that has no page.
+     Built like the others, but `unlisted`: it is not a page a visitor can be sent to, so
+     it stays out of the sitemap, out of what the service worker caches and out of what is
+     submitted to IndexNow (tools/seo.js, tools/app.js and tools/indexnow.js each leave out
+     what carries the flag). It has no script, so it takes no part of the shared chrome. */
+  { name: 'not-found', template: 'src/404.html',
+    out: '404.html',
+    unlisted: true,
+    parts: { CSS } },
 ];

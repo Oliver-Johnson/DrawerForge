@@ -18,7 +18,11 @@ const path = require('path');
 const vm = require('vm');
 const app = require('../tools/app.js');
 const seo = require('../tools/seo.js');
-const pages = require('../tools/manifest.js');
+const allPages = require('../tools/manifest.js');
+/* The pages a visitor can be sent to. An unlisted page (the 404 page) is built like the
+   others but is the host's answer to an address with no page, so it is neither cached nor
+   offered for install. */
+const pages = allPages.filter((p) => !p.unlisted);
 
 const ROOT = path.join(__dirname, '..');
 let bad = 0;
@@ -105,6 +109,15 @@ for (const p of pages) {
   check(`${p.out} theme-color`, tc === m.theme_color, `says ${tc}`);
 }
 
+/* The 404 page is built, and is not one of the pages the worker answers for: it is what the
+   host sends for an address that has no page, and a worker that cached it would answer a
+   mistyped address offline with a page that says the site is missing. */
+{
+  const nf = allPages.filter((p) => p.unlisted);
+  check('the page manifest has an unlisted 404 page', nf.length === 1 && nf[0].out === '404.html',
+        `unlisted: ${JSON.stringify(nf.map((p) => p.out))}`);
+}
+
 console.log('\nthe service worker');
 const swText = fs.existsSync(file(app.SW)) ? fs.readFileSync(file(app.SW), 'utf8') : '';
 check(`${app.SW} exists at the root, so its scope is the whole site`, !!swText, 'missing — run `node build.js`');
@@ -125,6 +138,8 @@ const wantPages = pages.map((p) => app.pagePath(p.out));
 check(`it caches exactly the ${wantPages.length} pages in tools/manifest.js`,
       JSON.stringify([...pageEntries].sort()) === JSON.stringify([...wantPages].sort()),
       `caches ${JSON.stringify(pageEntries)}`);
+check('it does not cache the 404 page', !files.includes('404.html'),
+      'a mistyped address offline would be answered with a page saying the site is missing');
 check('nothing it caches is on another site',
       files.every((f) => !/^([a-z][a-z0-9+.-]*:|\/\/)/i.test(f)),
       files.filter((f) => /^([a-z][a-z0-9+.-]*:|\/\/)/i.test(f)).join(', '));

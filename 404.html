@@ -1,0 +1,988 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later
+     Drawerforge — https://drawerforge.co.uk — Copyright (C) 2026 Oliver Johnson
+     GNU AGPL v3 or later, with additional terms under section 7: see LICENSE and NOTICE.
+     Additional permission: the files this program generates — STL, 3MF, ZIP — are not
+     covered by this licence. The models you make with it are yours. -->
+<!-- GitHub Pages sends this file, with a 404 status, for any address the site has no page
+     for — at any depth, so every link and file reference in it is absolute (or, for the
+     icon, from the root), and there is no script. It is not in the sitemap and the service
+     worker does not cache it; see tools/manifest.js. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page not found — Drawerforge</title>
+<meta name="description" content="There is no page at this address. Drawerforge's Gridfinity baseplate and bin generators and its guide are one click away.">
+<meta name="robots" content="noindex">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+/* SPDX-License-Identifier: AGPL-3.0-or-later
+ * Drawerforge — https://drawerforge.co.uk — Copyright (C) 2026 Oliver Johnson
+ * GNU AGPL v3 or later, with additional terms under section 7: see LICENSE and NOTICE.
+ * Additional permission: the files this program generates — STL, 3MF, ZIP — are not
+ * covered by this licence. The models you make with it are yours. */
+:root{
+  /* The page is dark and says so. Without this the browser still believes it is
+     rendering a light document, so everything it draws itself comes out for a light
+     one: the focus ring is computed as a dark outline on what it assumes is a pale
+     background, and a select's dropdown opens white in the middle of the tool. */
+  color-scheme:dark;
+  --bg:#171c22; --panel:#1f262e; --panel2:#242c35; --line:#2c353f;
+  --ink:#e9eef4; --dim:#8b98a5; --cyan:#4fc3e8; --amber:#e8b34f; --red:#e87b6a;
+  --mono:ui-monospace,'SF Mono','Cascadia Code',Consolas,Menlo,monospace;
+  --sans:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:14px}
+a{color:var(--cyan)}
+
+/* ---- scrollbars ----
+   The rail and the stage are real scroll containers, not just the page, and the rail
+   on the bins tool is long enough that its scrollbar is a navigation aid rather than
+   decoration. Left alone it was the platform's light slab dropped into a dark panel.
+   Both mechanisms are set because neither covers everyone: scrollbar-color is the
+   standard and what Firefox reads, the ::-webkit-* pseudo-elements are what Chrome
+   and Safari read. Both properties inherit, so :root reaches every container.
+   Deliberately not overlay-thin — 12 px with an 8 px thumb is still something you can
+   put a pointer on.
+
+   The @supports guard is not decoration: Chrome honours the standard properties when
+   they are set and then ignores the pseudo-elements entirely, so declaring both
+   unconditionally left Chrome with a plain 15 px system bar and threw the styling
+   away. Firefox, which has no ::-webkit-scrollbar, takes the standard branch. */
+@supports not selector(::-webkit-scrollbar){
+  :root{scrollbar-width:thin;scrollbar-color:var(--line) var(--bg)}
+}
+::-webkit-scrollbar{width:12px;height:12px}
+::-webkit-scrollbar-track{background:var(--bg)}
+/* the transparent-looking inset is a border in the track colour, clipped away from the
+   thumb's own fill — that keeps the thumb round at both ends without a second element */
+::-webkit-scrollbar-thumb{background:var(--line);border:2px solid var(--bg);
+  background-clip:padding-box;border-radius:99px;min-height:44px;
+  transition:background-color .15s}
+::-webkit-scrollbar-thumb:hover{background:var(--dim);background-clip:padding-box}
+::-webkit-scrollbar-thumb:active{background:var(--cyan);background-clip:padding-box}
+::-webkit-scrollbar-corner{background:var(--bg)}
+/* (the reduced-motion rules for all of this live in one block at the end of the file —
+   they have to come after the transitions they cancel, or they lose the cascade) */
+/* Help text that names a control the device does not have is worse than none: it
+   tells the reader they are missing something. Keyboard shortcuts and hover go on a
+   pointer:coarse device, and the touch wording takes their place. */
+.hastouch{display:none}
+@media(pointer:coarse){
+  .haskeys{display:none}
+  .hastouch{display:inline}
+}
+/* Skip link. The rail is about forty controls deep before the working surface, so a
+   keyboard reaching the drawer map the honest way is a long walk. Parked off the top
+   of the viewport rather than display:none, because a hidden link is not focusable and
+   so is not a skip link at all. */
+.skip{position:fixed;left:12px;top:-64px;z-index:300;background:var(--panel);
+  color:var(--cyan);border:1px solid var(--cyan);border-radius:6px;padding:10px 14px;
+  font-size:13px;text-decoration:none;transition:top .12s}
+.skip:focus{top:12px}
+/* The skip target takes tabindex="-1" so focus really moves rather than only the
+   scroll position — otherwise the next Tab carries on from the nav and the link has
+   achieved nothing. The ring is kept, quietly: it is the only confirmation that the
+   jump landed, and it goes on the next Tab. */
+[tabindex="-1"]:focus{outline:2px solid var(--cyan);outline-offset:-2px}
+/* Joint diagrams. Generated by tools/joints.js from the real parameters — the two
+   plate halves are shaded differently so the seam reads as two pieces meeting rather
+   than one block with a shape on it. */
+.joints{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin:16px 0 20px}
+.jointfig{margin:0;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.jointfig svg.joint{display:block;width:100%;background:var(--bg)}
+.jointfig figcaption{padding:9px 12px;font-size:12.5px;color:var(--dim);line-height:1.5}
+.jointfig figcaption b{display:block;color:var(--ink);font-weight:600;margin-bottom:2px}
+.connfig{margin:8px 0 2px;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.connfig svg.joint{display:block;width:100%;background:var(--bg)}
+/* A bin already printed: still in the drawer, visibly not in the queue. */
+/* A card heading that carries a control on the right. */
+/* Right-click menu. Fixed, because it is positioned from viewport coordinates and
+   must not move when the panel under it scrolls. */
+.ctxmenu{position:fixed;z-index:70;min-width:190px;padding:5px;
+  background:var(--panel);border:1px solid var(--line);border-radius:9px;
+  box-shadow:0 12px 32px rgba(0,0,0,.5)}
+.ctxmenu button{display:block;width:100%;text-align:left;padding:7px 11px;border:0;
+  border-radius:6px;background:none;color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
+.ctxmenu button:hover,.ctxmenu button:focus{background:var(--bg);outline:none}
+.ctxmenu button[disabled]{color:var(--dim);cursor:default}
+.ctxmenu button[disabled]:hover{background:none}
+.ctxmenu .sep{height:1px;margin:5px 7px;background:var(--line)}
+.ctxmenu .head{padding:5px 11px 6px;color:var(--dim);font-size:11.5px;font-family:var(--mono)}
+.tnote{display:block;color:var(--cyan);font-family:var(--sans);font-size:11.5px;margin-top:2px}
+.cardhead{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.tog.inline{margin:0;font-size:12.5px;text-transform:none;letter-spacing:0}
+.bin.done{opacity:.4;stroke-dasharray:5 4}
+.restored{display:flex;gap:12px;align-items:center;flex-wrap:wrap;
+  padding:9px 26px;background:var(--panel);border-bottom:1px solid var(--line);
+  color:var(--dim);font-size:13px}
+.restored button{background:none;border:1px solid var(--line);color:var(--cyan);
+  border-radius:6px;padding:3px 11px;font:inherit;cursor:pointer}
+.restored button:hover{border-color:var(--cyan)}
+/* ---- saved drawers (src/shared-ui/drawers.js) ----
+   One control in the header on both tools: the open drawer's name, which opens the list.
+   Small on a desktop, and a full 40 px target on a phone, where the blanket control rule
+   further down applies to it like everything else. */
+header .drawerbar{display:flex;gap:8px;align-items:center;margin-top:10px;
+  font-size:12px;color:var(--dim)}
+header .drawerbar button{display:inline-flex;gap:6px;align-items:center;padding:4px 11px;max-width:100%}
+header .drawerbar b{font-family:var(--mono);font-weight:500;font-size:12.5px;
+  max-width:32ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+header .drawerbar b.none{color:var(--dim);font-family:var(--sans);font-weight:400}
+header .drawerbar b.fail{color:var(--red)}
+/* On a phone the bar and the bins page's quickstart share one row. As two rows they cost
+   the first screen 50 px, and that was the difference between the drawer map showing
+   and not (on-screen.spec.js measures it). The word "Drawer" goes to make the room; the
+   button still says it to a screen reader. The sibling selector is for specificity: the
+   quickstart's own display rule comes later in this file, and a media query adds none. */
+@media(max-width:980px){
+  header .drawerbar,header .drawerbar~.quickstart{display:inline-flex;vertical-align:middle}
+  header .drawerbar{margin-right:8px}
+  header .drawerbar>span{display:none}
+  header .drawerbar b{max-width:13ch}
+}
+.dwsave{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end}
+/* Flex rather than the file rows' two-column grid: a long name beside three buttons
+   squeezed to a letter a line on a phone, so here the buttons wrap under the name instead. */
+.exrow.dwrow{display:flex;flex-wrap:wrap;gap:8px 12px}
+.dwrow>div:first-child{flex:1 1 200px;min-width:0}
+.dwrow.on{box-shadow:inset 3px 0 0 var(--cyan)}
+.dwrow .nm{overflow-wrap:anywhere}
+.dwacts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;margin-left:auto}
+.dwacts button{padding:5px 10px;font-size:12px}
+.dwrename input{width:100%}
+.j-plate{fill:#2b3947}
+.jointfig svg.joint>.j-plate:first-of-type{fill:#334353}
+.j-seam{stroke:var(--bg);stroke-width:.5}
+.j-cut{fill:var(--bg);stroke:var(--cyan);stroke-width:.32}
+.j-part{fill:var(--cyan)}
+.j-slot{fill:var(--bg)}
+header{padding:22px 26px 16px;border-bottom:1px solid var(--line);
+  background:
+    repeating-linear-gradient(0deg,transparent,transparent 20px,rgba(79,195,232,.045) 20px,rgba(79,195,232,.045) 21px),
+    repeating-linear-gradient(90deg,transparent,transparent 20px,rgba(79,195,232,.045) 20px,rgba(79,195,232,.045) 21px),
+    var(--bg);}
+header h1{font-size:21px;letter-spacing:.16em;font-weight:700}
+header h1 .tm{color:var(--cyan)}
+header p{color:var(--dim);margin-top:5px;max-width:640px}
+header .privacy{font-family:var(--mono);font-size:11px;color:var(--dim);margin-top:7px}
+header .privacy::before,footer .privacy::before{content:"● ";color:var(--cyan)}
+/* After the first visit: one line.
+   The title, a two-line pitch and the privacy line took 202 px of a 1080 px window on
+   Baseplates and 245 on Bins, and on a phone 304 and 287 of 844 — every visit, to say
+   what the visitor already knew. The inline script in each tool's <head> puts
+   `returning` on <html> once this browser has changed a design on either tool or saved
+   a drawer, before the header is laid out, so a returning visit is drawn short from the
+   first frame rather than drawn long and then collapsed. The pitch and the privacy line
+   go (the privacy line is in the footer, word for word); the name, the pages, the drawer
+   and the bins page's way in to a single bin stay, on one row wherever the window is
+   wide enough for them. Only the tools carry the script, so the guide pages keep their
+   header. */
+html.returning header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;
+  padding:10px 26px}
+html.returning header>p,html.returning header>.privacy{display:none}
+html.returning header nav,html.returning header .drawerbar,
+html.returning header .quickstart{margin-top:0}
+/* the drawer and the way in to one bin sit at the far end, away from the page tabs */
+html.returning header .drawerbar{margin-left:auto}
+html.returning header .quickstart span{display:none}
+/* Narrower, the name and the tabs give up a little width so the row still holds them:
+   at 844 × 390, a phone on its side, that is the difference between one row and two, and
+   the window there is 390 px tall. Upright at 390 px they cannot share a row whatever is
+   done to them, so the bar wraps instead: the name, then the tabs with the drawer beside
+   them, and on the bins page the way in to a single bin under those. */
+@media(max-width:980px){
+  html.returning header{padding:8px 16px;gap:8px 12px}
+  html.returning header h1{font-size:17px;letter-spacing:.12em}
+  html.returning header nav a{padding:0 12px}
+  html.returning header .drawerbar{margin-right:0}
+}
+/* The working area is exactly the window below the header.
+   It was `calc(100vh - 96px)` on .app, the rail and the stage, and 96 was nobody's
+   header: the real one is 164 px on Baseplates, 207 px on Bins (the quickstart row),
+   and another 40 or so whenever the "picked up your layout" banner is showing. So the
+   page scrolled 70-110 px plus the footer on top of the rail and the stage scrolling
+   inside it — three scrollbars, and the bottom of both columns parked below the fold.
+
+   No number replaces it. On a tool page the body becomes a grid exactly one window
+   tall: header and banner take what they need, .app takes the rest, and the footer
+   sits in a zero-height last row with align-self:start, so it overflows the body
+   rather than claiming any of the window — the page still scrolls down to it, by its
+   own height and no more. Whatever changes the header (the banner coming and going,
+   focus mode dropping the quickstart, a narrow window wrapping the nav) re-solves
+   with no script watching it, and it is right on the first frame, before either
+   tool's first drawMap measures the stage.
+   minmax(420px) is the floor for a short window: past it the page scrolls instead of
+   the work area collapsing to a sliver. minmax(0,1fr) on the column stops a wide
+   table's min-content stretching the whole page sideways, which a plain auto track
+   would allow. :has() scopes it to the tools — the guide pages share this sheet and
+   keep their ordinary flow; a browser without :has() gets that flow too, the page
+   scrolling as a whole, which is the stacked layout's behaviour and not a broken one.
+
+   Inside .app, row 1 is the bins focus bar (display:none, so zero, everywhere else)
+   and row 2 the rail and the stage. They are placed there explicitly so the bar can
+   take row 1 without pushing them into an implicit, unsized row; each is a scroll
+   container, so its automatic minimum height is zero and it fits the row and scrolls
+   rather than stretching it. */
+body:has(> .app){display:grid;grid-template-columns:minmax(0,1fr);
+  grid-template-rows:auto auto minmax(420px,1fr) 0;height:100vh;height:100dvh}
+body:has(> .app) > header{grid-row:1}
+body:has(> .app) > .restored{grid-row:2}
+body:has(> .app) > .app{grid-row:3}
+body:has(> .app) > footer{grid-row:4;align-self:start}
+.app{display:grid;grid-template-columns:400px 1fr;grid-template-rows:auto minmax(0,1fr);gap:0}
+.app > .rail,.app > .stage{grid-row:2}
+.rail{border-right:1px solid var(--line);padding:14px 16px 40px;overflow-y:auto}
+.stage{padding:16px 20px 60px;overflow-y:auto}
+/* Stacked, the page is the one scroller again, as it always was on a phone. */
+@media(max-width:980px){
+  body:has(> .app){display:block;height:auto}
+  .rail{border-right:none}
+}
+
+/* Stacked layout.
+   The rail comes before the stage in the document, which is right side by side and
+   wrong stacked — settings you have already filled in would push the working surface
+   down the page. Letting the rail's children join the page's flex flow lets them be
+   ordered around the stage without moving them in the markup, where they belong.
+   (Export used to need an order of its own here, to stop panel 07 landing halfway up
+   a stacked page. It is a dialog now, so there is nothing left to reorder.) */
+@media(max-width:980px){
+  .app{display:flex;flex-direction:column}
+  .app > .rail{display:contents}
+  .rail > section.p{order:10}
+  .app > .stage{order:50;border-top:1px solid var(--line)}
+}
+section.p{background:var(--panel);border:1px solid var(--line);border-radius:8px;margin-bottom:12px;overflow:hidden}
+section.p>h2{font-size:11px;letter-spacing:.14em;color:var(--dim);padding:10px 13px;cursor:pointer;
+  display:flex;align-items:center;gap:9px;user-select:none;text-transform:uppercase}
+/* A panel header that collapses its panel has to be a real control, because a closed
+   panel's body is display:none: with only a click handler on the <h2>, nothing inside
+   the drawer and printer panels was reachable by keyboard at all — those two load
+   closed, so their fields simply did not exist for anyone not using a mouse.
+   The button is styled back out of existence: the header is a design element and
+   should not grow a chrome button around it. `all:unset` is the reliable way to get
+   there — it drops the UA background, border, font and alignment in one go and lets
+   the inheritable half (colour, letter-spacing, case) fall through from the h2. It
+   also drops box-sizing and display, which is why both are restated, and the focus
+   ring, which is why one is drawn explicitly below.
+   The h2 gives up its padding to the button so the whole strip stays the hit target. */
+section.p>h2.ph{padding:0}
+section.p>h2.ph>button{all:unset;box-sizing:border-box;display:flex;width:100%;
+  align-items:center;gap:9px;padding:10px 13px;cursor:pointer}
+section.p>h2.ph>button:focus-visible{outline:2px solid var(--cyan);outline-offset:-2px}
+section.p>h2 .n{font-family:var(--mono);color:var(--cyan);font-size:11px}
+section.p>h2 .caret{margin-left:auto;transition:transform .15s;color:var(--dim)}
+section.p.closed .caret{transform:rotate(-90deg)}
+section.p .body{padding:2px 13px 13px;display:grid;gap:9px}
+section.p.closed .body{display:none}
+/* Baseplates on a phone: panels 02 to 05 folded from the first frame, before ui.js has
+   run to fold them for real (it explains, and takes html.fold away once it has). */
+html.fold :is(#s-printer,#s-split,#s-conn,#s-mag)>.body{display:none}
+html.fold :is(#s-printer,#s-split,#s-conn,#s-mag) .caret{transform:rotate(-90deg)}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+/* Type sizes.
+   The tool chrome was set at 11 to 11.5 px throughout, which is a defensible density
+   for a LABEL but not for the hints, which are whole paragraphs of explanation and
+   carry most of what the tool knows. Measured at 1440 px there were 80 text elements
+   under 12 px on the baseplates page and 64 on the bins page, while the guide pages
+   read at 14 px. The mobile pass raised these, but only under 980 px, so the desktop
+   -- where people actually design a drawer -- kept the smallest text on the site.
+   Labels go to 12, prose to 12.5 with more leading, and the uppercase micro-labels
+   stay small because they are signposts, not reading. */
+label.f{display:grid;gap:4px;font-size:12px;color:var(--dim)}
+label.f b{font-weight:500}
+/* toggles under one name, which reads as a field's does: the bins page's finger slots */
+.togs{display:grid;gap:6px}
+.togs>b{font-size:12px;font-weight:500;color:var(--dim)}
+input,select{background:var(--panel2);border:1px solid var(--line);color:var(--ink);
+  border-radius:5px;padding:7px 8px;font-family:var(--mono);font-size:13px;width:100%}
+input:focus,select:focus{outline:1px solid var(--cyan);border-color:var(--cyan)}
+select{font-family:var(--sans)}
+.seg{display:flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{flex:1;background:var(--panel2);color:var(--dim);border:none;padding:7px 4px;
+  cursor:pointer;font-size:12px;font-family:var(--sans)}
+/* overflow:hidden above rounds the group's ends, and clips whatever the browser draws
+   outside a child — including the focus ring, which is drawn outside by definition.
+   Tabbing onto a layer or split-mode button left only a faint background shift as the
+   cue. A negative offset puts the ring inside the button, where nothing clips it. */
+.seg button:focus-visible{outline:2px solid var(--cyan);outline-offset:-3px}
+.seg button.on:focus-visible{outline-color:#0c1116}
+.seg button.on{background:var(--cyan);color:#0c1116;font-weight:600}
+.seg button+button{border-left:1px solid var(--line)}
+.tog{display:flex;align-items:center;gap:9px;cursor:pointer;font-size:12.5px;color:var(--ink)}
+.tog input{appearance:none;-webkit-appearance:none;width:36px;height:20px;border-radius:20px;
+  background:var(--panel2);border:1px solid var(--line);position:relative;cursor:pointer;
+  transition:background .18s,border-color .18s;flex:none;margin:0}
+.tog input::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;
+  background:var(--dim);transition:transform .18s,background .18s}
+.tog input:checked{background:rgba(79,195,232,.25);border-color:var(--cyan)}
+.tog input:checked::after{transform:translateX(16px);background:var(--cyan)}
+.tog input:focus-visible{outline:1px solid var(--cyan)}
+/* a box the bin cannot use: the feet of a half-size bin take no holes yet */
+.tog input:disabled{opacity:.45;cursor:not-allowed}
+.hint{font-size:12.5px;color:var(--dim);line-height:1.55}
+.hint.amber{color:var(--amber)}
+/* "more" in a long hint: the first sentence stays, the rest opens underneath it in place
+   (chrome.js does the toggling). Drawn as a link in the hint's own type rather than as
+   one of the page's buttons, because it is a footnote to the sentence and not something
+   to do; a button for all that, so it takes the keyboard and says whether it is open.
+   [hidden] is restated because the display that opens the rest would otherwise beat the
+   browser's own rule for it, the trap the tip jar's comment below describes. */
+.hint button.more{all:unset;display:inline-block;color:var(--cyan);cursor:pointer;
+  text-decoration:underline dotted;text-underline-offset:3px;border-radius:3px}
+.hint button.more:hover{text-decoration-style:solid}
+.hint button.more:focus-visible{outline:2px solid var(--cyan);outline-offset:1px}
+.hint .moretext{display:block;margin-top:4px}
+.hint .moretext[hidden]{display:none}
+button.act{background:var(--cyan);color:#0c1116;border:none;border-radius:6px;padding:9px 12px;
+  font-weight:600;cursor:pointer;font-size:13px}
+button.act:disabled{opacity:.45;cursor:default}
+/* An active mode has to look active, or you cannot tell whether your next click
+   is going to carve a hole in the bin or just select something. */
+button.act.on{background:var(--amber);box-shadow:0 0 0 2px rgba(0,0,0,.35) inset}
+#fillmap.carving{cursor:crosshair}
+#fillmap.carving .binbox{opacity:.9}
+button.ghost{background:transparent;color:var(--cyan);border:1px solid var(--cyan);border-radius:6px;
+  padding:8px 12px;cursor:pointer;font-size:12.5px}
+button.ghost:disabled{opacity:.4;cursor:default}
+/* "back to baseplates" is a link, because it goes somewhere, but it is a button in
+   every other respect — including needing to be a real size to tap. Without this it
+   inherited none of the button padding and stood 19 px tall. */
+a.ghost{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;
+  background:transparent;color:var(--cyan);border:1px solid var(--cyan);border-radius:6px;
+  padding:8px 12px;font-size:12.5px}
+.stagecard{background:var(--panel);border:1px solid var(--line);border-radius:8px;margin-bottom:14px}
+.stagecard h3{font-size:11px;letter-spacing:.14em;color:var(--dim);text-transform:uppercase;
+  padding:10px 14px;border-bottom:1px solid var(--line);display:flex;align-items:center}
+.stagecard h3 .tail{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--cyan);text-transform:none;letter-spacing:0}
+#mapwrap{padding:10px 14px 14px;overflow-x:auto}
+#cutmap{display:block;margin:0 auto;max-width:100%}
+#cutmap .gridline{stroke:var(--line);stroke-width:1}
+#cutmap .halfcell{fill:none;stroke:var(--dim);stroke-width:1;stroke-dasharray:3 3}
+#cutmap .cutline{stroke:var(--cyan);stroke-width:2.5}
+#cutmap .hitline{stroke:transparent;stroke-width:11;cursor:pointer}
+#cutmap .hitline:hover{stroke:rgba(79,195,232,.28)}
+#cutmap text{font-family:var(--mono);fill:var(--dim)}
+#cutmap .dim{stroke:var(--dim);stroke-width:1}
+#cutmap .plabel{fill:var(--ink);font-size:13px;font-weight:600}
+#cutmap .psub{fill:var(--dim);font-size:10px}
+#cutmap .bad{fill:var(--red)}
+#threewrap{position:relative;height:380px}
+
+/* Expanded preview. The canvas only gives up touch-action while expanded: inline it
+   has to let a finger scroll the page past it, expanded a finger should rotate. */
+/* The empty preview used to be the baseplate slab alone, filling the panel and running
+   off every edge with nothing to say what it was. It read as a failed render, and it was
+   the largest thing on the page. An empty preview should look deliberately empty. */
+#threeempty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  padding:0 24px;text-align:center;color:var(--dim);font-size:13px;pointer-events:none}
+/* Fit and Expand, top right. The row is what is positioned, so the two cannot overlap
+   when Expand becomes Close and changes width. */
+.previewbtns{position:absolute;top:8px;right:8px;z-index:3;display:flex;gap:6px}
+.previewbtn,.fitbtn{
+  background:rgba(12,17,22,.78);color:var(--cyan);border:1px solid var(--line);
+  border-radius:6px;padding:7px 12px;font:inherit;font-size:12px;cursor:pointer}
+.previewbtn:hover,.fitbtn:hover{border-color:var(--cyan)}
+#threewrap.expanded{position:fixed;inset:0;z-index:200;height:100dvh;width:100vw;
+  margin:0;border-radius:0;background:var(--bg)}
+#threewrap.expanded canvas{width:100%;height:100%;touch-action:none}
+#threewrap.expanded .previewbtns{top:max(10px,env(safe-area-inset-top));
+  right:max(10px,env(safe-area-inset-right));gap:8px}
+#threewrap.expanded .previewbtn,#threewrap.expanded .fitbtn{padding:10px 16px;font-size:14px}
+body.previewlock{overflow:hidden}
+#three{width:100%;height:100%;display:block;border-radius:0 0 8px 8px;cursor:grab}
+#three:active{cursor:grabbing}
+#threehint{position:absolute;right:12px;bottom:10px;font-family:var(--mono);font-size:11.5px;color:var(--dim)}
+#status{position:absolute;left:12px;bottom:10px;font-family:var(--mono);font-size:11px;color:var(--cyan)}
+table.pieces{width:100%;border-collapse:collapse}
+table.pieces th,table.pieces td{padding:9px 14px;text-align:left;font-size:13px;border-bottom:1px solid var(--line)}
+table.pieces th{color:var(--dim);font-weight:500;font-size:11.5px;letter-spacing:.08em;text-transform:uppercase}
+table.pieces td.mono{font-family:var(--mono)}
+table.pieces .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:7px;vertical-align:-1px}
+table.pieces .bad{color:var(--red)}
+table.pieces button{padding:5px 10px;font-size:12px}
+#warnings{padding:0 14px}
+#warnings .w{font-size:12px;padding:8px 0;border-bottom:1px solid var(--line);display:flex;gap:8px}
+#warnings .w:last-child{border-bottom:none}
+#warnings .w::before{content:"⚠";color:var(--amber)}
+#warnings .w.err::before{content:"✕";color:var(--red)}
+footer{padding:18px 26px 30px;border-top:1px solid var(--line);color:var(--dim);font-size:12px;line-height:1.6}
+footer .mono{font-family:var(--mono);font-size:11px}
+.klabel{font-family:var(--mono);color:var(--cyan)}
+
+/* ---- bins: drawer fill map ---- */
+#fillwrap{padding:10px 14px 14px;overflow-x:auto}
+#fillmap{display:block;margin:0 auto;max-width:100%;touch-action:none;cursor:crosshair}
+#fillmap .cell{fill:var(--panel2);stroke:var(--line);stroke-width:1}
+#fillmap .cell.free:hover{fill:rgba(79,195,232,.14)}
+#fillmap .bin{stroke:var(--cyan);stroke-width:2;fill:rgba(79,195,232,.20);cursor:pointer}
+#fillmap .bin.sel{fill:rgba(79,195,232,.42);stroke-width:3}
+#fillmap .bin.clash{stroke:var(--red);fill:rgba(255,107,107,.28)}
+#fillmap .drag{stroke:var(--cyan);stroke-width:2;stroke-dasharray:5 4;fill:rgba(79,195,232,.16);pointer-events:none}
+#fillmap .drag.bad{stroke:var(--red);fill:rgba(255,107,107,.22)}
+#fillmap text{font-family:var(--mono);pointer-events:none}
+#fillmap .blabel{fill:var(--ink);font-size:12px;font-weight:600}
+#fillmap .bsub{fill:var(--dim);font-size:9.5px}
+/* a half-size bin's size, when it does not fit across in the usual type */
+#fillmap .bsize{fill:var(--ink);font-size:9.5px;font-weight:600}
+.covbar{height:7px;border-radius:4px;background:var(--panel2);overflow:hidden;margin:8px 14px 0}
+.covbar i{display:block;height:100%;background:var(--cyan)}
+#fillmap .cell.dead{fill:#171d24;stroke:#222a33}
+#fillmap .ghostbin{fill:none;stroke:var(--dim);stroke-width:1.5;stroke-dasharray:4 4;opacity:.7}
+/* Half steps: a dashed line through the middle of every cell, under the bins, faint
+   enough that the cells still read as cells. */
+#fillmap .midline{fill:none;stroke:var(--dim);stroke-width:1;stroke-dasharray:3 4;opacity:.5;pointer-events:none}
+/* On a phone the layer tabs and the Steps switch share a row above the map; the switch
+   drops to a row of its own only when the tabs need the room. On a wider window the
+   switch is on the card's heading row instead (placeSteps), and the tabs have the row.
+   #stepWhy, under the map, is the reason a place was refused.
+   On a row of their own the tabs may shrink, and their labels wrap, as they did before
+   the switch: held at the width of every label in a line, they ran off the card, and
+   off the screen, on a phone from four layers at 320 px wide and six at 390. */
+.maptools{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.maptools #layerTabs{flex:1 1 auto}
+.steps{display:flex;align-items:center;gap:8px}
+.steps .seg button{flex:none;padding:7px 12px}
+/* The map card's heading row: the heading, and on a wider window the switch beside it,
+   not in it (placeSteps). The row carries the line under the heading, so that it runs
+   under both. The switch is shorter than the heading, so the row is no taller than it
+   was: a full-size switch made it 52 px where it is 35, and at 1366 × 768 the map has
+   no height to give. Its buttons are 24 px, a comfortable target for a mouse; a phone,
+   which needs 40 px, keeps the switch on the tabs' row.
+   The title is never cut: drawMap keeps the card as wide as the whole title on one
+   line, the switch and the padding between, 290 to 310 px in the fonts tried, and the
+   map's own width where that is more. The title was let give way, with an ellipsis, so that the row
+   never made the card wider than the map, and every narrow drawer, and a 7-column one
+   on a window short enough to bring the map to its 40 px cells, showed "DRAWER LAYO…".
+   The 6 px after the title is what lets that 7-column map, 280 px wide, hold the row in
+   the wider DejaVu Sans; at 10 it was 3 px short. The ellipsis stays only for a column
+   narrower than the row, which a window wide enough to pair the map never has.
+   The word "Steps" is for screen readers only up here, where it still names the pair
+   of buttons. Shown, it ran on from the title as if one heading ("Drawer layout
+   Steps"), and it needed 41 px more; the buttons say what they switch. */
+#s-layout > .layouthead{display:flex;align-items:center;border-bottom:1px solid var(--line)}
+#s-layout > .layouthead > h3{display:block;flex:0 1 auto;min-width:0;padding-right:6px;
+  border-bottom:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#s-layout > .layouthead > .steps{flex:none;margin:0 14px 0 auto;white-space:nowrap}
+#s-layout > .layouthead .seg button{padding:4px 6px;min-height:24px;font-size:11px}
+#s-layout > .layouthead #stepsLabel{position:absolute;width:1px;height:1px;overflow:hidden;
+  clip-path:inset(50%)}
+/* #stepWhy says its reason on the front marker's line, covering the marker until the
+   next press on the map: drawMap counts one line under the map, so a reason arriving
+   neither pushes the coverage bar below the window nor makes the map change size under
+   the pointer. Empty, it is transparent and the marker shows through.
+   One line and no more, whatever it is given. Above the bar and out of the flow, a
+   reason that wrapped did not push anything down but grew over the bar instead, and
+   off the bottom of a 1366 × 768 window: the carved-shape sentence did both before it
+   was given a line of its own length (SHAPE_DROPPED_MAP). The reasons said here fit a
+   320 px phone; one that ever does not is cut short, with an ellipsis, rather than let
+   loose over the bar, and a screen reader still hears all of it. */
+.mapfoot{position:relative}
+#stepWhy{position:absolute;left:0;right:0;top:0;min-height:100%;padding:2px 14px 0;
+  text-align:center;color:var(--red);background:var(--panel);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#stepWhy:empty{background:none}
+#sizeWhy{color:var(--red)}
+#sizeWhy:not(:empty){margin-top:6px}
+
+/* ---- cross-tool navigation ---- */
+header nav{display:flex;gap:6px;margin-top:14px}
+header .quickstart{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px}
+header .quickstart span{font-size:11.5px;color:var(--dim);max-width:52ch}
+/* Already designing one bin, so the way in is noise -- the way OUT is what the focus bar
+   is for. Hidden by the same class that hides everything else focus takes away. */
+body.binfocus header .quickstart{display:none}
+header nav a{font-family:var(--mono);font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;
+  padding:7px 15px;border:1px solid var(--line);border-radius:6px;color:var(--dim);
+  text-decoration:none;background:var(--panel2);transition:color .12s,border-color .12s}
+header nav a:hover{color:var(--ink);border-color:var(--dim)}
+header nav a.on{background:var(--cyan);color:#0c1116;border-color:var(--cyan);font-weight:700}
+header nav a.on:hover{color:#0c1116}
+#fillmap .grip{fill:var(--cyan);stroke:#0c1116;stroke-width:1.5;cursor:nwse-resize}
+#fillmap .bin.sel{cursor:move}
+#fillmap .bwarn{fill:var(--amber);font-size:15px;font-weight:700}
+#fillmap .bnote{fill:var(--cyan);font-size:9px;opacity:.85}
+
+/* ---- prose pages ---- */
+article.doc{max-width:760px;margin:0 auto;padding:26px 22px 70px;line-height:1.62}
+article.doc p{margin:0 0 15px;color:var(--ink)}
+article.doc .lede{font-size:16px;color:var(--ink)}
+article.doc h2{font-size:19px;margin:34px 0 12px;letter-spacing:.01em}
+article.doc h3{font-size:14.5px;margin:22px 0 6px;color:var(--cyan)}
+article.doc ul{margin:0 0 15px 20px}
+article.doc li{margin-bottom:8px}
+article.doc strong{color:#fff}
+article.doc em{color:var(--dim);font-style:italic}
+article.doc .calc{font-family:var(--mono);background:var(--panel);border:1px solid var(--line);
+  border-radius:6px;padding:12px 14px;text-align:center;font-size:13px}
+article.doc table.doc{width:100%;border-collapse:collapse;margin:0 0 18px}
+article.doc table.doc th,article.doc table.doc td{padding:7px 12px;text-align:left;font-size:13px;
+  border-bottom:1px solid var(--line)}
+article.doc table.doc th{color:var(--dim);font-weight:500;font-size:11px;letter-spacing:.08em;
+  text-transform:uppercase}
+article.doc table.doc td{font-family:var(--mono)}
+article.doc .cta{margin-top:34px;padding-top:18px;border-top:1px solid var(--line);font-size:14px}
+
+/* The drawer map moved out of the settings rail and into the stage, where it is the
+   primary working surface. `.body` is scoped to section.p, so re-state it for a card. */
+.stagecard .body{padding:10px 14px 14px;display:grid;gap:9px}
+.stagecard #fillwrap{padding:12px 14px 4px}
+/* Map beside the 3D view. The grid is usually portrait, so the map never uses the
+   full stage width on its own — and you want to watch the result while drawing. */
+.stagetop{display:grid;grid-template-columns:auto minmax(340px,1fr);gap:14px;
+  align-items:stretch;   /* stretch, so the shorter card does not leave dead space */
+  margin-bottom:14px}    /* its cards give up their own margin, so the row keeps one */
+@media(max-width:1280px){.stagetop{grid-template-columns:1fr}}
+.stagetop > .stagecard{margin-bottom:0;display:flex;flex-direction:column}
+/* The preview's height.
+   It was a fixed 380 px wherever it was not stretched beside a map, which was too
+   short on a tall window and, on Baseplates, sat under the cut map below the fold.
+   Now it comes from the space there is:
+     - beside the map (.paired, which DF.stageRow sets with the columns) the row
+       decides: the 3D view takes whatever height the taller card sets, rather than
+       leaving a hole. flex-basis 0 so it is the MAP card that sets the row — a preview
+       that brought its own height would stretch the map's card into an empty slab;
+     - alone in the row (under the map, or the whole row in single-bin focus) it is
+       the stage you can see, --room, less its card's heading and a little of the next
+       card showing, so scrolling to it shows all of it. 420 is the floor it always had.
+   :not(.expanded) because the expanded preview's own height is set by an equally
+   specific rule earlier in the sheet, and these would otherwise win it back. */
+.stagetop #threewrap{flex:1 1 auto;min-height:420px}
+.stagetop #threewrap:not(.expanded){height:clamp(420px,calc(var(--room,520px) - 58px),1400px)}
+/* --pmin (DF.pairColumns) is the floor that stops a wide column and a short map card
+   making the preview a letterbox: never more than 2.5 times as wide as it is tall. */
+.stagetop.paired #threewrap:not(.expanded){flex-basis:0;height:auto;
+  min-height:max(420px,var(--pmin,0px))}
+/* A wide drawer's map needs the whole stage; the 3D view drops beneath it. */
+.stagetop.wide{grid-template-columns:1fr}
+
+/* Form controls in a stage card. The stage is as wide as the window less the rail,
+   and a .row or .row3 shares all of it out: at 3440 px the print plan's three number
+   fields were about a thousand pixels each, for values like "4". A row stops at a
+   width that still reads as one line of settings, and a field on its own stops well
+   short of the stage, wherever the next one put it. */
+.stagecard .row,.stagecard .row3{max-width:720px}
+.stagecard input:not([type=checkbox]),.stagecard select{max-width:480px}
+
+/* ---- very wide stages -----------------------------------------------------
+   Past 2400 px the stage has room for a third column, and it was spending it on
+   width nothing could use: tables and forms stretched three thousand pixels and the
+   print plan sat a screen below a preview you could not see it beside. So everything
+   after the map-and-preview row — print plan, pieces and export on Baseplates; the
+   bins to print, print plan and export on Bins — moves into a column beside it, all
+   in view at once, and the row keeps the main column, capped at 2400 px and centred,
+   so a 5120 window gets a margin rather than a preview the width of a room.
+   The row spans every grid row and the last of them is 1fr: an item spanning a
+   flexible track gives its height to that track alone, so the tall row cannot push
+   the cards beside it apart. Eight auto rows is room for eight cards; there are three.
+   With nothing left below the row, a preview beside the map may also take the whole
+   visible height of the stage instead of matching the map card. DF.stageRow measures
+   the row itself, which is the main column here, so the maps size to it unchanged. */
+@media(min-width:2400px){
+  .stage{display:grid;grid-template-columns:minmax(0,2400px) clamp(440px,24vw,720px);
+    grid-template-rows:repeat(8,auto) 1fr;column-gap:14px;justify-content:center;
+    align-items:start}
+  .stage > .stagetop{grid-column:1;grid-row:1 / -1;margin-bottom:0}
+  .stage > .stagecard{grid-column:2}
+  .stagetop.paired #threewrap:not(.expanded){
+    min-height:max(420px,var(--pmin,0px),calc(var(--room,520px) - 58px))}
+}
+
+/* Hover tooltip for the 3D view, and stop the map's labels being text-selected
+   mid-drag — dragging a bin should move it, not highlight its caption. */
+#tip{position:fixed;display:none;z-index:50;pointer-events:none;
+  background:var(--panel);border:1px solid var(--cyan);border-radius:5px;
+  padding:5px 9px;font-size:12px;color:var(--ink);white-space:nowrap;
+  box-shadow:0 4px 14px rgba(0,0,0,.5)}
+#fillmap,#fillmap text{user-select:none;-webkit-user-select:none}
+#threewrap{user-select:none;-webkit-user-select:none}
+
+/* ---- tip jar ----
+   The dismiss button used to sit inside the link. Interactive content inside an <a>
+   is invalid, and although Chrome happens to do the useful thing with it, a validator
+   is right to reject it and nothing guarantees the next engine agrees. The panel is a
+   plain box now, holding the link and the button as siblings. */
+/* This has to come with the display below, and it is not belt and braces. The UA hides
+   [hidden] with `display:none`, but that is a UA rule and ANY author `display` beats it
+   — so `.kofi{display:flex}` quietly un-hid the panel again. Dismissing the tip jar has
+   never worked: the button wrote the preference and the panel stayed exactly where it
+   was, on that load and on every load after, because the boot path sets the same
+   attribute. Found while restructuring the markup, not by anyone reading the CSS. */
+.kofi[hidden]{display:none}
+.kofi{position:fixed;right:16px;bottom:16px;z-index:60;display:flex;align-items:center;gap:4px;
+  background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--amber);
+  border-radius:8px;padding:9px 10px 9px 12px;color:var(--ink);
+  box-shadow:0 6px 20px rgba(0,0,0,.45);transition:border-color .15s,transform .15s}
+.kofi:hover{border-color:var(--amber);transform:translateY(-1px)}
+.kofi>a{display:flex;align-items:center;gap:10px;text-decoration:none;color:inherit}
+.kofi>a:focus-visible,.kofi>button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px;
+  border-radius:4px}
+.kofi .cup{font-size:17px;line-height:1}
+.kofi b{display:block;font-size:12.5px;font-weight:600}
+.kofi i{display:block;font-size:10.5px;color:var(--dim);font-style:normal;margin-top:1px}
+.kofi button{background:none;border:none;color:var(--dim);font-size:17px;line-height:1;
+  cursor:pointer;padding:0 2px;margin-left:2px}
+.kofi button:hover{color:var(--ink)}
+@media(max-width:640px){.kofi i{display:none}}
+/* Clearance under the tip jar. It is fixed, so at some scroll offset it will always be
+   over something — that is the cost of a fixed panel and the reason it is dismissible.
+   What this fixes is the end of a scroller, where content had nowhere left to go and
+   was covered permanently: at 1440 the last lines of the export explainer, at 390 the
+   footer. Only while the panel is actually on screen, so a visitor who dismissed it
+   does not get a strip of dead space instead. */
+.kofi-on .rail{padding-bottom:104px}
+.kofi-on .stage{padding-bottom:124px}
+.kofi-on footer{padding-bottom:94px}
+.kofi-on article.doc{padding-bottom:134px}
+#fillmap .cellpart{rx:0;stroke:none}
+#fillmap .binedge{stroke:var(--cyan);stroke-width:2;stroke-linecap:round;pointer-events:none}
+#fillmap .bin.sel.cellpart{stroke:none}
+
+/* ---- download dialog ------------------------------------------------------
+   Downloading is one action taken once, at the end. As a panel it sat in the page
+   the whole time you were designing, competing for attention with the thing being
+   designed — and on both tools it had grown to five or six buttons whose names were
+   the only clue to what came out of them. It is a dialog now, and its job is to
+   confirm what you are about to get before you get it: the design, whether it fits
+   the printer you configured, and every file by name. */
+.exportbar{padding:12px 14px 14px;display:grid;gap:9px}
+/* Copying the link sits beside the download rather than inside the dialog. Sharing is
+   not downloading, and the design lives only in that link — neither tool writes it to
+   the address bar — so burying the one way to get it inside something titled "Download
+   your baseplate" made it unfindable for the job it is actually for. */
+.exportrow{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+button.act.big{font-size:15px;padding:14px 20px;min-width:250px}
+
+/* The reset zeroes every margin, which for a modal dialog means the browser's own
+   centring is gone and it pins to the top-left. margin:auto puts it back.
+   display lives on [open] only — an author `display` on the bare element would beat
+   the UA's `dialog:not([open]){display:none}` and the dialog would never be shut. */
+dialog.sheet{margin:auto;border:1px solid var(--line);border-radius:10px;padding:0;
+  background:var(--panel);color:var(--ink);font-family:var(--sans);font-size:14px;
+  width:min(600px,calc(100vw - 20px));max-height:calc(100dvh - 36px);overflow:hidden;
+  box-shadow:0 18px 50px rgba(0,0,0,.6)}
+dialog.sheet[open]{display:flex;flex-direction:column}
+dialog.sheet::backdrop{background:rgba(8,11,15,.72)}
+.sheethead{display:flex;align-items:center;gap:10px;padding:13px 14px;flex:none;
+  border-bottom:1px solid var(--line)}
+.sheethead h2{font-size:15px;font-weight:600;letter-spacing:.02em}
+.sheethead button{margin-left:auto;background:none;border:1px solid transparent;color:var(--dim);
+  font-size:20px;line-height:1;cursor:pointer;border-radius:6px;min-width:40px;min-height:40px}
+.sheethead button:hover{color:var(--ink);border-color:var(--line)}
+/* flex:none on every child matters: the file list hides its own overflow, so its
+   min-content height is zero, and inside a height-limited box that let the browser
+   squash the list — the dialog looked like it simply stopped listing files halfway
+   down. Children keep their height and the body scrolls instead. */
+.sheetbody{padding:13px 14px 16px;display:flex;flex-direction:column;gap:11px;overflow-y:auto}
+.sheetbody > *{flex:none}
+/* what the design is */
+.exsum{font-family:var(--mono);font-size:12.5px;line-height:1.55;background:var(--panel2);
+  border:1px solid var(--line);border-radius:6px;padding:10px 12px;white-space:pre-line}
+/* whether it fits, stated plainly rather than left to a table of "fits / TOO BIG" */
+.exfit{display:flex;gap:9px;font-size:13px;line-height:1.5;border-radius:6px;padding:10px 12px;
+  border:1px solid var(--line)}
+.exfit::before{font-weight:700;flex:none}
+.exfit.ok{background:rgba(79,195,232,.07);border-color:rgba(79,195,232,.4)}
+.exfit.ok::before{content:"✓";color:var(--cyan)}
+.exfit.bad{background:rgba(232,123,106,.09);border-color:rgba(232,123,106,.5)}
+.exfit.bad::before{content:"✕";color:var(--red)}
+.exfit.wait::before{content:"…";color:var(--dim)}
+/* the file list: 1px gaps over the border colour make the rules, so a row can carry
+   its own background without a second border rule per side */
+.exfiles{display:grid;gap:1px;background:var(--line);border:1px solid var(--line);
+  border-radius:7px;overflow:hidden}
+.exgroup{background:var(--panel2);padding:7px 12px;font-size:11.5px;letter-spacing:.12em;
+  text-transform:uppercase;color:var(--dim)}
+.exrow{background:var(--panel);display:grid;grid-template-columns:1fr auto;gap:12px;
+  align-items:center;padding:9px 12px}
+.exrow .nm{font-size:13px}
+.exrow .meta{display:block;font-family:var(--mono);font-size:11.5px;color:var(--dim);margin-top:3px}
+.exrow button{white-space:nowrap}
+.exnote{font-size:12px;color:var(--dim);line-height:1.5}
+
+/* ---- small screens --------------------------------------------------------
+   Measured at 375 px, most of this interface was 11 px text and 31 px controls —
+   readable on a desktop monitor at arm's length, not on a phone in a workshop. Text
+   goes to 12 px or more and every control to a 40 px target. Scoped to the width
+   where the layout is already one column, so the desktop rail keeps its density. */
+@media(max-width:980px){
+  header .privacy{font-size:12px}
+  /* The button says what it does; the sentence beside it is a desktop luxury. On a phone
+     it wrapped to three lines of 11.5px text, which failed the 12px floor this block
+     exists to enforce AND pushed the drawer map below the fold -- the exact regression
+     on-screen.spec.js was written to catch. The way in stays; only the gloss goes. */
+  header .quickstart span{display:none}
+  header nav a{font-size:12px;padding:0 16px;min-height:40px;display:flex;align-items:center}
+  section.p>h2{font-size:12px;padding:13px}
+  /* the padding is the button's when there is one, or the tap target is the text only.
+     min-height is restated because `all:unset` above resets it more specifically than
+     the blanket control rule further down this block can. */
+  section.p>h2.ph{padding:0}
+  section.p>h2.ph>button{padding:13px;min-height:44px}
+  section.p>h2 .n{font-size:12px}
+  .stagecard h3{font-size:12px}
+  .stagecard h3 .tail{font-size:12px}
+  label.f{font-size:12px}
+  .hint{font-size:12px}
+  /* A 40 px target without a 40 px line: the padding makes the box a finger can hit and the
+     equal negative margin takes it back out of the layout, so the sentence it ends does
+     not open a gap above and below itself. */
+  .hint button.more{padding:11px 8px;margin:-11px -8px}
+  .tog{font-size:13px;min-height:40px}
+  /* every control a finger has to hit */
+  input,select,button{min-height:40px}
+  input,select{padding:9px 10px}
+  .seg button{font-size:13px}
+  button.ghost,a.ghost{font-size:13px}
+  a.ghost{min-height:40px}
+  table.pieces th{font-size:12px}
+  table.pieces td{font-size:13px}
+  table.pieces button{font-size:12px;padding:5px 12px}
+  /* Six columns of piece detail do not fit a phone. Tightening the gutters gets most
+     of the way; the scroll is the honest fallback, because the alternative is what was
+     happening before — the last column, which holds the STL button, silently cut off
+     at the edge of the card with no way to reach it. */
+  table.pieces th,table.pieces td{padding:8px 8px}
+  .stagecard table.pieces{display:block;overflow-x:auto}
+  /* the guides have tables of their own, under a different class, and they were the
+     one place 11 px text survived this pass */
+  article.doc table.doc th{font-size:12px}
+  article.doc table.doc th,article.doc table.doc td{padding:7px 8px}
+  article.doc table.doc{display:block;overflow-x:auto}
+  #warnings .w{font-size:12.5px}
+  #status{font-size:12px}
+  #threehint{font-size:12px}
+  /* Stacked, the window is the room, and a preview the height of a phone screen is a
+     screen's worth of page to scroll past (the canvas has to let a finger scroll the
+     page, so it is never trapped there, but it is still a long way). It stays at the
+     floor; Expand is the way to see it big. */
+  .stagetop #threewrap:not(.expanded){height:420px}
+  .previewbtn,.fitbtn{font-size:13px;min-height:40px}
+  footer{font-size:13px}
+  footer .mono{font-size:12px}
+  .kofi b{font-size:13px}
+  .kofi i{font-size:12px}
+  .kofi button{min-width:40px;font-size:20px}
+  .exrow .nm{font-size:13.5px}
+  .exrow .meta{font-size:12px}
+  .exgroup{font-size:12px}
+  .exsum{font-size:12.5px}
+  .exnote{font-size:12.5px}
+  .exportrow{flex-direction:column;align-items:stretch}
+  button.act.big{width:100%}
+  /* the toggle switch itself stays 36×20 — the whole .tog label is the target, and
+     it is the label that had to grow */
+  .tog input{min-height:20px}
+}
+
+/* ---- the phone's section bar ----------------------------------------------
+   Stacked, the page is one long column, and the bar keeps Settings, Map, Preview and
+   Export a tap away at the top of the screen (chrome.js does the jumping). Not shown
+   side by side, where everything it jumps to is already in view.
+   It is fixed, not sticky, and only comes down once the header has scrolled away
+   (chrome.js watches the header and sets .on). A sticky bar sits in the flow, and its
+   44 px came straight off the first screen: on a first visit the bins page then showed
+   about 94 px of the drawer map, under the 120 the first-screen test asks for. While the
+   header is in view there is nothing to jump past anyway. It is moved off the top rather
+   than hidden, so it stays in the Tab order, and focus inside it brings it down.
+   The scroll padding is the bar's height, so nothing the page scrolls to — a jump, a
+   skip link, a field Tab lands on — ends up underneath it. */
+.jumpbar{display:none}
+@media(max-width:980px){
+  .jumpbar{display:flex;gap:6px;position:fixed;top:0;left:0;right:0;z-index:40;
+    padding:6px 10px;background:var(--bg);border-bottom:1px solid var(--line);
+    transform:translateY(-100%);transition:transform .15s}
+  .jumpbar.on,.jumpbar:focus-within{transform:none}
+  .jumpbar button{flex:1 1 0;min-width:0;background:var(--panel2);color:var(--ink);
+    border:1px solid var(--line);border-radius:6px;font:inherit;font-size:13px;cursor:pointer}
+  .jumpbar button:focus-visible{outline:2px solid var(--cyan);outline-offset:-2px}
+  /* only where there is a bar: the guide pages share this stylesheet and have none, and
+     there it stopped the skip link, and whatever Tab scrolled to, 60 px short of the top
+     of the window to clear a bar that is not on the page */
+  html:has(#jumpbar){scroll-padding-top:60px}
+  /* in single-bin mode there is no drawer map, and a carve grid only while carving */
+  body.binfocus:not(.focuscarve) #jumpMap{display:none}
+}
+
+/* ---- the bin sheet (bins page, phone) ---------------------------------------
+   Selecting a bin opens panel 03, and stacked, panel 03 is about 1,500 px of settings
+   ABOVE the map: every edit was a scroll up to change it and a scroll down to see what it
+   did. So on a phone, with a bin selected, the panel leaves the column and becomes a
+   sheet over the foot of the screen, with the map above it still in reach — drag, tap,
+   resize, carve — and the sheet's own contents scrolling inside it. Its header still
+   folds it down to a bar; the X lets go of the selection, which is what puts it away.
+   bins/ui.js sets body.binsheet whenever a bin is selected outside single-bin mode,
+   at every width; only these rules make anything of it, so the desktop is unchanged.
+   The page gets the sheet's height as padding at its foot, or the last of it (the
+   footer, the download) could never be scrolled clear. */
+#binSheetClose{display:none}
+@media(max-width:980px){
+  body.binsheet{padding-bottom:min(50dvh,520px)}
+  body.binsheet:has(#s-bin.closed){padding-bottom:64px}
+  /* And the same height kept clear of whatever the browser scrolls to. Tab brings what it
+     lands on only just inside the window, and with the sheet up the foot of the window is
+     the sheet: measured in the October 2026 review, every one of the 25 stops after it —
+     Checks, the layer tabs, Fill and Clear, the downloads, the footer — was focused out of
+     sight underneath. On the root, because the page is what scrolls; the 8 px is room for
+     the focus ring. */
+  html:has(body.binsheet){scroll-padding-bottom:calc(min(50dvh,520px) + 8px)}
+  html:has(body.binsheet #s-bin.closed){scroll-padding-bottom:72px}
+  /* The tip jar is fixed to the same corner, a layer under the sheet (60 to its 66), so it
+     was there for Tab to reach and not there to be seen; lifted above the sheet it would sit
+     on the map, which is what the sheet keeps clear. It waits while the sheet is up, and
+     comes back when the sheet goes. */
+  body.binsheet .kofi{display:none}
+  body.binsheet #s-bin{position:fixed;left:0;right:0;bottom:0;z-index:66;margin:0;
+    display:flex;flex-direction:column;max-height:min(50dvh,520px);
+    border-radius:14px 14px 0 0;border-bottom:0;box-shadow:0 -12px 32px rgba(0,0,0,.55);
+    animation:sheetup .16s ease-out}
+  /* the handle: says "this came up from below" without being a control of its own */
+  body.binsheet #s-bin::before{content:"";position:absolute;top:5px;left:50%;width:36px;
+    height:4px;margin-left:-18px;border-radius:2px;background:var(--line);pointer-events:none}
+  body.binsheet #s-bin>h2{flex:none}
+  body.binsheet #s-bin>h2>button{padding-right:56px}
+  body.binsheet #s-bin>.body{overflow-y:auto;overscroll-behavior:contain;min-height:0;
+    padding-bottom:max(13px,env(safe-area-inset-bottom))}
+  body.binsheet #binSheetClose{display:flex;align-items:center;justify-content:center;
+    position:absolute;top:2px;right:6px;min-width:44px;min-height:44px;
+    background:none;border:1px solid transparent;border-radius:6px;color:var(--dim);
+    font-size:22px;line-height:1;cursor:pointer}
+  body.binsheet #binSheetClose:hover{color:var(--ink);border-color:var(--line)}
+  body.binsheet #binSheetClose:focus-visible{outline:2px solid var(--cyan);outline-offset:-2px}
+}
+@keyframes sheetup{from{transform:translateY(100%)}}
+/* On paper. A page printed is narrower than 980 px, so it gets the phone's layout, and a
+   box fixed to the window is printed on every page, over whatever that page has there: the
+   bar, once the header had scrolled away, and the sheet with its bin's settings. Both are
+   ways round a screen, with nothing to read on paper, so neither is printed, nor the room
+   the sheet keeps at the page's foot. Printed wider the panel is the rail's, and stays. */
+@media print and (max-width:980px){
+  .jumpbar,body.binsheet #s-bin{display:none}
+  body.binsheet,body.binsheet:has(#s-bin.closed){padding-bottom:0}
+}
+
+/* ---- reduced motion -------------------------------------------------------
+   Every transition on the site, in one place, at the end of the file. It has to be
+   the end: a media query adds no specificity, so a block sitting above the rules it
+   cancels loses the cascade to them and does nothing — which is how this came to
+   cover only the scrollbar thumb while the caret, the toggle knob and the tip jar
+   kept animating. Nothing here is load-bearing; they are all short cues, so turning
+   them off costs the interface nothing and the state each one signals is still
+   carried by colour, position and aria-expanded. */
+@media(prefers-reduced-motion:reduce){
+  ::-webkit-scrollbar-thumb,
+  header nav a,
+  section.p>h2 .caret,
+  .tog input,
+  .tog input::after,
+  .skip,
+  .kofi,
+  .jumpbar{transition:none}
+  .kofi:hover{transform:none}
+  body.binsheet #s-bin{animation:none}
+}
+
+/* ---- single-bin focus (bins page) ---------------------------------------
+   Everything focus mode hides is listed HERE, once, and switched by one class on
+   <body>. It was tempting to do it in readControls() beside the other visibility
+   work, and that is exactly the mistake: that function already makes twenty-five
+   show/hide decisions, and a mode whose restore is twenty-five assignments in the
+   other direction is a mode that eventually half-restores. A class cannot forget
+   half its rules. body.previewlock set the precedent.
+
+   The bins page owns these ids; on the baseplates page the selectors simply match
+   nothing, which costs it a few bytes and no behaviour. */
+/* Off the screen, still in the accessibility tree — the same trick .skip uses to sit
+   out of the way until it is wanted. */
+.offscreen{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+#focusbar{display:none}
+body.binfocus #focusbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;
+  grid-column:1/-1;padding:10px 16px;border-bottom:1px solid var(--line);
+  background:var(--panel2)}
+body.binfocus #focusbar .fbwhat{display:flex;gap:9px;align-items:baseline;
+  font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+body.binfocus #focusbar .fbwhat b{font-family:var(--mono);font-size:13px;color:var(--cyan);
+  letter-spacing:0;text-transform:none}
+body.binfocus #focusbar .fbwhat span{font-family:var(--mono);font-size:11px;color:var(--dim);
+  letter-spacing:0;text-transform:none}
+body.binfocus #focusbar .fbacts{display:flex;gap:8px;margin-left:auto;flex-wrap:wrap}
+/* On a phone .app is a flex column and the stage is ordered below the rail, so an
+   unordered bar would land under forty controls — past the point of being an exit. */
+@media(max-width:980px){body.binfocus #focusbar{order:0}}
+
+/* A loose bin has no place in a drawer, so the controls that talk about one go: where
+   it sits, whether it has been printed, and the way "back" to somewhere it never was. */
+#scratchAdd,#scratchDrop,#scratchWhy,#scratchTarget{display:none}
+body.binscratch #scratchTarget{display:flex;gap:8px;align-items:center;flex-basis:100%;flex-wrap:wrap}
+body.binscratch #scratchTarget label{font-size:11px;color:var(--dim)}
+body.binscratch #focusExit{display:none}
+body.binscratch #scratchAdd,body.binscratch #scratchDrop{display:inline-block}
+body.binscratch #scratchWhy{display:block;flex-basis:100%;font-size:11px;color:var(--dim)}
+body.binscratch #scratchWhy.no{color:var(--red)}
+body.binscratch #doneRow,body.binscratch #doneHint,body.binscratch #splitFit,
+body.binscratch #splitHint{display:none}
+
+/* What the drawer owns, and focus therefore does not show. */
+body.binfocus #s-drawer,
+body.binfocus #s-layout,
+body.binfocus #applyAll,
+body.binfocus #markAllDone,
+body.binfocus #markNoneDone,
+body.binfocus .cardhead .tog.inline{display:none}
+
+/* The map card is gone, so the preview takes the whole stage. This has to beat the
+   inline grid-template-columns drawMap() writes — see applyFocus(), which clears it. */
+body.binfocus .stagetop{grid-template-columns:1fr}
+#s-focuscarve{display:none}
+body.binfocus.focuscarve #s-focuscarve{display:flex;flex-direction:column}
+body.binfocus.focuscarve .stagetop{grid-template-columns:auto minmax(340px,1fr)}
+@media(max-width:1280px){body.binfocus.focuscarve .stagetop{grid-template-columns:1fr}}
+#focusmapwrap{padding:12px 14px 4px;overflow-x:auto;display:flex;justify-content:center}
+#focusmap .fcell{fill:var(--panel2);stroke:var(--line);stroke-width:1;cursor:pointer}
+#focusmap .fcell.on{fill:var(--cyan);fill-opacity:.30;stroke:var(--cyan)}
+#focusmap .fcell.on:hover{fill-opacity:.46}
+#focusmap .fcell.off:hover{fill:var(--cyan);fill-opacity:.12}
+/* A gap the drawer cannot give back: another bin is on that cell now. Saying so with
+   a cursor and a colour beats a click that silently does nothing. */
+#focusmap .fcell.blocked{fill:var(--panel);stroke-dasharray:3 3;cursor:not-allowed}
+#focusmap .fcell:focus-visible{outline:2px solid var(--cyan);outline-offset:-2px}
+</style>
+</head>
+<body>
+<a class="skip" href="#doc">Skip to the page</a>
+<header>
+  <h1>DRAWER<span class="tm">FORGE</span> <span class="tm" style="opacity:.55">· PAGE NOT FOUND</span></h1>
+  <p>There is no page at this address.</p>
+  <div class="privacy">runs entirely in your browser — nothing is uploaded, no account, no tracking</div>
+  <nav>
+    <a href="https://drawerforge.co.uk/">Baseplates</a>
+    <a href="https://drawerforge.co.uk/bins/">Bins</a>
+    <a href="https://drawerforge.co.uk/guide/">Guide</a>
+  </nav>
+</header>
+
+<main id="doc" tabindex="-1"><article class="doc">
+
+<p class="lede">The link may be old, or mistyped. These are the places it was probably
+meant to go.</p>
+
+<ul>
+  <li><a href="https://drawerforge.co.uk/">Baseplates</a> — size a baseplate to your
+  drawer and split it for your print bed.</li>
+  <li><a href="https://drawerforge.co.uk/bins/">Bins</a> — lay out the bins that fill the
+  drawer.</li>
+  <li><a href="https://drawerforge.co.uk/guide/">Guide</a> — measuring a drawer, joints,
+  bin heights and stacking, with common questions.</li>
+</ul>
+
+</article></main>
+
+<footer>
+  <div><b>Drawerforge</b> is free and open. <a href="https://github.com/Oliver-Johnson/DrawerForge" rel="noopener">Source code</a> and <a href="https://github.com/Oliver-Johnson/DrawerForge/issues" rel="noopener">issues</a> on GitHub.</div>
+</footer>
+</body>
+</html>

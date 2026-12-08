@@ -198,6 +198,11 @@ function subresources(html, out) {
    then everything those pages load, then the app's icons and the manifest. `read(rel)`
    returns the bytes of a file by its path from the root. */
 function precache(pages, read) {
+  /* An unlisted page (the 404 page) is not cached: it is the host's answer to an address
+     with no page, and a worker that held it would answer a mistyped address offline with
+     a page saying the site is missing. Filtered here rather than in the callers because
+     this file asks nothing of the others (ci-sim.js copies it into a folder alone). */
+  pages = pages.filter((p) => !p.unlisted);
   const assets = new Set();
   for (const p of pages) for (const r of subresources(String(read(p.out)), p.out)) assets.add(r);
   for (const i of ICONS) assets.add(i.src);

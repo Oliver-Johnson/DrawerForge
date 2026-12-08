@@ -16,7 +16,9 @@ const fs = require('fs');
 const path = require('path');
 const idx = require('../tools/indexnow.js');
 const seo = require('../tools/seo.js');
-const pages = require('../tools/manifest.js');
+const allPages = require('../tools/manifest.js');
+// the pages a crawler is sent to; an unlisted page (the 404 page) is not one
+const pages = allPages.filter((p) => !p.unlisted);
 
 const ROOT = path.join(__dirname, '..');
 let bad = 0;
@@ -85,6 +87,9 @@ check('a Windows-style path still matches',
       idx.urlsFor([pages[1].out.replace(/\//g, '\\')]).length === 1);
 check('every page in the manifest is reachable by a change to itself',
       pages.every((p) => idx.urlsFor([p.out]).length === 1));
+check('a change to the 404 page submits nothing',
+      allPages.filter((p) => p.unlisted).every((p) => idx.urlsFor([p.out]).length === 0),
+      'it is not a page a crawler should be told about');
 
 console.log(bad ? `\n${bad} PROBLEM${bad === 1 ? '' : 'S'}` : '\nIndexNow can submit');
 process.exit(bad ? 1 : 0);
