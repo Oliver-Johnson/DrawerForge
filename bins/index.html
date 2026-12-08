@@ -64,6 +64,10 @@ try {
      background, and a select's dropdown opens white in the middle of the tool. */
   color-scheme:dark;
   --bg:#171c22; --panel:#1f262e; --panel2:#242c35; --line:#2c353f;
+  /* The outline of a field. --line is a divider, 1.1:1 against the panel it sits on, and a
+     text box outlined in it has no edge a low-vision visitor can find. This is 3.1:1 against
+     the field and 3.4:1 against the panel, the 3:1 WCAG asks of the edge of a control. */
+  --field-edge:#697887;
   --ink:#e9eef4; --dim:#8b98a5; --cyan:#4fc3e8; --amber:#e8b34f; --red:#e87b6a;
   --mono:ui-monospace,'SF Mono','Cascadia Code',Consolas,Menlo,monospace;
   --sans:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
@@ -333,7 +337,7 @@ label.f b{font-weight:500}
 /* toggles under one name, which reads as a field's does: the bins page's finger slots */
 .togs{display:grid;gap:6px}
 .togs>b{font-size:12px;font-weight:500;color:var(--dim)}
-input,select{background:var(--panel2);border:1px solid var(--line);color:var(--ink);
+input,select{background:var(--panel2);border:1px solid var(--field-edge);color:var(--ink);
   border-radius:5px;padding:7px 8px;font-family:var(--mono);font-size:13px;width:100%}
 input:focus,select:focus{outline:1px solid var(--cyan);border-color:var(--cyan)}
 select{font-family:var(--sans)}
@@ -445,6 +449,9 @@ table.pieces button{padding:5px 10px;font-size:12px}
 #warnings .w:last-child{border-bottom:none}
 #warnings .w::before{content:"⚠";color:var(--amber)}
 #warnings .w.err::before{content:"✕";color:var(--red)}
+/* Something to know rather than something wrong (an empty drawer), so not the warning sign;
+   the variation selector keeps the glyph a plain mark and not a coloured emoji. */
+#warnings .w.info::before{content:"\2139\FE0E";color:var(--dim)}
 footer{padding:18px 26px 30px;border-top:1px solid var(--line);color:var(--dim);font-size:12px;line-height:1.6}
 footer .mono{font-family:var(--mono);font-size:11px}
 .klabel{font-family:var(--mono);color:var(--cyan)}
@@ -452,7 +459,7 @@ footer .mono{font-family:var(--mono);font-size:11px}
 /* ---- bins: drawer fill map ---- */
 #fillwrap{padding:10px 14px 14px;overflow-x:auto}
 #fillmap{display:block;margin:0 auto;max-width:100%;touch-action:none;cursor:crosshair}
-#fillmap .cell{fill:var(--panel2);stroke:var(--line);stroke-width:1}
+#fillmap .cell{fill:var(--panel2);stroke:var(--field-edge);stroke-width:1}
 #fillmap .cell.free:hover{fill:rgba(79,195,232,.14)}
 #fillmap .bin{stroke:var(--cyan);stroke-width:2;fill:rgba(79,195,232,.20);cursor:pointer}
 #fillmap .bin.sel{fill:rgba(79,195,232,.42);stroke-width:3}
@@ -1224,12 +1231,12 @@ body.binfocus.focuscarve .stagetop{grid-template-columns:auto minmax(340px,1fr)}
          The length takes any step: it shows the height built to the hundredth, and a
          step of 0.5 made most of those figures ones the browser called invalid, and had
          the arrow keys snap to the next half instead of stepping from what is there.
-         The menu is "Entered as", not "in": beside "Inside depth (in)" that read as the
-         inch unit. -->
+         The menu is "Height unit", not "in" or "Entered as": beside "Inside depth (in)" "in"
+         read as the inch unit, and "Entered as" did not say what it chose between. -->
     <div class="row">
       <label class="f" id="hUnitsRow"><b>Height (7 mm units)</b><input id="hUnits" type="number" step="1" min="1" max="285" value="3"></label>
       <label class="f" id="hMmRow" style="display:none"><b id="hMmLabel">Height overall (mm)</b><input id="hMm" type="number" step="any" min="0" max="2000"></label>
-      <label class="f"><b>Entered as</b><select id="hMode" aria-label="Height entered as">
+      <label class="f"><b>Height unit</b><select id="hMode" aria-label="Height unit">
         <option value="units">7 mm units</option>
         <option value="overall">overall mm</option>
         <option value="inside">inside depth</option>
@@ -1247,8 +1254,11 @@ body.binfocus.focuscarve .stagetop{grid-template-columns:auto minmax(340px,1fr)}
       <label class="f"><b>Floor thickness (mm)</b><input id="floorT" type="number" step="0.1" min="0" value="1.2"></label>
     </div>
     <div class="row" id="divRow">
-      <label class="f"><b>Dividers across</b><input id="divX" type="number" step="1" min="0" value="0"></label>
-      <label class="f"><b>Dividers along</b><input id="divY" type="number" step="1" min="0" value="0"></label>
+      <!-- Counted the way a person walks the bin: divX is how many dividers you cross going from the
+           left of the bin to its right (each stands at one place along the width), divY from the
+           front to the back. "Across" and "along" did not say which way a divider ran. -->
+      <label class="f"><b>Dividers (left to right)</b><input id="divX" type="number" step="1" min="0" value="0"></label>
+      <label class="f"><b>Dividers (front to back)</b><input id="divY" type="number" step="1" min="0" value="0"></label>
     </div>
     <div class="hint" id="divHint">Dividers are counts of walls, not compartments — 1 divider makes 2 compartments.</div>
     <!-- Holes across the floor, built into the bin, for things that stand up in it. The
@@ -15716,7 +15726,12 @@ function readControls() {
      behind a click that nothing asks you to make. */
   if (nSel && !hadSelection) setPanel('s-bin', true);
   hadSelection = nSel > 0;
-  $('fillSize').textContent = `${state.u}×${state.v}`;
+  /* The size Fill the rest will use. It takes the selection away and then reads the fields,
+     which with a bin selected hold that bin's size, so that is the size it fills with;
+     state.u × state.v is the next bin drawn's, and only the answer with nothing selected.
+     Written from state alone, it named 1×1 over a 2×2 that Fill then filled the drawer with. */
+  const fillWith = selBin || state;
+  $('fillSize').textContent = `${fillWith.u}×${fillWith.v}`;
   $('delLayer').style.display = layers.length > 1 ? '' : 'none';
   /* The cell fields are a second way to say the drawer size, so they follow it —
      except while they are being typed into, where rewriting the value under the
@@ -17085,6 +17100,22 @@ function binIssues(b, k, claims) {
   if (b.screws && !b.solid && builtFloorT(b) > b.floorT)
     out.push({ note: true, t: `has screw holes, so its floor is built ${builtFloorT(b)} mm thick rather than ` +
       `${b.floorT} mm, to keep a skin over the end of each hole` });
+  /* A bin of one cell stands on one foot that fills its floor. With two or more feet there
+     is a V-shaped channel between each pair, and over it the floor is the only plastic: the
+     slab the engine builds from BLOAT under the feet's tops to BLOAT over the floor's, which
+     measured on the mesh is 0.2 mm at a floor of 0 or 0.1, 0.4 at 0.3 and 1.3 at the default
+     1.2. Under three 0.2 mm layers of that can tear or print as a slit, and the floor field
+     takes 0, so a note, as for the thin wall: it prints. Said once for all the bins with the
+     same floor (warnings). */
+  if (!b.solid && builtFloorT(b) < 0.5 && binFeet(binCfg(b)).length > 1) {
+    const floor = +builtFloorT(b).toFixed(2);
+    const seam = +(floorTop(binCfg(b)) - (SPEC.footH - BLOAT) + BLOAT).toFixed(2);
+    out.push({ note: true, group: `thin-floor:${floor}`,
+      t: `has a ${floor} mm floor, so between its feet it is only ${seam} mm of plastic, under three 0.2 mm layers, ` +
+         'and the seams there may print as a slit',
+      many: (n, names) => `${n} bins have a ${floor} mm floor, so between their feet they are only ${seam} mm of ` +
+        `plastic, under three 0.2 mm layers, and the seams there may print as a slit: ${names}` });
+  }
   /* Past the stacking lip's base a thicker wall buys nothing at the top edge — the lip
      already stands on it — and every tenth of a millimetre comes out of the inside on
      both sides. Worth saying, because the inside is what the bin is for; not a fault,
@@ -17557,8 +17588,9 @@ function warnings() {
       `${named.slice(0, -1).join(', ')} and ${named[named.length - 1]}`) + '.'));
   }
 
+  // information, not a warning: an empty drawer is where everyone starts (`info`, drawWarnings)
   if (!allBins().length)
-    out.push({ t: 'No bins yet. Drag across the map to place one, or use "Fill the rest".' });
+    out.push({ info: true, t: 'No bins yet. Drag across the map to place one, or use "Fill the rest".' });
   return out;
 }
 /* Where the checks are said, and how loudly.
@@ -17591,7 +17623,7 @@ function drawWarnings() {
   const w = warnings();
   const errs = w.filter((x) => x.err);
   $('warnings').replaceChildren(...(w.length
-    ? w.map((x) => checkLine(x.t, `w${x.err ? ' err' : ''}`))
+    ? w.map((x) => checkLine(x.t, `w${x.err ? ' err' : ''}${x.info ? ' info' : ''}`))
     /* 'Layout' is the drawer's word. Focus is looking at one bin, and a loose one
        has no layout at all to be sound. */
     : [Object.assign(document.createElement('div'), { className: 'hint', textContent: focusedAllClear() })]));
@@ -18253,8 +18285,7 @@ function addLooseParts(b) {
   if (!partMat) {
     /* A colour of their own, so a divider lying beside the bin does not read as part of
        it. Lambert like the bin, not wireframe: the point is to judge a real shape. */
-    partMat = new THREE.MeshLambertMaterial({ color: 0xb9c6d4, side: THREE.DoubleSide,
-                                              flatShading: true });
+    partMat = new THREE.MeshLambertMaterial({ color: 0xb9c6d4, side: THREE.DoubleSide });
   }
   const binD = b.v * SPEC.pitch, binTop = b.hUnits * SPEC.unitH + LIP_H;
 
@@ -18465,7 +18496,7 @@ function drawScene() {
     const b = fBin();
     group.add(plateOf(b.u * SPEC.pitch, b.v * SPEC.pitch));
     if (!matCache[cur]) matCache[cur] = new THREE.MeshLambertMaterial({
-      color: MATS[cur % MATS.length], side: THREE.DoubleSide, flatShading: true });
+      color: MATS[cur % MATS.length], side: THREE.DoubleSide });
     /* Fading is about what is stacked ABOVE the layer being edited. Nothing is stacked
        here, so the material has to be put back to solid — it is cached per layer and
        would otherwise arrive still carrying the transparency the drawer view gave it,
@@ -18485,7 +18516,7 @@ function drawScene() {
 
   layers.forEach((L, k) => {
     if (!matCache[k]) matCache[k] = new THREE.MeshLambertMaterial({
-      color: MATS[k % MATS.length], side: THREE.DoubleSide, flatShading: true });
+      color: MATS[k % MATS.length], side: THREE.DoubleSide });
     /* Fade anything stacked above the layer being edited, so it stops hiding the one
        you are working on. Updated every draw: the material is cached per layer, and
        baking this in at creation meant switching layers changed nothing. */

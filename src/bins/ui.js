@@ -1709,7 +1709,12 @@ function readControls() {
      behind a click that nothing asks you to make. */
   if (nSel && !hadSelection) setPanel('s-bin', true);
   hadSelection = nSel > 0;
-  $('fillSize').textContent = `${state.u}×${state.v}`;
+  /* The size Fill the rest will use. It takes the selection away and then reads the fields,
+     which with a bin selected hold that bin's size, so that is the size it fills with;
+     state.u × state.v is the next bin drawn's, and only the answer with nothing selected.
+     Written from state alone, it named 1×1 over a 2×2 that Fill then filled the drawer with. */
+  const fillWith = selBin || state;
+  $('fillSize').textContent = `${fillWith.u}×${fillWith.v}`;
   $('delLayer').style.display = layers.length > 1 ? '' : 'none';
   /* The cell fields are a second way to say the drawer size, so they follow it —
      except while they are being typed into, where rewriting the value under the
@@ -3078,6 +3083,22 @@ function binIssues(b, k, claims) {
   if (b.screws && !b.solid && builtFloorT(b) > b.floorT)
     out.push({ note: true, t: `has screw holes, so its floor is built ${builtFloorT(b)} mm thick rather than ` +
       `${b.floorT} mm, to keep a skin over the end of each hole` });
+  /* A bin of one cell stands on one foot that fills its floor. With two or more feet there
+     is a V-shaped channel between each pair, and over it the floor is the only plastic: the
+     slab the engine builds from BLOAT under the feet's tops to BLOAT over the floor's, which
+     measured on the mesh is 0.2 mm at a floor of 0 or 0.1, 0.4 at 0.3 and 1.3 at the default
+     1.2. Under three 0.2 mm layers of that can tear or print as a slit, and the floor field
+     takes 0, so a note, as for the thin wall: it prints. Said once for all the bins with the
+     same floor (warnings). */
+  if (!b.solid && builtFloorT(b) < 0.5 && binFeet(binCfg(b)).length > 1) {
+    const floor = +builtFloorT(b).toFixed(2);
+    const seam = +(floorTop(binCfg(b)) - (SPEC.footH - BLOAT) + BLOAT).toFixed(2);
+    out.push({ note: true, group: `thin-floor:${floor}`,
+      t: `has a ${floor} mm floor, so between its feet it is only ${seam} mm of plastic, under three 0.2 mm layers, ` +
+         'and the seams there may print as a slit',
+      many: (n, names) => `${n} bins have a ${floor} mm floor, so between their feet they are only ${seam} mm of ` +
+        `plastic, under three 0.2 mm layers, and the seams there may print as a slit: ${names}` });
+  }
   /* Past the stacking lip's base a thicker wall buys nothing at the top edge — the lip
      already stands on it — and every tenth of a millimetre comes out of the inside on
      both sides. Worth saying, because the inside is what the bin is for; not a fault,
@@ -3550,8 +3571,9 @@ function warnings() {
       `${named.slice(0, -1).join(', ')} and ${named[named.length - 1]}`) + '.'));
   }
 
+  // information, not a warning: an empty drawer is where everyone starts (`info`, drawWarnings)
   if (!allBins().length)
-    out.push({ t: 'No bins yet. Drag across the map to place one, or use "Fill the rest".' });
+    out.push({ info: true, t: 'No bins yet. Drag across the map to place one, or use "Fill the rest".' });
   return out;
 }
 /* Where the checks are said, and how loudly.
@@ -3584,7 +3606,7 @@ function drawWarnings() {
   const w = warnings();
   const errs = w.filter((x) => x.err);
   $('warnings').replaceChildren(...(w.length
-    ? w.map((x) => checkLine(x.t, `w${x.err ? ' err' : ''}`))
+    ? w.map((x) => checkLine(x.t, `w${x.err ? ' err' : ''}${x.info ? ' info' : ''}`))
     /* 'Layout' is the drawer's word. Focus is looking at one bin, and a loose one
        has no layout at all to be sound. */
     : [Object.assign(document.createElement('div'), { className: 'hint', textContent: focusedAllClear() })]));
@@ -4246,8 +4268,7 @@ function addLooseParts(b) {
   if (!partMat) {
     /* A colour of their own, so a divider lying beside the bin does not read as part of
        it. Lambert like the bin, not wireframe: the point is to judge a real shape. */
-    partMat = new THREE.MeshLambertMaterial({ color: 0xb9c6d4, side: THREE.DoubleSide,
-                                              flatShading: true });
+    partMat = new THREE.MeshLambertMaterial({ color: 0xb9c6d4, side: THREE.DoubleSide });
   }
   const binD = b.v * SPEC.pitch, binTop = b.hUnits * SPEC.unitH + LIP_H;
 
@@ -4458,7 +4479,7 @@ function drawScene() {
     const b = fBin();
     group.add(plateOf(b.u * SPEC.pitch, b.v * SPEC.pitch));
     if (!matCache[cur]) matCache[cur] = new THREE.MeshLambertMaterial({
-      color: MATS[cur % MATS.length], side: THREE.DoubleSide, flatShading: true });
+      color: MATS[cur % MATS.length], side: THREE.DoubleSide });
     /* Fading is about what is stacked ABOVE the layer being edited. Nothing is stacked
        here, so the material has to be put back to solid — it is cached per layer and
        would otherwise arrive still carrying the transparency the drawer view gave it,
@@ -4478,7 +4499,7 @@ function drawScene() {
 
   layers.forEach((L, k) => {
     if (!matCache[k]) matCache[k] = new THREE.MeshLambertMaterial({
-      color: MATS[k % MATS.length], side: THREE.DoubleSide, flatShading: true });
+      color: MATS[k % MATS.length], side: THREE.DoubleSide });
     /* Fade anything stacked above the layer being edited, so it stops hiding the one
        you are working on. Updated every draw: the material is cached per layer, and
        baking this in at creation meant switching layers changed nothing. */

@@ -273,12 +273,12 @@ try {
          The length takes any step: it shows the height built to the hundredth, and a
          step of 0.5 made most of those figures ones the browser called invalid, and had
          the arrow keys snap to the next half instead of stepping from what is there.
-         The menu is "Entered as", not "in": beside "Inside depth (in)" that read as the
-         inch unit. -->
+         The menu is "Height unit", not "in" or "Entered as": beside "Inside depth (in)" "in"
+         read as the inch unit, and "Entered as" did not say what it chose between. -->
     <div class="row">
       <label class="f" id="hUnitsRow"><b>Height (7 mm units)</b><input id="hUnits" type="number" step="1" min="1" max="285" value="3"></label>
       <label class="f" id="hMmRow" style="display:none"><b id="hMmLabel">Height overall (mm)</b><input id="hMm" type="number" step="any" min="0" max="2000"></label>
-      <label class="f"><b>Entered as</b><select id="hMode" aria-label="Height entered as">
+      <label class="f"><b>Height unit</b><select id="hMode" aria-label="Height unit">
         <option value="units">7 mm units</option>
         <option value="overall">overall mm</option>
         <option value="inside">inside depth</option>
@@ -296,8 +296,11 @@ try {
       <label class="f"><b>Floor thickness (mm)</b><input id="floorT" type="number" step="0.1" min="0" value="1.2"></label>
     </div>
     <div class="row" id="divRow">
-      <label class="f"><b>Dividers across</b><input id="divX" type="number" step="1" min="0" value="0"></label>
-      <label class="f"><b>Dividers along</b><input id="divY" type="number" step="1" min="0" value="0"></label>
+      <!-- Counted the way a person walks the bin: divX is how many dividers you cross going from the
+           left of the bin to its right (each stands at one place along the width), divY from the
+           front to the back. "Across" and "along" did not say which way a divider ran. -->
+      <label class="f"><b>Dividers (left to right)</b><input id="divX" type="number" step="1" min="0" value="0"></label>
+      <label class="f"><b>Dividers (front to back)</b><input id="divY" type="number" step="1" min="0" value="0"></label>
     </div>
     <div class="hint" id="divHint">Dividers are counts of walls, not compartments — 1 divider makes 2 compartments.</div>
     <!-- Holes across the floor, built into the bin, for things that stand up in it. The
