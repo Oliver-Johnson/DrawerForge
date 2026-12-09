@@ -411,7 +411,7 @@ replacement for it. It cannot see folds (§5a), and the designs known to leak (#
 pinned as a quarantine in `test/plate-audit.js`, which fails if one grows and again when
 one is fixed. The five wall-key designs of #89 and #95 that folded, or used edges four
 times, came off that list fixed (§6, the line face and the last cut taken again) and are
-held there to building closed and unfolded.
+held there to building closed and unfolded, in the mesh and in the STL read back.
 
 Corner bosses are built only on an open underside (`cornerBosses`). A floor under the
 sockets, a key housed in the floor (2.8 mm), the puzzle's lobes (2.6) or Extra floor,
@@ -1326,6 +1326,25 @@ currently installed):
   shell that is cut again need not last. And only where the fold would last: a face
   turned over that `unfoldFinished` lays out leaves the piece as it was, and so its bytes.
 
+  The first form of this put those faces back and left them so, and the file a user
+  downloads paid for it. A face put back whole is a face that was fanned because it has a
+  straight run, and the cut taken again leaves most of them untouched: out of the repair
+  as clean faces, whole, they reached the finished piece, and `polysToTriangles` fanned
+  each from its first corner, where the straight run makes triangles with no area (the
+  contract at "back to polygons" in `healCsgSeams`). The mesh's counts leave those out, as
+  `test/orientation.js` does; float32 gives each a direction, and the STL read back had
+  132, 73 and 95 folds at 39.5, 42.5 and 45.3 mm where the mesh had none, and main's file
+  none. So each face `unfanned` puts back has a plane of its own (`WHOLE`), which every
+  split carries to its pieces, and `healCsgSeams` counts a face on one as mended: one the
+  cut leaves untouched is fanned from its average again, into the triangles it had, and a
+  piece of one is laid out as any mended face is. At 45.3 mm the strip itself is crossed
+  into two four-cornered pieces with no straight run, and goes out whole; at 39.13 mm its
+  piece has three corners on one line and is fanned from its average. And the retry is
+  kept only if the file is no worse than the cut it replaces, either: no more folds with
+  its corners in float32, as `stlBinary` writes them (`foldsIn` with `written`), and no
+  more triangles with no area (`flatIn`). The audit holds the five to the same, on each
+  piece's STL read back; the first form fails four of them there.
+
   It is another tree as well, and that redraws a lottery the fan has no part in: a wall
   puzzle key put in from above at loose tolerance, where the socket's cone crosses the
   cup (#89, 39.5 mm with the 11.2 mm magnet at its cap, and 42.5 mm with 5.8 mm, the same
@@ -1351,11 +1370,17 @@ currently installed):
   or with edges used four times outside the bosses; this has 71, the 34 it fixes all
   folds or four-use edges of these kinds (16 of the #89 bowtie and puzzle keys, 18 by
   the #95 bosses), and builds other bytes for exactly those 34 (29 distinct; 9 by the
-  line rule, 20 by `refold`). No design is worse in any count, and no design that is
-  clean on main changes a byte. What is left in those sets is open, the corner
-  pockets' leaks at small pitches, or folded somewhere else: a 3.2 mm magnet from beneath
-  under a wall bowtie at 37.5 mm folds on its pocket's own wall, 3 a piece on main and
-  here.
+  line rule, 20 by `refold`). No design is worse in the mesh's counts, and no design that
+  is clean on main changes a byte. Read back from the file, the first form was worse;
+  over the 40 designs this changes in that sweep and a review's (4,523 more), main's STL
+  files have 149 folds, the first form's 606, with 487 triangles with no area to main's
+  40, and these 98 and 40, no piece with more of either than on main. The 98 are main's
+  own kind, which this leaves alone: a mended face, dented, whose first corner is in line
+  with two others it is fanned to (a wall puzzle key at 39.13 mm reads back with 2 folds
+  in each of three pieces from one each, A2 5 on main). What is left in those sets is
+  open, the corner pockets' leaks at small pitches, or folded somewhere else: a 3.2 mm
+  magnet from beneath under a wall bowtie at 37.5 mm folds on its pocket's own wall, 3 a
+  piece on main and here.
 - **A weld that never settles is three points, not a loop.** Three cut lines that cross a
   face within a couple of microns of one point leave a triangle a couple of microns on a
   side there. Each corner is just over `VTOL` from the other two, so the collapse keeps all

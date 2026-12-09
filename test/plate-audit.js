@@ -3774,8 +3774,26 @@ console.log('\nopen edges, as the page counts them after a build, and the design
     for (const c of uses.values()) if (c % 2) open++; else if (c !== 2) four++;
     return { open, four };
   };
+  /* The file as stlBinary writes it, read back: every corner in float32, as a slicer has
+     it. A triangle with no area has no direction in the mesh, and the fold test leaves it
+     out; in float32 it takes one, and can read back as a fold where the mesh has none
+     (see refold in buildPiece, and π/252 in docs/ENGINE.md). */
+  const readBack = (polys) => {
+    const dv = new DataView(G.stlBinary(polys, 'p')), tris = [];
+    for (let i = 0, n = dv.getUint32(80, true); i < n; i++) {
+      const at = (k) => [0, 4, 8].map((o) => dv.getFloat32(84 + i * 50 + 12 + k * 12 + o, true));
+      tris.push({ verts: [at(0), at(1), at(2)] });
+    }
+    return tris;
+  };
+  // the triangles polysToTriangles makes with no area to speak of (healCsgSeams' sound test)
+  const flatTris = (polys) => G.polysToTriangles(polys).filter(([a, b, c]) => {
+    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    return Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) < 1e-9;
+  }).length;
   let disagree = 0;
-  // every piece of a design, each with its open edges as the page counts them and as checked
+  /* every piece of a design, each with its open edges as the page counts them and as checked,
+     and the same counts on its file read back */
   const measure = (over) => {
     const r = buildAll(over);
     return r.L.pieces.map((pc, i) => {
@@ -3784,7 +3802,10 @@ console.log('\nopen edges, as the page counts them after a build, and the design
         disagree++;
         console.log(`    ${pc.id}: openEdges says ${open}, the edges counted as strings ${u.open}   FAIL`);
       }
-      return { id: pc.id, open: u.open, four: u.four, folds: o.folds, wind: o.wind, inverted: o.inverted.length };
+      const back = readBack(r.pieces[i]), fu = edgeUses(back), fo = checkOrientation(back);
+      return { id: pc.id, open: u.open, four: u.four, folds: o.folds, wind: o.wind, inverted: o.inverted.length,
+        file: { open: fu.open, four: fu.four, folds: fo.folds, wind: fo.wind, inverted: fo.inverted.length },
+        flat: flatTris(r.pieces[i]) };
     });
   };
   const box = (x0) => G.extrudePoly([[x0, 0], [x0 + 1, 0], [x0 + 1, 1], [x0, 1]], 0, 1);
@@ -3876,7 +3897,14 @@ console.log('\nopen edges, as the page counts them after a build, and the design
      cone crosses its cup, at 39.5 and 42.5 mm; and under corner pockets a strip a couple of
      microns wide, fanned, crossed near its middle by a wall key's recess ceiling in a boss
      at 45.3 mm, and by the rim's box (#83) at 39.13 mm. Their own neighbourhoods were swept
-     on main and here; see docs/ENGINE.md. */
+     on main and here; see docs/ENGINE.md.
+       And the same of the file read back (readBack above), with no triangle that has no
+     area: the retry once put faces with a straight run back whole, and its pieces passed
+     the mesh's counts while their files read back with 73 to 132 folds. Where main's own
+     faces leave such a triangle in a piece, its file's folds and those triangles are on
+     file, as [folds read back, triangles with no area] (39.13 mm: one each in A1, A2 and C2,
+     a face whose first corner is in line with two others, in pieces the retry does not
+     reach but A2; A2 read back with 5 folds on main). */
   const FIXED = [
     ['#89: 37.5 mm, wall bowtie from above, 7.8 mm magnet', { pitch: 37.5, drawerW: 150, drawerD: 75, bedW: 90,
       bedD: 400, connector: 'bowtie', keyMount: 'wall', keyInsert: 'top', magnets: true, magnetD: 7.8,
@@ -3893,13 +3921,19 @@ console.log('\nopen edges, as the page counts them after a build, and the design
     ['#95: 39.13 mm, wall puzzle key, 8.2 mm magnet above', { pitch: 39.13, drawerW: 128.59, drawerD: 197.5,
       bedW: 50.07, bedD: 104.52, marginMode: 'auto', connector: 'puzzlekey', keyMount: 'wall', tolerance: 'tight',
       baseMode: 'bosses', magnets: true, magnetD: 8.2, magnetH: 2.4, magnetSide: 'top', outerRadius: 0.89,
-      topCutoff: 0.67 }, { A1: 13, C1: 13, A2: 13, C2: 13 }],
+      topCutoff: 0.67 }, { A1: 13, C1: 13, A2: 13, C2: 13 }, { A1: [2, 1], A2: [2, 1], C2: [2, 1] }],
   ];
-  for (const [name, over, fours] of FIXED) {
+  for (const [name, over, fours, written = {}] of FIXED) {
     const ps = measure(over);
-    const off = ps.filter((p) => p.open || p.folds || p.wind || p.inverted || p.four > (fours[p.id] || 0));
+    const off = ps.filter((p) => {
+      const [folds, flat] = written[p.id] || [0, 0], f = p.file;
+      return p.open || p.folds || p.wind || p.inverted || p.four > (fours[p.id] || 0) ||
+        f.open || f.folds > folds || f.wind || f.inverted || f.four > (fours[p.id] || 0) || p.flat > flat;
+    });
     console.log(`  ${name.padEnd(58)} ${off.length ? `${off.map((p) => `${p.id} ${p.open} open, ` +
-      `${p.four} used four times, ${p.folds} folds, ${p.wind} wound twice`).join('; ')}   FAIL` : 'closed, unfolded'}`);
+      `${p.four} used four times, ${p.folds} folds, ${p.wind} wound twice; read back ${p.file.open} open, ` +
+      `${p.file.folds} folds, ${p.file.wind} wound twice; ${p.flat} with no area`).join('; ')}   FAIL` :
+      'closed, unfolded, and so read back'}`);
     if (off.length) bad++;
   }
   console.log(`  openEdges against the edges counted as strings, every piece above: ${disagree ? `${disagree} DISAGREE` : 'the same'}`);

@@ -1687,10 +1687,24 @@ const VTOL = 2e-3;
    boss's arc corner, under a wall key's recess ceiling at 45.3 mm; a puzzle key's lobe
    3.1 microns from the socket's corner facet, under the rim's box (#83) at 39.13 mm).
    Whole, the face is a strip the plane crosses on its two long sides, 2.6 or 3.1 microns
-   apart, and nothing is welded. */
+   apart, and nothing is welded.
+ *
+   But a face put back whole is the face that was fanned because it has a straight run,
+   and the cut taken again leaves most of them untouched. A face the cut does not touch,
+   and a piece of one it splits, comes out of healCsgSeams as clean, whole, and
+   polysToTriangles fans it from its first corner, where the straight run makes triangles
+   with no area ("back to polygons" in healCsgSeams says why). float32 gives those a
+   direction, so the file a user downloads read back with folds where the mesh had none:
+   132, 73 and 95 at #89's 39.5 and 42.5 mm and #95's 45.3 mm, against none on main. So
+   each face put back whole gets a plane of its own, in WHOLE, and every split carries it
+   to the pieces (splitPolygon); healCsgSeams counts any face on such a plane as mended,
+   and lays it out as it lays out any other: an untouched face fanned from its average
+   again, the same triangles it had, and a piece of one fanned or laid out by the rules
+   there. */
 const FAN_FACES = new WeakMap();
+const WHOLE = new WeakSet();
 // a solid with every face its repair fanned put back as the one face, where all its
-// triangles are still there as they were handed back
+// triangles are still there as they were handed back, each on a plane of its own (WHOLE)
 function unfanned(polys) {
   const have = new Map();
   for (const p of polys) {
@@ -1702,18 +1716,25 @@ function unfanned(polys) {
   for (const p of polys) {
     const f = FAN_FACES.get(p);
     if (!f || have.get(f) !== f.n) out.push(p);
-    else if (!done.has(f)) { done.add(f); out.push({ verts: f.verts, plane: f.plane }); }
+    else if (!done.has(f)) {
+      done.add(f);
+      const plane = { n: f.plane.n, w: f.plane.w };
+      WHOLE.add(plane);
+      out.push({ verts: f.verts, plane });
+    }
   }
   return out;
 }
 /* Coplanar folds, as test/orientation.js counts them: an edge, its ends to a thousandth,
    used by exactly two triangles that lie back to back. For a last cut to ask of itself
-   whether the piece would keep one (see refold in buildPiece). */
-function foldsIn(polys) {
+   whether the piece would keep one (see refold in buildPiece). With `written`, of the
+   triangles as stlBinary writes them, every corner in float32: what a slicer reads. */
+function foldsIn(polys, written) {
   const key = (v) => Math.round(v[0] * 1000) + ',' + Math.round(v[1] * 1000) + ',' + Math.round(v[2] * 1000);
+  const f32 = (v) => [Math.fround(v[0]), Math.fround(v[1]), Math.fround(v[2])];
   const at = new Map();
   for (const p of polys) {
-    const vs = p.verts;
+    const vs = written ? p.verts.map(f32) : p.verts;
     for (let i = 2; i < vs.length; i++) {
       const t = [vs[0], vs[i - 1], vs[i]];
       const x = V.cross(V.sub(t[1], t[0]), V.sub(t[2], t[0])), l = Math.sqrt(V.dot(x, x));
@@ -1727,6 +1748,19 @@ function foldsIn(polys) {
   }
   let n = 0;
   for (const l of at.values()) if (l.length === 2 && l[0] && l[1] && V.dot(l[0], l[1]) < -0.999999) n++;
+  return n;
+}
+/* The triangles polysToTriangles makes with no area to speak of (healCsgSeams' sound
+   test, 1e-9): a face with a straight run fanned from a corner on it. "Back to polygons"
+   in healCsgSeams keeps them out of what it hands back; a last cut taken again (refold)
+   asks it of itself too. */
+function flatIn(polys) {
+  let n = 0;
+  for (const p of polys) {
+    const vs = p.verts;
+    for (let i = 2; i < vs.length; i++)
+      if (V.len(V.cross(V.sub(vs[i - 1], vs[0]), V.sub(vs[i], vs[0]))) < 1e-9) n++;
+  }
   return n;
 }
 
@@ -1817,7 +1851,7 @@ function healCsgSeams(polys, again) {
         if (a !== b) keep.push(a);
       }
       if (keep.length < 3 || retraced(keep)) continue;
-      nf.push(keep); np.push(planes[fi]); dirty.push(moved || keep.length !== f.length);
+      nf.push(keep); np.push(planes[fi]); dirty.push(moved || keep.length !== f.length || WHOLE.has(planes[fi]));
     }
     faces = nf; planes = np;
   }
@@ -5339,7 +5373,11 @@ function buildPiece(cfg, layout, piece, onStatus) {
      test/orientation.js counts it), taken once more as cutAgain takes it, on the solid
      with the faces its own repair fanned from their average put back whole (unfanned,
      beside healCsgSeams). Kept if that comes out closed with nothing turned over and no
-     fold; otherwise `r` stands. The fan is what folds in the two #95 designs this is for:
+     fold, and if the file would be no worse for it: no more folds once its corners are
+     float32, as stlBinary writes them, and no more triangles with no area, than `r` has
+     (foldsIn, flatIn). Otherwise `r` stands. The mesh alone passed a retried cut that
+     left faces with a straight run whole, which read back from the file with up to 132
+     folds (see unfanned). The fan is what folds in the two #95 designs this is for:
      a strip a couple of microns wide, crossed near its average by a horizontal plane of
      the last cut, which none of cutAgain's tries moves. It is a different tree as well, so
      it also redraws the lottery a cup put in from above draws in the socket's cone, where
@@ -5349,12 +5387,16 @@ function buildPiece(cfg, layout, piece, onStatus) {
      where the fold would last, since a turned face that unfoldFinished lays out leaves the
      finished piece as it was, and so its bytes. */
   const refold = (solid, cut, r) => {
-    if (!r.turned || !foldsIn(unfoldFinished(clampZ(r, 0)))) return r;
+    if (!r.turned) return r;
+    const was = unfoldFinished(clampZ(r, 0));
+    if (!foldsIn(was)) return r;
     const whole = unfanned(solid);
     if (whole === solid) return r;
     let again;
     try { again = cutAgain(whole, cut, csgSubtract(whole, cut)); } catch (e) { return r; }
-    return again.open || again.turned || foldsIn(unfoldFinished(clampZ(again, 0))) ? r : again;
+    if (again.open || again.turned) return r;
+    const now = unfoldFinished(clampZ(again, 0));
+    return foldsIn(now) || foldsIn(now, true) > foldsIn(was, true) || flatIn(now) > flatIn(was) ? r : again;
   };
   /* Two cells' regions overlap by a BLOAT, and a joint's cutter on the line between them (a
    * key on a cell junction, say) is cut out of both. A batch's BSP splits each cutter's
