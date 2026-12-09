@@ -410,8 +410,9 @@ corner-pocket plate would be one nobody reads. It is a net under the audit, not 
 replacement for it. It cannot see folds (§5a), and the designs known to leak (#95) are
 pinned as a quarantine in `test/plate-audit.js`, which fails if one grows and again when
 one is fixed. The five wall-key designs of #89 and #95 that folded, or used edges four
-times, came off that list fixed (§6, the line face and the last cut taken again) and are
-held there to building closed and unfolded, in the mesh and in the STL read back.
+times, came off that list fixed (§6, the line face and the last cut taken again), and so
+did #95's pocket roof at 42 mm (§6, a cutter open before it cuts anything); they are held
+there to building closed and unfolded, in the mesh and in the STL read back.
 
 Corner bosses are built only on an open underside (`cornerBosses`). A floor under the
 sockets, a key housed in the floor (2.8 mm), the puzzle's lobes (2.6) or Extra floor,
@@ -1072,7 +1073,8 @@ currently installed):
   2.58 mm under a 4.34 mm head, from beneath at 42 mm) all 98 shanks that were open
   close, and of 2,851 heads under a 6 × 2 magnet from beneath with a 3 mm hole 3 deep,
   570 of 571; the 3.909 mm head's 12 open edges are on the magnet pocket's roof, 2 mm up,
-  not on the bottom face, so it is not refanned. A design with a cell refanned takes
+  not on the bottom face, so it is not refanned (the cutter itself was open there; see
+  "A cutter can be open before it cuts anything" below). A design with a cell refanned takes
   about 10% longer to build (689 such designs, 158 s in all on main, 175 s here).
   A corner boss's top is a cap as well, and is refanned the same way (#91). `extrudePoly`
   fans a convex cap from one corner of its outline (the ear clip takes the ear at its
@@ -1394,6 +1396,46 @@ currently installed):
   open, the corner pockets' leaks at small pitches, or folded somewhere else: a 3.2 mm
   magnet from beneath under a wall bowtie at 37.5 mm folds on its pocket's own wall, 3 a
   piece on main and here.
+- **A cutter can be open before it cuts anything.** `fastenerCutter` unions a site's bores,
+  the magnet's pocket, the counterbore and the shank, into one cutter, and the union is a
+  cut like any other: it can come out open. Then every pocket cut with it is open in the
+  same place, and no try of the cell's cut can close it. A 6 × 2 magnet from beneath over a
+  3 mm hole with a 3.909 mm head 3 deep, at 42 mm (#95), had 12 open edges a cell on the
+  pocket's roof, 2 mm up, three at each site, and all six of the cell's tries left 12: the
+  cutter was open by 3. Unioning the bores in the order they are made, the BSP carries the
+  counterbore's flats and then the shank's across the pocket's roof as lines, and three of
+  them nearly meet there, at r = 3, just inside the pocket's flat (3.022): a flat of the
+  counterbore 1.9545 from the axis, and two flats of the shank 120 degrees apart, which meet
+  at the hole's size. Their crossings are a triangle 2.5 by 12 microns. The weld makes one
+  point of two of its corners, 2.17 microns off the third line, just past `VTOL`, so the
+  T-junction pass does not put it into the edge along that line, and a sliver of roof
+  40 microns long and 2.2 wide is lost. Four of the six other orders of the same three
+  bores close it, and so does the first order with either operand's faces reversed.
+
+  So a union of all three bores that comes out open (healCsgSeams' `open`) is taken again,
+  the screw's two bores first and then the magnet's pocket, and kept if that is closed with
+  nothing turned over; otherwise the first stands. A union that comes out closed is the
+  one it always was, so a design whose cutters close is built as before, to the byte.
+  Scanned on main, cutters alone, at the cell's height and the boss's: 40,000 random ones
+  (magnets 1 to 13 mm, holes 1 to 6, heads 2 to 14 every 0.01, depths, either side) had
+  none open. Round that design, heads every 0.001 mm from 3 to 6.2 under five holes, holes
+  from 1 to 3.8 every 0.001, magnets from 4 to 9 every 0.002 at two thicknesses, and depths
+  from 0.5 to 3.4 every 0.002, 1,871 came out open, every one with the counterbore deeper
+  than the pocket's roof (19 in the heads' scan, 4 in the holes', every magnet from 5.954 to
+  6.176 mm under that head, and every depth past 2 mm), and every one closes so. Swept on d8b19f8
+  and here, every piece's triangles compared to the bit: a third of the designs those open
+  cutters belong to (648, as the issue builds them, on corner pockets, and some on a 2 × 2
+  with a dovetail) were all open on main, 9,816 open edges in all, and all are closed here,
+  with no fold and no edge used four times. A 3.211 mm head, whose cutter is open only at
+  the boss's height, builds closed on a solid floor on main and keeps its bytes. Of 500
+  more round the design (pitch from 40 to 46 mm, heads, holes, magnets and depths, magnet
+  thicknesses, tolerance and rim cutoff, every joint, magnets from above, and random sizes
+  round it), 42 of the 67 open on main close; the 25 left are random sizes at 43 to 48 mm
+  on the 42 mm drawer, open by about 96 edges and folded, on main and here alike, to the
+  byte. The 690 designs whose bytes this changes were all open on main, and of the 3,909
+  designs swept for #95's three open ones (6,780 pieces, 1,138 of them random designs of
+  every joint and mount), none that builds closed on main changes a byte, and none is
+  worse in any count.
 - **A weld that never settles is three points, not a loop.** Three cut lines that cross a
   face within a couple of microns of one point leave a triangle a couple of microns on a
   side there. Each corner is just over `VTOL` from the other two, so the collapse keeps all

@@ -3041,10 +3041,28 @@ const MOUNT_BORE = {
  *
  * Built at the origin so the caller can move one copy to all four corners of every cell
  * instead of unioning 252 times for a drawer-sized plate.
+ *
+ * The union is a cut like any other, and can come out open; then every pocket cut with it
+ * is open in the same place, and no retry of the cell's cut can close it (#95). Unioning
+ * the magnet's pocket with the counterbore and then the shank, the BSP carries each bore's
+ * flats across the pocket's roof as lines, and three can nearly meet there: a 6 x 2 magnet
+ * from beneath over a 3 mm hole with a 3.909 mm head 3 deep, at 42 mm, has a flat of the
+ * counterbore and two flats of the shank 120 degrees apart (which meet at r = 3, the
+ * hole's size, just inside the pocket's flat) crossing in a triangle 2.5 by 12 microns.
+ * The weld makes one point of two of its corners, 2.17 microns off the third line, just
+ * past VTOL, and a sliver of roof 40 microns long goes: 3 open edges a site, 12 a cell,
+ * with every try the cell's cut has. So a union that comes out open is taken again with
+ * the screw's two bores unioned first and then the magnet's pocket, the same solid by
+ * other trees, and kept if that comes out closed with nothing turned over (four of six other
+ * orders of the three bores close that one). A union that comes out closed is the one it always
+ * was, so every design whose cutters close builds as before. In dense scans round that
+ * design (heads every 0.001 mm under five holes, holes, magnets, depths) 1,871 cutters
+ * came out open, all with the counterbore past the pocket's roof, and all close so; 40,000
+ * random cutters had none open.
  */
 function fastenerCutter(cfg, magZ0, magZ1, shankTop) {
-  let cut = null;
-  const add = (c) => { cut = cut ? csgUnion(cut, c) : c; };
+  const parts = [];   // the bores, in the order they are unioned
+  const add = (c) => parts.push(c);
   // each bore as MOUNT_BORE shapes it
   const { magnet, head, hole } = MOUNT_BORE;
   const magnetR = magnet.r(cfg.magnetD);
@@ -3074,7 +3092,12 @@ function fastenerCutter(cfg, magZ0, magZ1, shankTop) {
     // on one of its flats (#74)
     add(turned(cylinder(0, 0, hole.r(cfg.screwHoleD), -0.5, shankTop, hole.sides), t));
   }
-  return cut;
+  const cut = parts.reduce((a, b) => csgUnion(a, b));
+  if (!cut.open || parts.length < 3) return cut;
+  // open: the screw's two bores first, then the magnet's pocket (see above)
+  let again;
+  try { again = csgUnion(parts[0], csgUnion(parts[1], parts[2])); } catch (e) { return cut; }
+  return again.open || again.turned ? cut : again;
 }
 /* Slide a cutter sideways. Unlike transformPolys, which is for export and leaves the
    plane alone because nothing downstream of it reads one, this has to carry the plane

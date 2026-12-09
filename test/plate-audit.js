@@ -3748,9 +3748,9 @@ console.log('\nplates without half cells build the same bytes:');
  * edges wound the same way twice that it has on file, and fails past any of them; and a
  * design that comes out with none of them fails too, as fixed, to be taken off this list
  * (and its issue closed). Their geometry is not attempted here: each is a near-coincidence
- * of its own, the kind #85, #91 and #92 took a pull request each to fix. Five of the eight,
- * the wall keys' folds, have been (#89, #95): they follow the list, held to building closed
- * and unfolded.
+ * of its own, the kind #85, #91 and #92 took a pull request each to fix. Six of the eight,
+ * the wall keys' folds and the 42 mm pocket roof, have been (#89, #95): they follow the
+ * list, held to building closed and unfolded.
  *
  * And for the ones the page now warns about, the advice it gives: one of the rim cutoff, the
  * pitch, or a pocket size that is on, 0.01 mm smaller, has to build every piece with no open
@@ -3837,10 +3837,6 @@ console.log('\nopen edges, as the page counts them after a build, and the design
   /* [issue: what, the link as settings, { piece: [open, used four times, folds, wound twice] }].
      Pieces not named have none of them. */
   const KNOWN = [
-    // the 6 x 2 magnet's pocket roof, 2 mm up, where the 3 mm deep counterbore runs past it
-    ['#95: 42 mm, 6 x 2 magnet, 3 mm hole under a 3.909 head', { pitch: 42, drawerW: 42, drawerD: 42, bedW: 400,
-      bedD: 400, connector: 'none', magnets: true, screws: true, screwHoleD: 3, screwHeadD: 3.909,
-      screwHeadDepth: 3 }, { A1: [12, 0, 0, 0] }],
     // B1's bottom face, at a pocket corner
     ['#95: 35.52 mm, snap, 1 mm magnet, corner pockets', { pitch: 35.52, drawerW: 216.21, drawerD: 108.15,
       mLeft: 1.19, mRight: 1.9, mFront: 0.66, mBack: 0.93, bedW: 172.09, bedD: 72.06, connector: 'snap',
@@ -3886,18 +3882,21 @@ console.log('\nopen edges, as the page counts them after a build, and the design
     console.log(`  ${''.padEnd(58)} 0.01 mm smaller: ${said.join(', ')}${closes ? '' : '   FAIL: the warning\'s advice does not hold'}`);
     if (!closes) bad++;
   }
-  /* Five that were on that list, now closed and unfolded (#89, #95), held to it: each piece
+  /* Six that were on that list, now closed and unfolded (#89, #95), held to it: each piece
      with no open edge, no fold and no edge wound the same way twice, and no edge used four
      times but, with corner pockets, the bosses abutting (as many as on file, no more). A
      wall bowtie put in from above at 37.5 mm left a face within a micron of one line fanned
      from an average in the same thousandth as a corner (healCsgSeams treats it as the line
-     it is now). The others kept a face turned over after every try of a shell's last cut,
+     it is now). The next four kept a face turned over after every try of a shell's last cut,
      which is now taken once more on the shell with the faces its last repair fanned put
      back whole (refold in buildPiece): a puzzle key put in from above where the socket's
      cone crosses its cup, at 39.5 and 42.5 mm; and under corner pockets a strip a couple of
      microns wide, fanned, crossed near its middle by a wall key's recess ceiling in a boss
-     at 45.3 mm, and by the rim's box (#83) at 39.13 mm. Their own neighbourhoods were swept
-     on main and here; see docs/ENGINE.md.
+     at 45.3 mm, and by the rim's box (#83) at 39.13 mm. The sixth was open, at 42 mm, and
+     there the cutter itself was: three flats of the counterbore and the shank, carried
+     across the magnet pocket's roof by the union, nearly met there, and a sliver of roof
+     went (fastenerCutter now unions an open cutter again, the screw's two bores first).
+     Their own neighbourhoods were swept on main and here; see docs/ENGINE.md.
        And the same of the file read back (readBack above), with no triangle that has no
      area: the retry once put faces with a straight run back whole, and its pieces passed
      the mesh's counts while their files read back with 73 to 132 folds. Where main's own
@@ -3922,6 +3921,9 @@ console.log('\nopen edges, as the page counts them after a build, and the design
       bedW: 50.07, bedD: 104.52, marginMode: 'auto', connector: 'puzzlekey', keyMount: 'wall', tolerance: 'tight',
       baseMode: 'bosses', magnets: true, magnetD: 8.2, magnetH: 2.4, magnetSide: 'top', outerRadius: 0.89,
       topCutoff: 0.67 }, { A1: 13, C1: 13, A2: 13, C2: 13 }, { A1: [2, 1], A2: [2, 1], C2: [2, 1] }],
+    ['#95: 42 mm, 6 x 2 magnet, 3 mm hole under a 3.909 head', { pitch: 42, drawerW: 42, drawerD: 42, bedW: 400,
+      bedD: 400, connector: 'none', magnets: true, screws: true, screwHoleD: 3, screwHeadD: 3.909,
+      screwHeadDepth: 3 }, {}],
   ];
   for (const [name, over, fours, written = {}] of FIXED) {
     const ps = measure(over);
