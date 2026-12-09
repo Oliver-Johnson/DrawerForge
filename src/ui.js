@@ -602,13 +602,14 @@ function pieceFits(pc) {
    through them one real CSG at a time with nothing on the page to say it would not
    finish. Both numbers are well past any drawer: MAX_CELLS is a 1.26 m square of grid
    at the spec pitch, MAX_PIECES more separate prints than anyone is going to run.
-   MAX_CELLS is core.js's, because the Fewest plates search has to stop at it too.
+   MAX_CELLS and MAX_PIECES are core.js's, because the Fewest plates search has to stop at
+   them too.
 
    MAX_PIECE_CELLS is the same idea for one piece, which is one synchronous build: the
    bed fields go to 2 m, so a 1260 mm drawer on a "2000 mm bed" was one 900-cell piece,
    22 s with the page frozen and a 189 MB STL at the end. 24 × 24 cells is a metre
    square at the spec pitch — bigger than any printer's bed. */
-const MAX_CELLS = PLATE_MAX_CELLS, MAX_PIECES = 60, MAX_PIECE_CELLS = 576;
+const MAX_CELLS = PLATE_MAX_CELLS, MAX_PIECES = PLATE_MAX_PIECES, MAX_PIECE_CELLS = 576;
 const overCap = () => !!layout &&
   (layout.nx * layout.ny > MAX_CELLS || layout.pieces.length > MAX_PIECES);
 
@@ -2573,7 +2574,8 @@ function saveNow() {
   if (unkept && h !== bootDesc) unkept = false;
   // not a save another tab has moved on from, nor one the boot could not set aside (unkept)
   if (!drawers.isBehind(h) && !unkept) saveLocal(h);
-  try { drawers.wrote(h, linkKeys(h, heldLink)); }   // and into the saved drawer this is, if it is one
+  let both = '';
+  try { both = drawers.wrote(h, linkKeys(h, heldLink)) || ''; }   // and into the saved drawer this is, if it is one
   finally {
     /* Marked as this tab's own, or as someone's link's while the page still holds it as
        it arrived (see ownMark). After the drawer's save, so the mark names the save in the
@@ -2591,6 +2593,10 @@ function saveNow() {
       catch (err) { /* not kept, Back offers nothing: no worse than before */ }
     }
   }
+  /* The drawer kept another tab's changes along with this page's: its design, not this
+     page's, is the one this browser keeps, as it is the one the drawer holds. Kept as the
+     page's own, a visit later came back to a layout no drawer holds, unsaved. */
+  if (both && !unkept) saveLocal(both);
 }
 /* The address as this page last left it: as it arrived, then as each save wrote it. One
    that differs, with a layout in it, is a link gone to over this page, pasted or picked
@@ -2646,12 +2652,16 @@ const drawers = DRAWERS.create({
   owns: (k) => OWNED.has(k) && k !== 'ph',
   design: () => encodeDesc(descriptor()),
   stop: () => { clearTimeout(hashSaveT); hashReady = false; },
+  flush: () => { if (hashReady) saveNow(); },   // the save still waiting lands now
+  busy: () => mapHeld,
   els: {
     name: $('drawerName'), button: $('drawersBtn'), dialog: $('drawersDlg'),
     close: $('drawersClose'), form: $('drawersSaveForm'), input: $('drawersNewName'),
     list: $('drawersList'), now: $('drawersNow'), msg: $('drawersMsg'),
     exportOne: $('drawersExport'), exportAll: $('drawersExportAll'),
     importBtn: $('drawersImportBtn'), importInput: $('drawersImport'),
+    news: $('drawerNews'), newsMsg: $('drawerNewsMsg'), newsOk: $('drawerNewsOk'),
+    newsShow: $('drawerNewsShow'),
   },
 });
 // Hand the drawer across to the bins tool. Only the shared keys travel; the bins
