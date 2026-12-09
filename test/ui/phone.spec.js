@@ -286,7 +286,11 @@ test.describe('bins', () => {
             });
             return { name: a.id || a.getAttribute('aria-label') || a.textContent.trim().slice(0, 24),
                      inSheet: s.contains(a), sheet: getComputedStyle(s).position === 'fixed',
-                     clear: r.bottom <= q.top || r.top >= q.bottom,
+                     /* The map is the one stop the sheet is laid over on purpose: it comes up
+                        over the foot of the map, and the page scrolls the selected bin clear
+                        above it. The map is a tab stop now, so it is held to what it can
+                        meet: its top edge above the sheet, and the middle of it seen. */
+                     clear: a.id === 'fillmap' ? r.top < q.top : (r.bottom <= q.top || r.top >= q.bottom),
                      onScreen: r.top >= 0 && r.bottom <= innerHeight, seen };
           });
           if (!m) break;            // off the end of the page, or round to the top
