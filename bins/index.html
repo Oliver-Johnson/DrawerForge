@@ -156,6 +156,8 @@ a{color:var(--cyan)}
 .restored button{background:none;border:1px solid var(--line);color:var(--cyan);
   border-radius:6px;padding:3px 11px;font:inherit;cursor:pointer}
 .restored button:hover{border-color:var(--cyan)}
+/* As .kofi below: .restored's display beats the UA rule that hides [hidden]. */
+.restored.news[hidden]{display:none}
 /* ---- saved drawers (src/shared-ui/drawers.js) ----
    One control in the header on both tools: the open drawer's name, which opens the list.
    Small on a desktop, and a full 40 px target on a phone, where the blanket control rule
@@ -242,7 +244,7 @@ html.returning header .quickstart span{display:none}
    inside it — three scrollbars, and the bottom of both columns parked below the fold.
 
    No number replaces it. On a tool page the body becomes a grid exactly one window
-   tall: header and banner take what they need, .app takes the rest, and the footer
+   tall: header and banners take what they need, .app takes the rest, and the footer
    sits in a zero-height last row with align-self:start, so it overflows the body
    rather than claiming any of the window — the page still scrolls down to it, by its
    own height and no more. Whatever changes the header (the banner coming and going,
@@ -262,11 +264,12 @@ html.returning header .quickstart span{display:none}
    container, so its automatic minimum height is zero and it fits the row and scrolls
    rather than stretching it. */
 body:has(> .app){display:grid;grid-template-columns:minmax(0,1fr);
-  grid-template-rows:auto auto minmax(420px,1fr) 0;height:100vh;height:100dvh}
+  grid-template-rows:auto auto auto minmax(420px,1fr) 0;height:100vh;height:100dvh}
 body:has(> .app) > header{grid-row:1}
 body:has(> .app) > .restored{grid-row:2}
-body:has(> .app) > .app{grid-row:3}
-body:has(> .app) > footer{grid-row:4;align-self:start}
+body:has(> .app) > .restored.news{grid-row:3}
+body:has(> .app) > .app{grid-row:4}
+body:has(> .app) > footer{grid-row:5;align-self:start}
 .app{display:grid;grid-template-columns:400px 1fr;grid-template-rows:auto minmax(0,1fr);gap:0}
 .app > .rail,.app > .stage{grid-row:2}
 .rail{border-right:1px solid var(--line);padding:14px 16px 40px;overflow-y:auto}
@@ -439,6 +442,7 @@ table.pieces th{color:var(--dim);font-weight:500;font-size:11.5px;letter-spacing
 table.pieces td.mono{font-family:var(--mono)}
 table.pieces .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:7px;vertical-align:-1px}
 table.pieces .bad{color:var(--red)}
+table.pieces .gaps{color:var(--amber);font-size:12px}
 table.pieces button{padding:5px 10px;font-size:12px}
 #warnings{padding:0 14px}
 #warnings .w{font-size:12px;padding:8px 0;border-bottom:1px solid var(--line);display:flex;gap:8px}
@@ -726,6 +730,8 @@ dialog.sheet::backdrop{background:rgba(8,11,15,.72)}
 .exfit.bad{background:rgba(232,123,106,.09);border-color:rgba(232,123,106,.5)}
 .exfit.bad::before{content:"✕";color:var(--red)}
 .exfit.wait::before{content:"…";color:var(--dim)}
+.exfit.warn{background:rgba(232,179,79,.08);border-color:rgba(232,179,79,.45)}
+.exfit.warn::before{content:"⚠";color:var(--amber)}
 /* the file list: 1px gaps over the border colour make the rules, so a row can carry
    its own background without a second border rule per side */
 .exfiles{display:grid;gap:1px;background:var(--line);border:1px solid var(--line);
@@ -1031,6 +1037,14 @@ body.binfocus.focuscarve .stagetop{grid-template-columns:auto minmax(340px,1fr)}
   <span id="setAsideMsg"></span>
   <button type="button" id="putBack" style="display:none">Put my layout back</button>
   <button type="button" id="tryAnyway" style="display:none">Try it anyway</button>
+</div>
+<!-- Shown when another tab saved into the drawer open here: what this tab did about it
+     (src/shared-ui/drawers.js, tell). A row of its own, so it never sits on top of the
+     banner above. -->
+<div id="drawerNews" class="restored news" role="status" hidden>
+  <span id="drawerNewsMsg"></span>
+  <button type="button" id="drawerNewsShow" hidden>Show both</button>
+  <button type="button" id="drawerNewsOk">OK</button>
 </div>
 <!-- Right-click menu for a bin, on the map and in the preview. Built fresh each time
      it opens, because half its entries depend on the bin under the cursor — which layer
@@ -3006,8 +3020,10 @@ function clipToPlate(pts, outline) {
 // ---------- layout ----------
 /* The biggest grid the page will build in one go, a 1.26 m square at the spec pitch. It
    lives here because computeLayout has to honour it too (see the 'plates' split); the
-   page's MAX_CELLS is this number. */
+   page's MAX_CELLS is this number. The most pieces it will build is here for the same
+   reason: Fewest plates must not hand back a split the page then refuses. */
 const PLATE_MAX_CELLS = 900;
+const PLATE_MAX_PIECES = 60;
 /* The range the page accepts for each setting that reaches the geometry with nothing
    else bounding it. They live here, beside the geometry they protect, because
    test/plate-audit.js builds every joint at their ends — a limit the audit cannot read
@@ -6765,6 +6781,49 @@ function checkManifold(polys) {
   return { edges: edges.size, bad, tris: tris.length };
 }
 
+/* How many edges of a mesh are open: used by an odd number of its triangles, which is a
+   gap in the surface. The page asks this of every piece it builds, and asks it rather than
+   checkManifold, which counts every edge not used exactly twice: a plate with corner
+   pockets has dozens used four times by design, where the bosses of neighbouring cells
+   abut (test/plate-audit.js quarantines them by name), and a warning on those would be on
+   every such plate. An edge used four times is two closed shells touching; an edge used
+   once or three times is a hole.
+
+   The edges are keyed exactly as checkManifold keys them, each point to a thousandth, so
+   the two agree on which edges there are. It is a few times quicker, since it runs on
+   every piece the page builds: each point is welded to a number once, and each edge is
+   keyed by its two numbers rather than by a string of six. Two numbers share a key only
+   past 2^26 points, about 80 times the most a piece the page builds can have (576 cells,
+   about 1,500 points a cell with corner pockets, magnets and screws).
+
+   And only a polygon's outline is walked. polysToTriangles fans each polygon from its
+   first point, so every diagonal of the fan is used by the two triangles either side of
+   it and every side of the outline by one: the diagonals never change whether an edge is
+   used an odd number of times, welded points or not, so a set that each side of an
+   outline goes in and out of ends up holding exactly the open edges. A polygon of fewer
+   than three points has no triangle, and no edge. */
+function openEdges(polys) {
+  const ids = new Map();
+  const id = (v) => {
+    const k = Math.round(v[0] * 1000) + ',' + Math.round(v[1] * 1000) + ',' + Math.round(v[2] * 1000);
+    let i = ids.get(k);
+    if (i === undefined) { i = ids.size; ids.set(k, i); }
+    return i;
+  };
+  const odd = new Set();
+  for (const p of polys) {
+    const n = p.verts.length;
+    if (n < 3) continue;
+    const ix = p.verts.map(id);
+    for (let i = 0; i < n; i++) {
+      const a = ix[i], b = ix[(i + 1) % n];
+      const k = a < b ? a * 67108864 + b : b * 67108864 + a;
+      if (odd.has(k)) odd.delete(k); else odd.add(k);
+    }
+  }
+  return odd.size;
+}
+
 // ---------- connector fit sample ----------
 /* Small test strip: N tile pairs with graduated clearance + one key (keyed types).
    Tiles are plain rounded slabs (fast print) with the joint on the mating edges.
@@ -7048,7 +7107,71 @@ function compositions(n, maxPart, maxParts, limit = COMPOSITION_LIMIT) {
   rec(n, []);
   return out;
 }
+/* Fewest plates looks first at splits with at most PLATE_SEARCH_PARTS bands an axis, and
+ * every plan it finds there is the plan it always found. A drawer that needs more bands
+ * than that on an axis — or exactly that many, with the margins tipping the even split
+ * over the bed — has no pattern inside the limit, and the search came back empty: the
+ * balanced split was used instead, which on a long drawer and a small printer is several
+ * plates worse than a split nobody looked for. Only when the first look finds nothing is
+ * the limit lifted.
+ *
+ * That second look is bounded by work rather than by the clock, so a design gives the
+ * same answer on every machine: a trial costs about the square of its pieces (each one is
+ * laid out, then packed against the plates already open), and the budget is what 4000
+ * trials of twenty pieces cost, which is more than the first look ever spends. A drawer
+ * of hundreds of pieces gets a handful of trials.
+ *
+ * It keeps a split only where the page would build it as readily as the balanced one: not
+ * past the pieces the page builds (or more than the balanced split has, where that is
+ * past them already), with no keys that meet where the balanced split's did not, and with
+ * the room the balanced split leaves a magnet or a screw, up to the size asked for. A
+ * design that was refused stays refused, and one that built still builds. Fewer plates
+ * than the balanced split is the whole point, so a split that only ties it is not taken. */
+const PLATE_SEARCH_PARTS = 4;
+const PLATE_SEARCH_WORK = 4000 * 20 * 20;
+/* What a split turned away for its keys or mounting room costs the budget, a piece at a
+   time: about two hundred times what laying out and packing a trial does. Measuring them
+   is that dear, and when every split that beats the best so far is turned away, none is
+   ever kept, so a run of 4000 trials would measure 4000 times. Only a split turned away is
+   charged: asked of a design with no keys to meet and no magnets, the question costs
+   nothing, and one that is kept lowers the bar for the next. */
+const PLATE_GUARD_WORK = 2500;
+/* `p` is a whole design, as the page's state or DEFAULTS with changes laid over it: the
+   checks on keys and mounting read the joint's own dimensions. */
 function optimizeForPlates(p) {
+  const first = searchPlateSplits(p, PLATE_SEARCH_PARTS, Infinity, null);
+  if (first.best || !first.capped) return first.best;
+  const balanced = computeLayout(Object.assign({}, p, { splitMode: 'balanced' }));
+  const keysClear = keysMeet(p, balanced).length === 0;
+  const sizes = [p.magnets && 'magnetD', p.screws && 'screwHoleD', p.screws && 'screwHeadD'].filter(Boolean);
+  const room = sizes.length ? mountLimits(p, balanced) : null;
+  const wide = searchPlateSplits(p, Infinity, PLATE_SEARCH_WORK, {
+    pieces: Math.max(PLATE_MAX_PIECES, balanced.pieces.length),
+    clear: (L) => {
+      if (keysClear && keysMeet(p, L).length) return false;
+      const m = room && mountLimits(p, L);
+      // a size is also refused inside a gap under its ceiling (mountLimits' `gaps`)
+      const inGap = (r, k) => r.gaps[k].some(([a, b]) => p[k] > a && p[k] < b);
+      return !room || sizes.every((k) => m[k] >= Math.min(room[k], p[k]) - 1e-9 && (inGap(room, k) || !inGap(m, k)));
+    } });
+  if (!wide.best) return null;
+  const plates = packPlates(platePieceItems(balanced, p), p.bedW, p.bedD, 4, {}).length;
+  return wide.best.plates < plates ? wide.best : null;
+}
+// each piece as the search packs it: its cells and margins, and the room a joint's tabs take
+function platePieceItems(L, p) {
+  const extra = p.connector === 'dovetail' ? 2.5 : 0;
+  return L.pieces.map(pc => ({
+    id: pc.id, w: pc.mL + pc.nx*p.pitch + pc.mR + extra, d: pc.mF + pc.ny*p.pitch + pc.mB + extra,
+    h: 4.25, qty: 1, stackable: false }));
+}
+/* The search itself. `capped` in what it returns says whether the limit on bands turned a
+   split away on either axis, which is what makes a second, wider look worth its time.
+   `keep`, when given, holds back a split the page would not take as it takes the balanced
+   one: at most `pieces` pieces, and `clear(layout)` true. It is asked only of a split that
+   would otherwise be the best so far, since it measures the joints and the mounting room,
+   and a split it turns away is charged to the work budget (PLATE_GUARD_WORK). */
+function searchPlateSplits(p, maxParts, workLimit, keep) {
   // enumerate banded splits, pack each, keep the best
   const probe = computeLayout(Object.assign({}, p, { splitMode: 'balanced' }));
   const { nx, ny, mL, mR, mF, mB } = probe;
@@ -7057,18 +7180,19 @@ function optimizeForPlates(p) {
   const maxRows = Math.max(1, Math.floor((p.bedD - extra) / pitch));
   const maxCols = Math.max(1, Math.floor((p.bedW - extra) / pitch));
   const kRowMin = Math.ceil(ny / maxRows), kColMin = Math.ceil(nx / maxCols);
-  const rowComps = compositions(ny, maxRows, Math.min(kRowMin + 1, 4))
+  const capped = kRowMin + 1 > maxParts || kColMin + 1 > maxParts;
+  const rowComps = compositions(ny, maxRows, Math.min(kRowMin + 1, maxParts))
     .filter(c => c.every((v, i) => v*pitch + extra + (i === 0 ? mF : 0) + (i === c.length-1 ? mB : 0) <= p.bedD + 1e-6));
-  const colComps = compositions(nx, maxCols, Math.min(kColMin + 1, 4))
+  const colComps = compositions(nx, maxCols, Math.min(kColMin + 1, maxParts))
     .filter(c => c.every((v, i) => v*pitch + extra + (i === 0 ? mL : 0) + (i === c.length-1 ? mR : 0) <= p.bedW + 1e-6));
   /* No way to cut the columns at all — every split that fits the count puts a full-width
      segment against a margin that tips it over the bed. The loop below indexed into the
      empty list and threw, so a 1000 × 600 drawer on a 256 mm bed took the page down when
      Fewest plates was picked. The balanced split the caller falls back to copes. */
-  if (!rowComps.length || !colComps.length) return null;
-  let best = null, tried = 0;
+  if (!rowComps.length || !colComps.length) return { best: null, capped };
+  let best = null, tried = 0, work = 0;
   for (const rc of rowComps) {
-    if (tried > 4000) break;
+    if (tried > 4000 || work > workLimit) break;
     const rowCuts = []; let acc = 0;
     for (let i = 0; i < rc.length - 1; i++) { acc += rc[i]; rowCuts.push(acc); }
     // per-band col comps: cap combination count
@@ -7077,7 +7201,7 @@ function optimizeForPlates(p) {
     const idx = new Array(rc.length).fill(0);
     while (true) {
       tried++;
-      if (tried > 4000) break;
+      if (tried > 4000 || work > workLimit) break;
       const colCuts = idx.map(i => {
         const cc = colSubset[i]; const cuts = []; let a2 = 0;
         for (let k = 0; k < cc.length - 1; k++) { a2 += cc[k]; cuts.push(a2); }
@@ -7085,18 +7209,19 @@ function optimizeForPlates(p) {
       });
       const trial = Object.assign({}, p, { splitMode: 'manual', rowCuts, colCuts });
       const L = computeLayout(trial);
-      const items = L.pieces.map(pc => ({
-        id: pc.id, w: pc.mL + pc.nx*pitch + pc.mR + extra, d: pc.mF + pc.ny*pitch + pc.mB + extra,
-        h: 4.25, qty: 1, stackable: false }));
+      work += L.pieces.length * L.pieces.length;
+      const items = platePieceItems(L, p);
       const fitsAll = items.every(it =>
         (it.w <= p.bedW && it.d <= p.bedD) || (it.d <= p.bedW && it.w <= p.bedD));
-      if (fitsAll) {
+      if (fitsAll && !(keep && L.pieces.length > keep.pieces)) {
         const plates = packPlates(items, p.bedW, p.bedD, 4, {});
         const minDim = Math.min(...L.pieces.map(pc => Math.min(pc.nx, pc.ny)));
         const score = [plates.length, L.pieces.length, -minDim];
-        if (!best || score[0] < best.score[0] ||
+        let take = !best || score[0] < best.score[0] ||
             (score[0] === best.score[0] && (score[1] < best.score[1] ||
-             (score[1] === best.score[1] && score[2] < best.score[2])))) {
+             (score[1] === best.score[1] && score[2] < best.score[2])));
+        if (take && keep && keep.clear && !keep.clear(L)) { take = false; work += PLATE_GUARD_WORK * L.pieces.length; }
+        if (take) {
           best = { rowCuts: rowCuts.slice(), colCuts: colCuts.map(c => c.slice()), score, plates: plates.length };
         }
       }
@@ -7106,7 +7231,7 @@ function optimizeForPlates(p) {
       if (d < 0) break;
     }
   }
-  return best;   // {rowCuts, colCuts, plates} or null
+  return { best, capped };   // best: {rowCuts, colCuts, plates} or null
 }
 
 // transform polys for merged plate export// transform polys for merged plate export
@@ -7142,8 +7267,8 @@ const DEFAULTS = {
 };
 
 if (typeof module !== 'undefined') {
-  module.exports = { computeLayout, gridCells, halfStrips, pieceConnectors, keysMeet, jointsThatFit, buildPiece, buildTestTile, buildFitSample, jointKind, keyOutline, buildKey, puzzleShape, keyHalf, hclipPrm, snapTopClip, snapTopParts, snapTopPrm, keySiteOps, topPocketCup, snapTopPocket, build3mfXML, packPlates, optimizeForPlates, transformPolys, stlBinary, checkManifold, DEFAULTS, csgSubtract, csgUnion, extrudePoly, socketCutter, polysToTriangles,
-    platePad, cornerBosses, mountLimits, MOUNT_BORE, pieceColumn, compositions, PLATE_RANGES, PLATE_MAX_CELLS, MOUNT_SKIN,
+  module.exports = { computeLayout, gridCells, halfStrips, pieceConnectors, keysMeet, jointsThatFit, buildPiece, buildTestTile, buildFitSample, jointKind, keyOutline, buildKey, puzzleShape, keyHalf, hclipPrm, snapTopClip, snapTopParts, snapTopPrm, keySiteOps, topPocketCup, snapTopPocket, build3mfXML, packPlates, optimizeForPlates, transformPolys, stlBinary, checkManifold, openEdges, DEFAULTS, csgSubtract, csgUnion, extrudePoly, socketCutter, polysToTriangles,
+    platePad, cornerBosses, mountLimits, MOUNT_BORE, pieceColumn, compositions, PLATE_RANGES, PLATE_MAX_CELLS, PLATE_MAX_PIECES, MOUNT_SKIN,
     connClrCeiling, fitClearances, PRINT_LAYER,
     // shared mesh primitives — also used by the bins tool
     makePoly, triangulateRing, earTriangulate, roundedSquareRing, roundedRectRing, clampZ, profilePrism,
@@ -7873,15 +7998,56 @@ const DRAWERS = (function () {
      key only when it has changed it, meaning its value differs from `base`, the value
      the page arrived with or last saved. The last page to CHANGE the drawer's size or
      printer wins, and a page that has not changed them leaves whatever is stored. With
-     no base, every owned key is written. */
-  function mergeDesign(stored, mine, owns, base) {
+     no base, every owned key is written.
+
+     A page's own settings need the same rule, because two tabs of one tool can have the
+     same drawer open: a tab left open, and the one you are working in. Written whole, the
+     older tab's half put back every setting it had not seen change, and the other tab's
+     change was gone from the drawer without a word. So with `own`, the page's own
+     settings as it last saved them or arrived with them, a page writes an own setting
+     only when it has changed it, and keeps the rest as stored, including a setting
+     another tab has added since or taken out. A setting both have changed is this page's:
+     the last save to change it wins, as for the size. With no `own`, the page writes its
+     whole half, as it always did.
+
+     The result says what the page needs to know besides the design: whether it kept
+     any of another tab's own settings, which this page then does not show (`kept`), and
+     which settings both had changed (`clashed`), so that the page can catch up and say
+     so (see wrote). */
+  function mergeInto(stored, mine, owns, base, own) {
     const was = parsePairs(stored) || [];
     const now = new Map(was);
     const theirs = was.filter(([k]) => !owns(k));
-    const ours = (parsePairs(mine) || []).filter(([k]) => owns(k)).map(([k, v]) =>
-      (base && SHARED.has(k) && base.get(k) === v && now.has(k) ? [k, now.get(k)] : [k, v]));
-    return encodePairs(theirs.concat(ours));
+    const pairs = (parsePairs(mine) || []).filter(([k]) => owns(k));
+    const has = new Set(pairs.map(([k]) => k));
+    const clashed = [];
+    let kept = false;
+    const ours = [];
+    for (const [k, v] of pairs) {
+      const s = now.get(k);
+      if (SHARED.has(k)) {
+        const b = base ? base.get(k) : undefined;
+        if (b !== undefined && s !== undefined && v !== b && s !== b && s !== v) clashed.push(k);
+        ours.push(base && b === v && now.has(k) ? [k, s] : [k, v]);
+      } else if (!own) ours.push([k, v]);
+      else if (v !== own.get(k)) {          // this page changed it, or added it
+        if (s !== own.get(k) && s !== v) clashed.push(k);
+        ours.push([k, v]);
+      } else if (s !== undefined) {         // it did not: as stored
+        if (s !== v) kept = true;
+        ours.push([k, s]);
+      } else kept = true;                   // and another tab has taken it out since
+    }
+    if (own) {
+      for (const [k, s] of was) {
+        if (!owns(k) || SHARED.has(k) || has.has(k)) continue;
+        if (!own.has(k)) { ours.push([k, s]); kept = true; }      // another tab added it since
+        else if (s !== own.get(k)) clashed.push(k);   // this page took out one the other changed
+      }
+    }
+    return { hash: encodePairs(theirs.concat(ours)), kept, clashed };
   }
+  const mergeDesign = (stored, mine, owns, base, own) => mergeInto(stored, mine, owns, base, own).hash;
   // the shared keys of a design string, in the form `base` above takes
   const sharedOf = (h) => new Map((parsePairs(h) || []).filter(([k]) => SHARED.has(k)));
 
@@ -8088,6 +8254,9 @@ const DRAWERS = (function () {
    * o.given   of those, the keys the other page sets on a hand-over (the plate height)
    * o.design  () => this page's design string, exactly as its share link carries it
    * o.stop    () => cancel any save still pending, before the page is replaced
+   * o.flush   () => run any save still pending now (optional)
+   * o.busy    () => true while a change is still on its way into the design: an edit
+               waiting for its pass, a press held on the map (optional)
    * o.els     the elements, looked up by the tool's ui.js
    */
   function create(o) {
@@ -8095,6 +8264,20 @@ const DRAWERS = (function () {
     const other = o.tool === 'plates' ? 'Bins' : 'Baseplates';
     let attached = null;     // the drawer this page saves into, or null for an unsaved design
     let base = null;         // its shared keys as this page arrived with or last saved them
+    /* This tool's own settings, the rest of its half, as the page last saved them into the
+       drawer or arrived with them: what the page's own changes are counted from, as `base`
+       is for the shared keys (see mergeInto). Null when that is not known, and the page then
+       writes its whole half, as it always did. Not moved by a save the drawer refused, so a
+       change held back by a full storage is still a change when there is room. */
+    let baseOwn = null;
+    // the page holds drawer, bed or infill settings that are still someone's link's
+    let linkHeld = false;
+    let keptLink = [];       // which, as the page's last save had them (see the newsShow button)
+    /* The drawer's mark after a save of the page's that kept another tab's changes, until
+       one that kept none: a later save that finds it still there has no news to tell. */
+    let keptAt = null;
+    let reloading = false;   // go() has started the page's reload
+    let restoring = false;   // gone into the back-forward cache, until pageshow brings it back
     let failing = false;     // the browser refused the last save into it
     /* The page arrived as a page whose change the drawer refused left it (see attach), and
        nothing it has saved since has gone through: the change is still the address's alone. */
@@ -8239,7 +8422,8 @@ const DRAWERS = (function () {
                  link: (more && more.link) || [], open: !!(more && more.open),
                  marks: (more && more.marks) || {},
                  ...(more && more.refused ? { refused: true, base: more.base, rids: more.rids, bases: more.bases }
-                   : {}) };
+                   : {}),
+                 ...(more && more.told ? { told: more.told } : {}) };
       return writeNote('sessionStorage', TAB, n);
     }
     /* With it, the record of the address this tool's last save left (see wrote), which is
@@ -8335,6 +8519,7 @@ const DRAWERS = (function () {
        navigation: the design being replaced is not a page you went back from, and the
        back button should not offer it. */
     function go(h) {
+      reloading = true;
       o.stop();
       try { history.replaceState(null, '', '#' + h); location.reload(); }
       catch (err) { location.replace('#' + h); }   // the page reloads on hashchange
@@ -8345,9 +8530,9 @@ const DRAWERS = (function () {
        over, since a download would use them too, so the page reloads onto the stored ones
        instead. The note marks that reload as a catch-up, and a catch-up is never followed
        by another, so this cannot loop. A change of the page's that the drawer refused goes
-       with it, counted from the base as it moves on with the drawer. True if the page is
-       reloading. */
-    function catchUp(h, d) {
+       with it, counted from the base as it moves on with the drawer. `told`: what the
+       reloaded page says about it, if anything (see tell). True if the page is reloading. */
+    function catchUp(h, d, told) {
       const stored = sharedOf(d.hash);
       const moved = [...stored.keys()].filter((k) => o.owns(k) && base.get(k) !== stored.get(k));
       if (!moved.length) return false;
@@ -8368,7 +8553,7 @@ const DRAWERS = (function () {
         if (m) markHere(h, m.link, m.note);
         return false;
       }
-      const more = { open: true, marks: marksFor(ours), ...carry(refused(), caught, caughtEach) };
+      const more = { open: true, marks: marksFor(ours), ...carry(refused(), caught, caughtEach), told };
       // without the note the reloaded page could not tell it is this drawer, so stay put
       if (!handOver(d.id, merged, true, more)) return false;
       go(merged);
@@ -8384,12 +8569,12 @@ const DRAWERS = (function () {
        every save is in the address and nowhere else, and reopening lost it. `link`, for a
        reload that raced the save (see leaving): the settings the page held as someone's
        link's. The page goes back to the drawer as a hand-over carrying them, so they stay
-       the link's, not as the drawer opened from the list, which made them yours. True if
-       the page is reloading. */
-    function reopen(d, link) {
+       the link's, not as the drawer opened from the list, which made them yours. `told`,
+       as for catchUp. True if the page is reloading. */
+    function reopen(d, link, told) {
       const held = strings(link);
-      if (!handOver(d.id, d.hash, true, held.length ? { link: held, marks: d.marks }
-        : { open: true, marks: d.marks })) return false;
+      if (!handOver(d.id, d.hash, true, held.length ? { link: held, marks: d.marks, told }
+        : { open: true, marks: d.marks, told })) return false;
       go(d.hash);
       return true;
     }
@@ -8410,6 +8595,8 @@ const DRAWERS = (function () {
     // this tool's half of the design `s`, in one order, so two halves compare as strings
     const halfPairs = (s) => (parsePairs(s) || []).filter(([k]) => half(k))
       .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+    // this tool's own settings in the design `s`, those it writes besides the shared keys
+    const ownOf = (s) => new Map((parsePairs(s) || []).filter(([k]) => o.owns(k) && !SHARED.has(k)));
     function restore(h, d, link, seen) {
       if (seen === d.marks[o.tool]) return false;
       const stored = halfPairs(d.hash);
@@ -8430,6 +8617,50 @@ const DRAWERS = (function () {
       el.msg.className = 'exfit ' + (kind || 'ok');
       el.msg.hidden = !text;
     }
+    /* What the page says, under the header, when another tab has saved into the drawer open
+       here: that it caught up with it (caught); that its own save kept the other tab's
+       changes, which it does not show yet (merged), with a button that shows them; that
+       both tabs had changed some of the same settings and this tab's save is the one kept
+       (clash, and both when it also kept others). Said rather than done quietly: the page
+       changing by itself, or a change of yours being written over, is otherwise a mystery. */
+    const same = o.tool === 'bins' ? 'some of the same bins or settings' : 'some of the same settings';
+    const NEWS = {
+      caught: (n) => `“${n}” was changed in another tab, so this tab has caught up with it.`,
+      merged: (n) => `“${n}” was changed in another tab as well. Both tabs’ changes are saved, ` +
+        'but this tab still shows only its own.',
+      clash: (n) => `“${n}” was changed in another tab as well, in ${same}: this tab’s changes ` +
+        'are the ones saved for those.',
+      both: (n) => `“${n}” was changed in another tab as well, in ${same}: this tab’s changes ` +
+        'are the ones saved for those. The other tab’s other changes are saved too, but this ' +
+        'tab still shows only its own.',
+    };
+    function tell(what) {
+      if (!el.news) return;
+      const d = what && attached && find(loadAll(), attached);
+      el.newsMsg.textContent = d && NEWS[what] ? NEWS[what](d.name) : '';
+      el.news.hidden = !el.newsMsg.textContent;
+      if (el.newsShow) el.newsShow.hidden = !(what === 'merged' || what === 'both');
+    }
+    if (el.newsOk) el.newsOk.addEventListener('click', () => { el.news.hidden = true; });
+    /* The page that kept the other tab's changes is not reloaded onto them by itself: it is
+       the tab you are working in, and a reload there took the number you were halfway
+       through typing, the field's focus and the bins page's undo. So it says so and offers
+       this, and catches up by itself the next time you come back to it (follow). Anything
+       still waiting to be saved is saved first (o.flush), or the reload dropped it; and a
+       page whose save the browser refused stays, since its change is in the address and
+       nowhere else. Settings still someone's link's go with it as the link's (see reopen). */
+    if (el.newsShow) el.newsShow.addEventListener('click', () => {
+      el.news.hidden = true;
+      try { if (o.flush) o.flush(); } catch (err) { /* the save says its own failure */ }
+      if (reloading || failing || refused()) return;
+      const d = attached && find(loadAll(), attached);
+      if (!d) return;
+      // the link's settings that the drawer still has as the page has them, as for a raced reload
+      let now = null;
+      try { now = sharedOf(o.design()); } catch (err) { now = null; }
+      const stored = sharedOf(d.hash);
+      reopen(d, now ? keptLink.filter((k) => stored.get(k) === now.get(k)) : []);
+    });
     function paintBar() {
       const d = attached && find(loadAll(), attached);
       // deleted on another tab
@@ -8571,6 +8802,7 @@ const DRAWERS = (function () {
       }
       attached = d.id; armed = ''; renaming = '';
       base = sharedOf(h); sealedAt = base; failing = false; refusedIn = false; drop();
+      baseOwn = ownOf(h);
       ours = d.marks[o.tool];
       theirs = undefined;   // the other tool has no mark in a new drawer
       savedInto(d.id);
@@ -8638,7 +8870,7 @@ const DRAWERS = (function () {
 
     /* The open drawer is exported as it stands this moment, not as of its last save,
        which may be a debounce behind the last edit. */
-    const live = (d) => (d.id === attached ? mergeDesign(d.hash, o.design(), o.owns, base) : d.hash);
+    const live = (d) => (d.id === attached ? mergeDesign(d.hash, o.design(), o.owns, base, baseOwn) : d.hash);
     /* What an export or an import left out, and why. The first reason is given in full,
        since one bad drawer is the usual case and its reason says what to fix. */
     const leftOut = (why, because) => (why.length === 1
@@ -8743,6 +8975,7 @@ const DRAWERS = (function () {
        drawer's size may have changed, so this gets the same chance to catch up as a
        reload does — the whole half, when a later page of this tool saved into it. */
     addEventListener('pageshow', (e) => {
+      restoring = false;
       if (!e.persisted || !attached) return;
       const d = find(loadAll(), attached);
       if (!d) { paintBar(); return; }   // deleted since: the bar says so
@@ -8755,7 +8988,8 @@ const DRAWERS = (function () {
       const n = refused() ? landedTo(rids) : 0;
       if (n && n === rids.length) {
         refusedIn = false; drop(); base = sharedOf(h);
-        if (encodePairs(halfPairs(h)) === encodePairs(halfPairs(d.hash))) failing = false;
+        // and its own settings are the drawer's too, so none of them is a change still to save
+        if (encodePairs(halfPairs(h)) === encodePairs(halfPairs(d.hash))) { failing = false; baseOwn = ownOf(h); }
         paintBar();
       } else if (n) {
         hold(rids.slice(n).map((id) => [id, bases.get(id) || base]));
@@ -8766,6 +9000,43 @@ const DRAWERS = (function () {
       if (movedOn(d, h, ours)) reopen(d);   // a later page saved into it
       else catchUp(h, d);
     });
+
+    /* A tab left open on the drawer while another tab saves into it is behind the drawer:
+       its own half, or the size the other page set. Its saves no longer write that older
+       half back (see mergeInto), but it still shows it, and a download there would use it.
+       So when you come back to the tab, which the browser tells a page by showing it again
+       or by bringing its window to the front, a page with nothing unsaved catches up with
+       the drawer, as one coming Back does (pageshow), and says why. Not the moment the
+       other tab saves: reloading a page you are looking at, in the middle of a drag or a
+       typed number, every time the other tab saved, would be worse than the old copy, and
+       a tab in the background would rebuild on every save of the other's. A page you go
+       on working in keeps the other tab's changes as it saves, and says so (see wrote). A
+       page holding a change the drawer refused, or someone's link's settings, stays as it
+       is: reopened, the change was gone, and the link's settings became yours. */
+    function follow() {
+      if (document.hidden || reloading || restoring || !attached || refused() || linkHeld) return;
+      /* Nor with the drawers dialog open, as when the file picker for an import closes and
+         gives the window back its focus while the file is still being read; nor while a
+         change is on its way into the design, which would not count it as unsaved yet. */
+      if ((el.dialog && el.dialog.open) || (o.busy && o.busy())) return;
+      const d = find(loadAll(), attached);
+      if (!d) { paintBar(); return; }       // deleted since: the bar says so
+      let h = null;
+      try { h = o.design(); } catch (err) { return; }
+      // a change not saved yet keeps the other tab's as it saves, and catches up then
+      if (fingerprint(h) !== ours) return;
+      if (movedOn(d, h, ours)) reopen(d, null, 'caught');   // another tab saved this half
+      else catchUp(h, d, 'caught');                          // or the size, on the other page
+    }
+    document.addEventListener('visibilitychange', follow);
+    /* And when its window is brought to the front: two windows side by side are both shown
+       all along, so going from one to the other is no visibilitychange. The window's own
+       focus, not a field's, which reaches the window only on the way down. */
+    addEventListener('focus', (e) => { if (e.target === window) follow(); });
+    /* Back from the cache, pageshow catches the page up (above), and some browsers show the
+       page again before it runs: left to follow as well, the page reopened twice, and
+       which note won decided whether a Back in one tab said "changed in another tab". */
+    addEventListener('pagehide', (e) => { if (e.persisted) restoring = true; });
 
     return {
       /* The note left for this page, if the design `h` it arrives with is the one the
@@ -8854,6 +9125,7 @@ const DRAWERS = (function () {
         ours = undefined;
         theirs = undefined;
         refusedIn = false;
+        baseOwn = null; linkHeld = false; keptLink = []; keptAt = null;
         drop();
         const { next, left } = takeOnce();   // read every time, so a stale note never lingers
         if (arrivedWith) {
@@ -8881,6 +9153,7 @@ const DRAWERS = (function () {
           }
           if (d) {
             attached = d.id;
+            const at = d.hash;   // the drawer as stored when the page arrived
             base = sharedOf(arrivedWith); sealedAt = base;
             // the record the design came with: the note, this tab's own mark, or a raced reload's
             const from = noted ? next : mine && mine.id === d.id ? mine
@@ -8919,15 +9192,28 @@ const DRAWERS = (function () {
                drawer, and the page came back unsaved. The half goes in with the mark, as
                a save does: the mark alone fits in a full storage, and then it named a
                half the drawer did not have. */
+            let wrote = false;
             if (noted) {
               d.hash = mergeDesign(d.hash, arrivedWith, o.owns, base);
               d.marks[o.tool] = fp;
               if (saveAll(s)) {
                 if (refused()) land();
                 ours = fp; base = sharedOf(arrivedWith); sealedAt = base; refusedIn = false;
+                wrote = true;
               }
               savedInto(d.id);
             }
+            /* What the page's own settings are counted from (see mergeInto): the drawer's,
+               which hold this page's last save that went through, or the save it arrived
+               with just written. With a change refused since, that save is the one before
+               it, so the change is still the page's to save. But a page the drawer has moved
+               on from that could not reload onto it counts from what it shows: those
+               settings are older than the drawer's, not changes of its own. */
+            baseOwn = !noted && movedOn(d, arrivedWith, str(came[o.tool])) ? ownOf(arrivedWith)
+              : ownOf(wrote ? d.hash : at);
+            linkHeld = !!(arriving && strings(arriving.link).length) || !!(mine && mine.link === true);
+            /* Reloaded onto the drawer because another tab had saved into it: why. */
+            if (noted && typeof next.told === 'string') tell(next.told);
           }
           /* And the address it arrived at is marked now, with the note, rather than at the
              page's first save: a reload before that save is this arrival again, not
@@ -8942,8 +9228,12 @@ const DRAWERS = (function () {
       },
       /* After the page writes its local save, and before it writes its design to the
          address bar, which is still the address the save is leaving (see leaving). `link`:
-         the settings in `h` still someone's link's, as handoff takes them. */
+         the settings in `h` still someone's link's, as handoff takes them. Returns the
+         design the drawer holds when that is not `h`, for the page's local save (see the
+         end), or ''. */
       wrote(h, link) {
+        keptLink = strings(link);
+        linkHeld = keptLink.length > 0;
         if (!attached) { savedInto(''); leaving('', '', ours, link); return; }
         const s = loadAll();
         const d = find(s, attached);
@@ -8954,13 +9244,22 @@ const DRAWERS = (function () {
         // nothing of this page's own to save, and a reload reopens onto the drawer
         if (behind(d, h)) { leaving(d.id, d.marks[o.tool], ours, link); return; }
         const was = d.marks[o.tool], had = ours;
-        d.hash = mergeDesign(d.hash, h, o.owns, base);
-        d.marks[o.tool] = fingerprint(h);
+        const m = mergeInto(d.hash, h, o.owns, base, baseOwn);
+        d.hash = m.hash;
+        /* A save that kept another tab's changes to this tool's half: the drawer's half is
+           not the page's, so the mark is not the page's design, and the page is behind the
+           drawer, as one is when another tab has saved since and it has changed nothing
+           (see behind). So anything that goes by the mark, a reload of this address, the
+           other page handed this half, Back from the cache, takes the drawer's half rather
+           than the page's older copy of it. Its own changes are in the drawer already. */
+        d.marks[o.tool] = m.kept ? fingerprint(d.hash) : fingerprint(h);
         d.saved = Date.now();
         const ok = saveAll(s);
         if (ok) {
           if (refused()) land();
-          base = sharedOf(h); sealedAt = base; ours = d.marks[o.tool]; refusedIn = false;
+          base = sharedOf(h); sealedAt = base; refusedIn = false;
+          ours = m.kept ? fingerprint(h) : d.marks[o.tool];
+          baseOwn = ownOf(h);
         } else if (sealed) {
           /* A refusal of this page's own, apart from any it arrived with (see rids), counted
              from the page as it last sealed. The first the page holds counts from its base,
@@ -8984,6 +9283,25 @@ const DRAWERS = (function () {
           paintBar();
           if (el.dialog.open) render();
         }
+        /* Another tab had saved into the drawer since this page last did: the page says
+           what became of it (see tell). Having kept that tab's changes, it hands back the
+           design the drawer now holds, for the tool's own save: the save a bare visit
+           restores, and the one the boot looks for in a drawer (holds). Left as this page's
+           design, which no drawer holds any more, a visit later came back unsaved, and a
+           hand-over back set it aside, offering to put the other tab's change back out.
+           Said once: the page's next save keeps the same changes again, and while no tab
+           has saved in between (keptAt), that is nothing new. A setting the other tab
+           changed that this page then changes too is, though: the page still showed the
+           old value, and its save has just written over the other tab's. */
+        if (!ok) return '';
+        if (m.kept) {
+          if (was !== keptAt || m.clashed.length) tell(m.clashed.length ? 'both' : 'merged');
+          keptAt = d.marks[o.tool];
+          return d.hash;
+        }
+        keptAt = null;
+        if (m.clashed.length) tell('clash');
+        return '';
       },
       /* Before the page navigates to the other tool or the guide with `h` in the address.
          Also saves: the debounced save may not have run yet, and this is the last chance.
@@ -8991,6 +9309,7 @@ const DRAWERS = (function () {
          drawer it is if any, which settings in it are still someone's link's, and which
          saves of each half they were current with. */
       handoff(h, link) {
+        linkHeld = strings(link).length > 0;
         const s = attached && loadAll();
         const d = s && find(s, attached);
         /* `h` is the address for the other page, which can carry more than this one's
@@ -8999,11 +9318,15 @@ const DRAWERS = (function () {
         let mine = null;
         try { mine = o.design(); } catch (err) { mine = null; }
         if (d && typeof mine === 'string' && !behind(d, mine)) {
-          d.hash = mergeDesign(d.hash, h, o.owns, base);
+          const m = mergeInto(d.hash, h, o.owns, base, baseOwn);
+          d.hash = m.hash;
+          // kept another tab's changes: this half is behind the drawer's, as in wrote
+          if (m.kept) d.marks[o.tool] = fingerprint(d.hash);
           d.saved = Date.now();
           if (saveAll(s)) {
             if (refused()) land();
             base = sharedOf(h);
+            baseOwn = ownOf(h);
           }
         }
         /* Behind or not, the note says which save this page's half is: one the drawer has
@@ -9015,7 +9338,7 @@ const DRAWERS = (function () {
     };
   }
 
-  return { create, readDesignFile, designFile, exportProblem, mergeDesign, parsePairs, encodePairs,
+  return { create, readDesignFile, designFile, exportProblem, mergeDesign, mergeInto, parsePairs, encodePairs,
            fingerprint, cleanName, binNotes, FileError, CAP, SHARED, STORE, KIND, VERSION };
 })();
 
@@ -19619,7 +19942,8 @@ function saveNow() {
   if (unkept && h !== bootDesc) unkept = false;
   // not a save another tab has moved on from, nor one the boot could not set aside (unkept)
   if (!drawers.isBehind(h) && !unkept) saveLocal(h);
-  try { drawers.wrote(h, linkKeys(h, heldLink)); }   // and into the saved drawer this is, if it is one
+  let both = '';
+  try { both = drawers.wrote(h, linkKeys(h, heldLink)) || ''; }   // and into the saved drawer this is, if it is one
   finally {
     /* Marked as this tab's own, or as someone's link's while the page still holds it as
        it arrived (see ownMark). After the drawer's save, so the mark names the save in the
@@ -19637,6 +19961,10 @@ function saveNow() {
       catch (err) { /* not kept, Back offers nothing: no worse than before */ }
     }
   }
+  /* The drawer kept another tab's changes along with this page's: its design, not this
+     page's, is the one this browser keeps, as it is the one the drawer holds. Kept as the
+     page's own, a visit later came back to a layout no drawer holds, unsaved. */
+  if (both && !unkept) saveLocal(both);
 }
 /* The address as this page last left it: as it arrived, then as each save wrote it. One
    that differs, with a layout in it, is a link gone to over this page, pasted or picked
@@ -19749,12 +20077,17 @@ const drawers = DRAWERS.create({
   given: ['ph'],   // the baseplates page builds the plates, and says how tall they came out
   design: () => encodeDesc(descriptor()),
   stop: () => { clearTimeout(hashSaveT); hashReady = false; },
+  // an edit still waiting for its pass, and the save after it, both land now
+  flush: () => { landEdit(); if (hashReady) saveNow(); },
+  busy: () => timer !== null || !!drag,
   els: {
     name: $('drawerName'), button: $('drawersBtn'), dialog: $('drawersDlg'),
     close: $('drawersClose'), form: $('drawersSaveForm'), input: $('drawersNewName'),
     list: $('drawersList'), now: $('drawersNow'), msg: $('drawersMsg'),
     exportOne: $('drawersExport'), exportAll: $('drawersExportAll'),
     importBtn: $('drawersImportBtn'), importInput: $('drawersImport'),
+    news: $('drawerNews'), newsMsg: $('drawerNewsMsg'), newsOk: $('drawerNewsOk'),
+    newsShow: $('drawerNewsShow'),
   },
 });
 /* Each hand-over leaves one note in this tab for the page at the other end to read once

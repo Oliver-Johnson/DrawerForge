@@ -149,6 +149,8 @@ a{color:var(--cyan)}
 .restored button{background:none;border:1px solid var(--line);color:var(--cyan);
   border-radius:6px;padding:3px 11px;font:inherit;cursor:pointer}
 .restored button:hover{border-color:var(--cyan)}
+/* As .kofi below: .restored's display beats the UA rule that hides [hidden]. */
+.restored.news[hidden]{display:none}
 /* ---- saved drawers (src/shared-ui/drawers.js) ----
    One control in the header on both tools: the open drawer's name, which opens the list.
    Small on a desktop, and a full 40 px target on a phone, where the blanket control rule
@@ -235,7 +237,7 @@ html.returning header .quickstart span{display:none}
    inside it — three scrollbars, and the bottom of both columns parked below the fold.
 
    No number replaces it. On a tool page the body becomes a grid exactly one window
-   tall: header and banner take what they need, .app takes the rest, and the footer
+   tall: header and banners take what they need, .app takes the rest, and the footer
    sits in a zero-height last row with align-self:start, so it overflows the body
    rather than claiming any of the window — the page still scrolls down to it, by its
    own height and no more. Whatever changes the header (the banner coming and going,
@@ -255,11 +257,12 @@ html.returning header .quickstart span{display:none}
    container, so its automatic minimum height is zero and it fits the row and scrolls
    rather than stretching it. */
 body:has(> .app){display:grid;grid-template-columns:minmax(0,1fr);
-  grid-template-rows:auto auto minmax(420px,1fr) 0;height:100vh;height:100dvh}
+  grid-template-rows:auto auto auto minmax(420px,1fr) 0;height:100vh;height:100dvh}
 body:has(> .app) > header{grid-row:1}
 body:has(> .app) > .restored{grid-row:2}
-body:has(> .app) > .app{grid-row:3}
-body:has(> .app) > footer{grid-row:4;align-self:start}
+body:has(> .app) > .restored.news{grid-row:3}
+body:has(> .app) > .app{grid-row:4}
+body:has(> .app) > footer{grid-row:5;align-self:start}
 .app{display:grid;grid-template-columns:400px 1fr;grid-template-rows:auto minmax(0,1fr);gap:0}
 .app > .rail,.app > .stage{grid-row:2}
 .rail{border-right:1px solid var(--line);padding:14px 16px 40px;overflow-y:auto}
@@ -432,6 +435,7 @@ table.pieces th{color:var(--dim);font-weight:500;font-size:11.5px;letter-spacing
 table.pieces td.mono{font-family:var(--mono)}
 table.pieces .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:7px;vertical-align:-1px}
 table.pieces .bad{color:var(--red)}
+table.pieces .gaps{color:var(--amber);font-size:12px}
 table.pieces button{padding:5px 10px;font-size:12px}
 #warnings{padding:0 14px}
 #warnings .w{font-size:12px;padding:8px 0;border-bottom:1px solid var(--line);display:flex;gap:8px}
@@ -719,6 +723,8 @@ dialog.sheet::backdrop{background:rgba(8,11,15,.72)}
 .exfit.bad{background:rgba(232,123,106,.09);border-color:rgba(232,123,106,.5)}
 .exfit.bad::before{content:"✕";color:var(--red)}
 .exfit.wait::before{content:"…";color:var(--dim)}
+.exfit.warn{background:rgba(232,179,79,.08);border-color:rgba(232,179,79,.45)}
+.exfit.warn::before{content:"⚠";color:var(--amber)}
 /* the file list: 1px gaps over the border colour make the rules, so a row can carry
    its own background without a second border rule per side */
 .exfiles{display:grid;gap:1px;background:var(--line);border:1px solid var(--line);
