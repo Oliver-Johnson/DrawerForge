@@ -411,8 +411,9 @@ replacement for it. It cannot see folds (§5a), and the designs known to leak (#
 pinned as a quarantine in `test/plate-audit.js`, which fails if one grows and again when
 one is fixed. The five wall-key designs of #89 and #95 that folded, or used edges four
 times, came off that list fixed (§6, the line face and the last cut taken again), and so
-did #95's pocket roof at 42 mm (§6, a cutter open before it cuts anything); they are held
-there to building closed and unfolded, in the mesh and in the STL read back.
+did #95's pocket roof at 42 mm (§6, a cutter open before it cuts anything) and its
+vertical edge at 37.85 mm (§6, a face that keeps a plane its corners have left); they are
+held there to building closed and unfolded, in the mesh and in the STL read back.
 
 Corner bosses are built only on an open underside (`cornerBosses`). A floor under the
 sockets, a key housed in the floor (2.8 mm), the puzzle's lobes (2.6) or Extra floor,
@@ -1436,6 +1437,41 @@ currently installed):
   designs swept for #95's three open ones (6,780 pieces, 1,138 of them random designs of
   every joint and mount), none that builds closed on main changes a byte, and none is
   worse in any count.
+- **A face can keep a plane its corners have left.** `healCsgSeams` lets a mended face keep
+  its parent's plane while the weld moves its corners (see `BspNode`), and a later cut
+  reads the two apart: it splits the face where its corners put it, and clips its own
+  walls against the face where the plane says it is. Where the corners stand more than
+  `VTOL` off the plane, the seam between the two can open. At 37.85 mm with wall puzzle
+  keys from beneath, screws (2 mm under a 7.9 mm head) and corner pockets (#95), A1 had
+  4 open edges up one vertical edge, x = 12.4, from 0.7 to 2.25 mm: the inner side of the
+  rim's box under the front-left boss (#83), the rim's last cut. The rim's front wall from
+  0.7 to 2.5 mm is one face, from a corner arc's last point to the next arc's first
+  (`roundedRectRing` runs the straight from one arc's 75 degree point to the next one's
+  0 degree point), so it leans 0.155 degrees. The wall puzzle key's recess, cut from the
+  cell before at its far corner, carries its planes across the cell, and the weld moved
+  the wall's lower corner 3.2 microns off the face's plane. The box's side was clipped
+  against the plane, 2.3 microns from where the wall's triangles were split along their
+  real edges, just past `VTOL`, and the seam stayed open up to the box's top. Every try
+  `cutAgain` has moves the box and not the wall, and `refold` has nothing turned over to
+  look at, so all of them left 4 or more.
+
+  So the rim's last cut where a wall key's recess is cut (`keyKind === 'recess'`), still
+  open after those, is taken once more, as `cutAgain` takes it, on the cell with every face
+  whose corners stand more than `VTOL` off its plane given the plane through them
+  (`replaned`: Newell's normal, through their average, where that is within about
+  8 degrees of the plane it had; otherwise the face is left), and kept if it comes out
+  closed with nothing turned over, or with a face turned over that the finished piece
+  lays out with no fold (`foldsIn` after `unfoldFinished`, as `refold` asks). There 3 of
+  the cell's 544 faces are put back on a plane, and the cut closes. Under a counterbore
+  1 to 1.2 mm deep the box's top is lower, 1.5 to 1.6 mm up, and the same edge closes with
+  one face turned over, which the finished piece lays out. A rim that comes out closed is
+  built as before. Swept on d8b19f8 and here, every piece
+  compared to the bit: of 935 designs round it (317 at pitches from 36.85 to 38.85 mm, heads
+  from 3 to 8.5 mm, holes, depths, tolerance and rim cutoff, wall bowties, puzzle keys and
+  snaps from either side at 34 to 41 mm and the other joints; and 618 random corner-pocket
+  designs with screws or magnets either side), 87 were open on main, all at 37.85 mm, and
+  all 87 close, none with a fold (the 5 under counterbores 1 to 1.2 mm deep with the face
+  turned over that the piece lays out). Theirs are the only bytes this changes.
 - **A weld that never settles is three points, not a loop.** Three cut lines that cross a
   face within a couple of microns of one point leave a triangle a couple of microns on a
   side there. Each corner is just over `VTOL` from the other two, so the collapse keeps all

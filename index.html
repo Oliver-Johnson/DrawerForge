@@ -1725,6 +1725,33 @@ function unfanned(polys) {
   }
   return out;
 }
+/* A solid with every face whose corners stand further off its plane than the weld reaches
+   (VTOL) given the plane through its corners instead (Newell's normal, through their
+   average), where that plane is within a few degrees of the one it had. healCsgSeams lets
+   a mended face keep its parent's plane while the weld moves its corners (see BspNode),
+   and a later cut reads the two apart: it splits the face where its corners put it, and
+   clips its own walls where the face's plane says it is, so the seam between them can
+   open where they stand more than VTOL apart. For a last cut that comes out open (see
+   buildPiece's rim box). */
+function replaned(polys) {
+  let moved = false;
+  const out = polys.map((p) => {
+    const vs = p.verts, { n, w } = p.plane;
+    if (!vs.some((v) => Math.abs(V.dot(n, v) - w) > VTOL)) return p;
+    const m = [0, 0, 0], c = [0, 0, 0];
+    for (let i = 0; i < vs.length; i++) {
+      const a = vs[i], b = vs[(i + 1) % vs.length];
+      m[0] += (a[1] - b[1]) * (a[2] + b[2]); m[1] += (a[2] - b[2]) * (a[0] + b[0]); m[2] += (a[0] - b[0]) * (a[1] + b[1]);
+      c[0] += a[0] / vs.length; c[1] += a[1] / vs.length; c[2] += a[2] / vs.length;
+    }
+    const l = V.len(m);
+    if (l < 1e-9 || V.dot(m, n) < 0.99 * l) return p;
+    moved = true;
+    const u = V.scale(m, 1 / l);
+    return { verts: vs, plane: { n: u, w: V.dot(u, c) } };
+  });
+  return moved ? out : polys;
+}
 /* Coplanar folds, as test/orientation.js counts them: an edge, its ends to a thousandth,
    used by exactly two triangles that lie back to back. For a last cut to ask of itself
    whether the piece would keep one (see refold in buildPiece). With `written`, of the
@@ -6471,6 +6498,28 @@ function buildPiece(cfg, layout, piece, onStatus) {
         shells[k] = cutAgain(solid, cut, csgSubtract(solid, cut));
         // the rim's last cut, unless a housing put in from above is cut from it next
         if (keyKind === 'recess') shells[k] = refold(solid, cut, shells[k]);
+        /* Still open: the cut once more, on the cell with every face the weld moved off its
+           plane put back on one (replaned). The rim's wall along a cell's edge is one face
+           from a corner arc's last point to the next arc, leaning 0.15 degrees, and a wall
+           puzzle key's recess, cut from the cell before, carries its planes across the
+           cell to that corner, where the weld moved the wall's lower corner 3.2 microns
+           off the wall's plane. The face keeps its plane (see BspNode), so the box's side
+           at 12.4 mm was clipped where the plane put the wall, and the wall split where
+           its corners put it, 2.3 microns apart, just past VTOL: 4 open edges up the box's
+           side, from 0.7 to 2.25 mm, at 37.85 mm with screws (#95), with every try
+           cutAgain has, since they move the box and not the wall. On planes through their
+           corners the two meet. Kept if it comes out closed with nothing turned over, or
+           with a face turned over that the finished piece lays out with no fold (foldsIn,
+           as refold asks): under a counterbore 1 to 1.2 mm deep the box's top is lower, and
+           the cut closes with one face turned over, which unfoldFinished lays out. Only a
+           last cut that comes out open is taken again, so a rim that comes out closed is
+           built as before. */
+        if (keyKind === 'recess' && shells[k].open) {
+          const flat = replaned(solid);
+          let again = null;
+          if (flat !== solid) try { again = cutAgain(flat, cut, csgSubtract(flat, cut)); } catch (e) { /* the cut stands */ }
+          if (again && !again.open && (!again.turned || !foldsIn(unfoldFinished(clampZ(again, 0))))) shells[k] = again;
+        }
       }
     }
   }
