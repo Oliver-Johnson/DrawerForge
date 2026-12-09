@@ -152,6 +152,8 @@ a{color:var(--cyan)}
 .restored button{background:none;border:1px solid var(--line);color:var(--cyan);
   border-radius:6px;padding:3px 11px;font:inherit;cursor:pointer}
 .restored button:hover{border-color:var(--cyan)}
+/* As .kofi below: .restored's display beats the UA rule that hides [hidden]. */
+.restored.news[hidden]{display:none}
 /* ---- saved drawers (src/shared-ui/drawers.js) ----
    One control in the header on both tools: the open drawer's name, which opens the list.
    Small on a desktop, and a full 40 px target on a phone, where the blanket control rule
@@ -238,7 +240,7 @@ html.returning header .quickstart span{display:none}
    inside it — three scrollbars, and the bottom of both columns parked below the fold.
 
    No number replaces it. On a tool page the body becomes a grid exactly one window
-   tall: header and banner take what they need, .app takes the rest, and the footer
+   tall: header and banners take what they need, .app takes the rest, and the footer
    sits in a zero-height last row with align-self:start, so it overflows the body
    rather than claiming any of the window — the page still scrolls down to it, by its
    own height and no more. Whatever changes the header (the banner coming and going,
@@ -258,11 +260,12 @@ html.returning header .quickstart span{display:none}
    container, so its automatic minimum height is zero and it fits the row and scrolls
    rather than stretching it. */
 body:has(> .app){display:grid;grid-template-columns:minmax(0,1fr);
-  grid-template-rows:auto auto minmax(420px,1fr) 0;height:100vh;height:100dvh}
+  grid-template-rows:auto auto auto minmax(420px,1fr) 0;height:100vh;height:100dvh}
 body:has(> .app) > header{grid-row:1}
 body:has(> .app) > .restored{grid-row:2}
-body:has(> .app) > .app{grid-row:3}
-body:has(> .app) > footer{grid-row:4;align-self:start}
+body:has(> .app) > .restored.news{grid-row:3}
+body:has(> .app) > .app{grid-row:4}
+body:has(> .app) > footer{grid-row:5;align-self:start}
 .app{display:grid;grid-template-columns:400px 1fr;grid-template-rows:auto minmax(0,1fr);gap:0}
 .app > .rail,.app > .stage{grid-row:2}
 .rail{border-right:1px solid var(--line);padding:14px 16px 40px;overflow-y:auto}
@@ -397,6 +400,9 @@ a.ghost{display:inline-flex;align-items:center;justify-content:center;text-decor
 #cutmap .cutline{stroke:var(--cyan);stroke-width:2.5}
 #cutmap .hitline{stroke:transparent;stroke-width:11;cursor:pointer}
 #cutmap .hitline:hover{stroke:rgba(79,195,232,.28)}
+/* A touch leaves :hover on the line it touched, so the tint stays off there. The taps
+   themselves are given to the nearest line by ui.js (onMapTap). */
+@media(pointer:coarse){#cutmap .hitline:hover{stroke:transparent}}
 #cutmap text{font-family:var(--mono);fill:var(--dim)}
 #cutmap .dim{stroke:var(--dim);stroke-width:1}
 #cutmap .plabel{fill:var(--ink);font-size:13px;font-weight:600}
@@ -435,6 +441,7 @@ table.pieces th{color:var(--dim);font-weight:500;font-size:11.5px;letter-spacing
 table.pieces td.mono{font-family:var(--mono)}
 table.pieces .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:7px;vertical-align:-1px}
 table.pieces .bad{color:var(--red)}
+table.pieces .gaps{color:var(--amber);font-size:12px}
 table.pieces button{padding:5px 10px;font-size:12px}
 #warnings{padding:0 14px}
 #warnings .w{font-size:12px;padding:8px 0;border-bottom:1px solid var(--line);display:flex;gap:8px}
@@ -741,6 +748,8 @@ dialog.sheet::backdrop{background:rgba(8,11,15,.72)}
 .exfit.bad{background:rgba(232,123,106,.09);border-color:rgba(232,123,106,.5)}
 .exfit.bad::before{content:"✕";color:var(--red)}
 .exfit.wait::before{content:"…";color:var(--dim)}
+.exfit.warn{background:rgba(232,179,79,.08);border-color:rgba(232,179,79,.45)}
+.exfit.warn::before{content:"⚠";color:var(--amber)}
 /* the file list: 1px gaps over the border colour make the rules, so a row can carry
    its own background without a second border rule per side */
 .exfiles{display:grid;gap:1px;background:var(--line);border:1px solid var(--line);
@@ -827,6 +836,35 @@ dialog.sheet::backdrop{background:rgba(8,11,15,.72)}
   /* the toggle switch itself stays 36×20 — the whole .tog label is the target, and
      it is the label that had to grow */
   .tog input{min-height:20px}
+}
+
+/* ---- the baseplates pieces table, on a phone --------------------------------------
+   Six columns need about 330 px even with the Grid column left out (it only repeats the
+   Size), and a phone gives the table 278 to 348, so the last two scrolled off: the heading
+   of Material cut in half, and each piece's STL button out of sight with nothing to say it
+   was there. Each piece is a short card instead: its name, size and fit, then its joints,
+   material and the button. The heading row stays for a screen reader. Only the baseplates
+   table, by its id: the bins page has a pieces table of its own. */
+@media(max-width:560px){
+  #pieceTable{position:relative}
+  #pieceTable thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  /* the heading of the column whose cells are hidden below goes with them, or each value
+     would be read under the heading of the column before it */
+  #pieceTable th:nth-child(2){display:none}
+  #pieceTable,#pieceTable tbody{display:block}
+  #pieceRows tr{display:grid;grid-template-columns:4.6em 1fr auto auto;align-items:center;gap:4px 10px;
+    grid-template-areas:"piece size size fit" "joints joints mat stl";
+    padding:9px 12px;border-bottom:1px solid var(--line)}
+  #pieceRows td{display:block;padding:0;border:0}
+  #pieceRows td:nth-child(1){grid-area:piece}
+  #pieceRows td:nth-child(2){display:none}
+  #pieceRows td:nth-child(3){grid-area:size}
+  #pieceRows td:nth-child(3)::after{content:" mm";color:var(--dim)}
+  #pieceRows td:nth-child(4){grid-area:joints}
+  #pieceRows td:nth-child(5){grid-area:fit}
+  #pieceRows td:nth-child(6){grid-area:mat}
+  #pieceRows td:nth-child(7){grid-area:stl}
+  #pieceRows td[colspan]{grid-area:auto;grid-column:1/-1}
 }
 
 /* ---- the phone's section bar ----------------------------------------------
