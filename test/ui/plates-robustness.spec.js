@@ -1043,9 +1043,7 @@ test('without WebGL the page still builds, and says the preview is unavailable',
       expect(s.plan).toBe(true);
       // the controls that drive the preview must not throw either
       await page.locator('#explode').check();
-      await H.setField(page, 'drawerW', '300');
-      await page.waitForFunction(() => /ready/.test(document.getElementById('pieceTail').textContent),
-                                 null, { timeout: 30000 });
+      await H.setFields(page, { drawerW: 300 }, { timeout: 30000 });
       expect(errors).toEqual([]);
     } finally {
       await browser.close();
