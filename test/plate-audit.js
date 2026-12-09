@@ -3747,17 +3747,18 @@ console.log('\nplates without half cells build the same bytes:');
  * of this file are: each piece is held to the open edges, edges used four times, folds and
  * edges wound the same way twice that it has on file, and fails past any of them; and a
  * design that comes out with none of them fails too, as fixed, to be taken off this list
- * (and its issue closed). Their geometry is not attempted here: each is a near-coincidence
- * of its own, the kind #85, #91 and #92 took a pull request each to fix. Seven of the
- * eight, the wall keys' folds, the 42 mm pocket roof and the 37.85 mm vertical edge, have
- * been (#89, #95): they follow the list, held to building closed and unfolded.
+ * (and its issue closed). Each was a near-coincidence of its own, the kind #85, #91 and #92
+ * took a pull request each to fix, and all eight have been (#89, #95): they follow the
+ * list, held to building closed and unfolded. The list is empty, and stays here for the
+ * next one.
  *
  * And for the ones the page now warns about, the advice it gives: one of the rim cutoff, the
  * pitch, or a pocket size that is on, 0.01 mm smaller, has to build every piece with no open
  * edge, as a size the page takes (in its range, and for a pocket under mountLimits' cap and
  * out of its gaps, at the pitch) and with the same cells. A size the page refuses is no
  * advice: on the 35.52 mm design the magnet is held at exactly 1 mm, and at a pitch a
- * hundredth smaller there is no room for one at all. */
+ * hundredth smaller there is no room for one at all. With no design on the list open, it is
+ * asked of none; it held on the three #95 left open, while they were. */
 console.log('\nopen edges, as the page counts them after a build, and the designs still open or folded:');
 {
   // the reference count: edges keyed as checkManifold keys them, as strings
@@ -3836,12 +3837,7 @@ console.log('\nopen edges, as the page counts them after a build, and the design
 
   /* [issue: what, the link as settings, { piece: [open, used four times, folds, wound twice] }].
      Pieces not named have none of them. */
-  const KNOWN = [
-    // B1's bottom face, at a pocket corner
-    ['#95: 35.52 mm, snap, 1 mm magnet, corner pockets', { pitch: 35.52, drawerW: 216.21, drawerD: 108.15,
-      mLeft: 1.19, mRight: 1.9, mFront: 0.66, mBack: 0.93, bedW: 172.09, bedD: 72.06, connector: 'snap',
-      baseMode: 'bosses', magnets: true, magnetD: 1, outerRadius: 0 }, { B1: [3, 0, 0, 0] }],
-  ];
+  const KNOWN = [];
   const FIELDS = ['open', 'four', 'folds', 'wind'];
   for (const [name, over, onFile] of KNOWN) {
     const ps = measure(over);
@@ -3878,7 +3874,7 @@ console.log('\nopen edges, as the page counts them after a build, and the design
     console.log(`  ${''.padEnd(58)} 0.01 mm smaller: ${said.join(', ')}${closes ? '' : '   FAIL: the warning\'s advice does not hold'}`);
     if (!closes) bad++;
   }
-  /* Seven that were on that list, now closed and unfolded (#89, #95), held to it: each piece
+  /* Eight that were on that list, now closed and unfolded (#89, #95), held to it: each piece
      with no open edge, no fold and no edge wound the same way twice, and no edge used four
      times but, with corner pockets, the bosses abutting (as many as on file, no more). A
      wall bowtie put in from above at 37.5 mm left a face within a micron of one line fanned
@@ -3888,13 +3884,16 @@ console.log('\nopen edges, as the page counts them after a build, and the design
      back whole (refold in buildPiece): a puzzle key put in from above where the socket's
      cone crosses its cup, at 39.5 and 42.5 mm; and under corner pockets a strip a couple of
      microns wide, fanned, crossed near its middle by a wall key's recess ceiling in a boss
-     at 45.3 mm, and by the rim's box (#83) at 39.13 mm. The last two were open. At 42 mm
+     at 45.3 mm, and by the rim's box (#83) at 39.13 mm. The last three were open. At 42 mm
      the cutter itself was: three flats of the counterbore and the shank, carried across
      the magnet pocket's roof by the union, nearly met there, and a sliver of roof went
      (fastenerCutter now unions an open cutter again, the screw's two bores first). At
      37.85 mm the rim's box met a wall face the weld had moved 3 microns off its plane,
-     and was clipped where the plane said and not where the face is (replaned). Their own
-     neighbourhoods were swept on main and here; see docs/ENGINE.md.
+     and was clipped where the plane said and not where the face is (replaned). At
+     35.52 mm, a solid floor with a snap key in it, the key's side crossed a pocket's wall
+     4.8 microns from its corner, running along the diagonal the cell's nudges move it on
+     (it is moved along the other one now). Their own neighbourhoods were swept on main and
+     here; see docs/ENGINE.md.
        And the same of the file read back (readBack above), with no triangle that has no
      area: the retry once put faces with a straight run back whole, and its pieces passed
      the mesh's counts while their files read back with 73 to 132 folds. Where main's own
@@ -3925,6 +3924,9 @@ console.log('\nopen edges, as the page counts them after a build, and the design
     ['#95: 37.85 mm, wall puzzle keys, screws, corner pockets', { pitch: 37.85, drawerW: 75.7, drawerD: 75.7,
       bedW: 53.85, bedD: 400, marginMode: 'auto', connector: 'puzzlekey', keyMount: 'wall', baseMode: 'bosses',
       screws: true, screwHoleD: 2, screwHeadD: 7.9 }, { A1: 22, B1: 22 }],
+    ['#95: 35.52 mm, snap, 1 mm magnet, corner pockets', { pitch: 35.52, drawerW: 216.21, drawerD: 108.15,
+      mLeft: 1.19, mRight: 1.9, mFront: 0.66, mBack: 0.93, bedW: 172.09, bedD: 72.06, connector: 'snap',
+      baseMode: 'bosses', magnets: true, magnetD: 1, outerRadius: 0 }, {}],
   ];
   for (const [name, over, fours, written = {}] of FIXED) {
     const ps = measure(over);

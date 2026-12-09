@@ -411,9 +411,11 @@ replacement for it. It cannot see folds (§5a), and the designs known to leak (#
 pinned as a quarantine in `test/plate-audit.js`, which fails if one grows and again when
 one is fixed. The five wall-key designs of #89 and #95 that folded, or used edges four
 times, came off that list fixed (§6, the line face and the last cut taken again), and so
-did #95's pocket roof at 42 mm (§6, a cutter open before it cuts anything) and its
-vertical edge at 37.85 mm (§6, a face that keeps a plane its corners have left); they are
-held there to building closed and unfolded, in the mesh and in the STL read back.
+did #95's three open ones: its pocket roof at 42 mm (§6, a cutter open before it cuts
+anything), its vertical edge at 37.85 mm (a face that keeps a plane its corners have
+left) and its bottom-face corner at 35.52 mm (both nudges go along one diagonal). All
+eight are held there to building closed and unfolded, in the mesh and in the STL read
+back, and the list is empty.
 
 Corner bosses are built only on an open underside (`cornerBosses`). A floor under the
 sockets, a key housed in the floor (2.8 mm), the puzzle's lobes (2.6) or Extra floor,
@@ -1472,6 +1474,43 @@ currently installed):
   designs with screws or magnets either side), 87 were open on main, all at 37.85 mm, and
   all 87 close, none with a fold (the 5 under counterbores 1 to 1.2 mm deep with the face
   turned over that the piece lays out). Theirs are the only bytes this changes.
+- **Both of a cell's nudges go along one diagonal.** A cell's mounting cut still open after
+  its first try is cut again, among other ways, with its cutters moved `NUDGE` along
+  (1, 1) and then back, which moves every plane off the crossing that lost the sliver; but
+  a plane that runs along that diagonal is not moved off by either. At 35.52 mm with a
+  snap key in the floor and a 1 mm magnet from beneath (#95; corner pockets were asked for,
+  but a key housed in the floor puts a floor under the sockets, so the plate is a solid
+  base, `cornerBosses`, and the pockets are cut into the cell's floor), B1 had 3 open edges
+  on its bottom face at a pocket's corner. The cell's cuts are the key's recess and then
+  the four pockets. The recess's slanted side, carried across the cell, crosses a pocket's
+  wall at the bottom face 4.8 microns from a corner, and had split the bottom face along
+  the same line. Clipped by the pocket, the bottom face's piece beyond the corner is a
+  triangle a few microns across that the weld collapses, so the face's edge runs past the
+  corner, and the corner stands 2.05 microns off it, just past `VTOL`: a sliver 0.27 mm
+  long, open by 3 edges. The #92 refan of the bottom face does not reach it (it is not a
+  fan spoke; the fan is 32 microns clear of every corner). Reordered, the cut builds the
+  same splits; turned a 28th it still leaves 3; and the key's side runs within 2 degrees
+  of the nudges' diagonal, so they move the pocket 0.08 microns off its plane.
+
+  So a cell still open after its six tries, and after both refans, is cut with its
+  pockets moved along the other diagonal, (`NUDGE`, −`NUDGE`) and then (−`NUDGE`, `NUDGE`),
+  as `settle` moves them (`pocketTries`), and kept if it comes out closed with nothing
+  turned over; the cell keeps that move when it is cut again. There the pocket stands
+  2.4 microns nearer or further from that plane, and closes either way, as it does moved
+  along x or y alone, or twice as far. Only after the refans: taken inside `fastenerCut`,
+  after its six tries, it closed a cell the bottom face's refan closes on main (a 6 × 2
+  magnet under a 4.66 mm head 3 deep at 42 mm), with other bytes. So a cell the tries or
+  the refans close, or leave closed and turned over, is built as before. Swept on d8b19f8 and
+  here, every piece compared to the bit: of 688 designs round it (141 at pitches from 34.5
+  to 36.5 mm, magnets from 1 to 4 mm and their thicknesses, bowties, puzzle keys and snaps
+  in the floor at 34 to 40 mm, tolerance and rim cutoff; and 547 random designs with a
+  joint in the floor and pockets cut into it) only the 35.52 mm design was open on main,
+  and it closes; of all 3,909 designs swept for #95, its bytes are the only ones this
+  changes. (Counted in an earlier run of 3,586 of them, the try was taken on 26 pieces, all
+  open on main, and kept on that one alone.) Taken inside `fastenerCut`, it had changed
+  the bytes of three designs closed on main, a 6 × 2 magnet under heads of 4.66 and
+  4.67 mm and under the 3.909 mm head with a 3.53 mm hole, all cells the bottom face's
+  refan closes.
 - **A weld that never settles is three points, not a loop.** Three cut lines that cross a
   face within a couple of microns of one point leave a triangle a couple of microns on a
   side there. Each corner is just over `VTOL` from the other two, so the collapse keeps all

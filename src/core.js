@@ -4441,7 +4441,9 @@ function buildPiece(cfg, layout, piece, onStatus) {
            49 were cut again for it, 47 came out other bytes, 4 that folded build closed
            (the 8.798 head MOUNT_BORE names among them), none came out worse, and building
            them all took 1.5% longer. Without screws nothing is cut again for it, and those
-           designs build main's bytes, as they did. */
+           designs build main's bytes, as they did. A cell these leave open is cut once
+           more, its pockets moved along the other diagonal, but only after the refans
+           below (see buildPiece's cell loop). */
         const folded = cfg.screws && !next.open && next.turned;
         if (next.open && next.open <= 24 || folded) {
           const n4 = cut.length / 4;   // fasteners() lays the four sites' cutters one after another
@@ -4537,6 +4539,26 @@ function buildPiece(cfg, layout, piece, onStatus) {
           region = again;
         else base = first;
       }
+      /* Still open: the pockets moved along the other diagonal. fastenerCut's two nudges
+         both go along (1, 1), and a plane that runs along that diagonal is not moved off by
+         either. A snap key in the floor at 35.52 mm with a 1 mm magnet (#95), its recess
+         cut before the pockets, has a side whose plane, carried across the cell, crosses a
+         pocket's wall 4.8 microns from its corner and runs within 2 degrees of the
+         diagonal. On the bottom face the pocket's corner came out 2.05 microns off the edge
+         it belongs in, just past VTOL, and 3 edges were open whichever way the cut was
+         taken; it is no fan spoke, so the refan above does not reach it either. Moved along
+         the other diagonal the pocket stands 2.4 microns nearer or further from that plane,
+         and closes. So a cell still open here is cut with its pockets moved so, as settle
+         moves them (pocketTries), one way and then the other, and kept if it comes out
+         closed with nothing turned over; the cell then keeps that move when it is cut
+         again. Only after the refans, so a cell they close is built as they build it, and
+         every design that builds closed builds the same bytes. */
+      if (region.open && cuts.fastener.length)
+        for (const k of [3, 4]) {   // pocketTries: (NUDGE, -NUDGE), then (-NUDGE, NUDGE)
+          let again = null;
+          try { again = cutCell(null, k); } catch (e) { continue; }
+          if (again && !again.open && !again.turned) { region = again; cell.pocket = k; break; }
+        }
       if (cuts.notch.length || cuts.key.length || cuts.puzzle.length) {
         const beside = jointCells.filter((c) => c.box[0] < x1 && x0 < c.box[2] &&
                                                 c.box[1] < y1 && y0 < c.box[3]);
