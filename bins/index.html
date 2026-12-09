@@ -3017,8 +3017,10 @@ function clipToPlate(pts, outline) {
 // ---------- layout ----------
 /* The biggest grid the page will build in one go, a 1.26 m square at the spec pitch. It
    lives here because computeLayout has to honour it too (see the 'plates' split); the
-   page's MAX_CELLS is this number. */
+   page's MAX_CELLS is this number. The most pieces it will build is here for the same
+   reason: Fewest plates must not hand back a split the page then refuses. */
 const PLATE_MAX_CELLS = 900;
+const PLATE_MAX_PIECES = 60;
 /* The range the page accepts for each setting that reaches the geometry with nothing
    else bounding it. They live here, beside the geometry they protect, because
    test/plate-audit.js builds every joint at their ends — a limit the audit cannot read
@@ -7059,7 +7061,71 @@ function compositions(n, maxPart, maxParts, limit = COMPOSITION_LIMIT) {
   rec(n, []);
   return out;
 }
+/* Fewest plates looks first at splits with at most PLATE_SEARCH_PARTS bands an axis, and
+ * every plan it finds there is the plan it always found. A drawer that needs more bands
+ * than that on an axis — or exactly that many, with the margins tipping the even split
+ * over the bed — has no pattern inside the limit, and the search came back empty: the
+ * balanced split was used instead, which on a long drawer and a small printer is several
+ * plates worse than a split nobody looked for. Only when the first look finds nothing is
+ * the limit lifted.
+ *
+ * That second look is bounded by work rather than by the clock, so a design gives the
+ * same answer on every machine: a trial costs about the square of its pieces (each one is
+ * laid out, then packed against the plates already open), and the budget is what 4000
+ * trials of twenty pieces cost, which is more than the first look ever spends. A drawer
+ * of hundreds of pieces gets a handful of trials.
+ *
+ * It keeps a split only where the page would build it as readily as the balanced one: not
+ * past the pieces the page builds (or more than the balanced split has, where that is
+ * past them already), with no keys that meet where the balanced split's did not, and with
+ * the room the balanced split leaves a magnet or a screw, up to the size asked for. A
+ * design that was refused stays refused, and one that built still builds. Fewer plates
+ * than the balanced split is the whole point, so a split that only ties it is not taken. */
+const PLATE_SEARCH_PARTS = 4;
+const PLATE_SEARCH_WORK = 4000 * 20 * 20;
+/* What a split turned away for its keys or mounting room costs the budget, a piece at a
+   time: about two hundred times what laying out and packing a trial does. Measuring them
+   is that dear, and when every split that beats the best so far is turned away, none is
+   ever kept, so a run of 4000 trials would measure 4000 times. Only a split turned away is
+   charged: asked of a design with no keys to meet and no magnets, the question costs
+   nothing, and one that is kept lowers the bar for the next. */
+const PLATE_GUARD_WORK = 2500;
+/* `p` is a whole design, as the page's state or DEFAULTS with changes laid over it: the
+   checks on keys and mounting read the joint's own dimensions. */
 function optimizeForPlates(p) {
+  const first = searchPlateSplits(p, PLATE_SEARCH_PARTS, Infinity, null);
+  if (first.best || !first.capped) return first.best;
+  const balanced = computeLayout(Object.assign({}, p, { splitMode: 'balanced' }));
+  const keysClear = keysMeet(p, balanced).length === 0;
+  const sizes = [p.magnets && 'magnetD', p.screws && 'screwHoleD', p.screws && 'screwHeadD'].filter(Boolean);
+  const room = sizes.length ? mountLimits(p, balanced) : null;
+  const wide = searchPlateSplits(p, Infinity, PLATE_SEARCH_WORK, {
+    pieces: Math.max(PLATE_MAX_PIECES, balanced.pieces.length),
+    clear: (L) => {
+      if (keysClear && keysMeet(p, L).length) return false;
+      const m = room && mountLimits(p, L);
+      // a size is also refused inside a gap under its ceiling (mountLimits' `gaps`)
+      const inGap = (r, k) => r.gaps[k].some(([a, b]) => p[k] > a && p[k] < b);
+      return !room || sizes.every((k) => m[k] >= Math.min(room[k], p[k]) - 1e-9 && (inGap(room, k) || !inGap(m, k)));
+    } });
+  if (!wide.best) return null;
+  const plates = packPlates(platePieceItems(balanced, p), p.bedW, p.bedD, 4, {}).length;
+  return wide.best.plates < plates ? wide.best : null;
+}
+// each piece as the search packs it: its cells and margins, and the room a joint's tabs take
+function platePieceItems(L, p) {
+  const extra = p.connector === 'dovetail' ? 2.5 : 0;
+  return L.pieces.map(pc => ({
+    id: pc.id, w: pc.mL + pc.nx*p.pitch + pc.mR + extra, d: pc.mF + pc.ny*p.pitch + pc.mB + extra,
+    h: 4.25, qty: 1, stackable: false }));
+}
+/* The search itself. `capped` in what it returns says whether the limit on bands turned a
+   split away on either axis, which is what makes a second, wider look worth its time.
+   `keep`, when given, holds back a split the page would not take as it takes the balanced
+   one: at most `pieces` pieces, and `clear(layout)` true. It is asked only of a split that
+   would otherwise be the best so far, since it measures the joints and the mounting room,
+   and a split it turns away is charged to the work budget (PLATE_GUARD_WORK). */
+function searchPlateSplits(p, maxParts, workLimit, keep) {
   // enumerate banded splits, pack each, keep the best
   const probe = computeLayout(Object.assign({}, p, { splitMode: 'balanced' }));
   const { nx, ny, mL, mR, mF, mB } = probe;
@@ -7068,18 +7134,19 @@ function optimizeForPlates(p) {
   const maxRows = Math.max(1, Math.floor((p.bedD - extra) / pitch));
   const maxCols = Math.max(1, Math.floor((p.bedW - extra) / pitch));
   const kRowMin = Math.ceil(ny / maxRows), kColMin = Math.ceil(nx / maxCols);
-  const rowComps = compositions(ny, maxRows, Math.min(kRowMin + 1, 4))
+  const capped = kRowMin + 1 > maxParts || kColMin + 1 > maxParts;
+  const rowComps = compositions(ny, maxRows, Math.min(kRowMin + 1, maxParts))
     .filter(c => c.every((v, i) => v*pitch + extra + (i === 0 ? mF : 0) + (i === c.length-1 ? mB : 0) <= p.bedD + 1e-6));
-  const colComps = compositions(nx, maxCols, Math.min(kColMin + 1, 4))
+  const colComps = compositions(nx, maxCols, Math.min(kColMin + 1, maxParts))
     .filter(c => c.every((v, i) => v*pitch + extra + (i === 0 ? mL : 0) + (i === c.length-1 ? mR : 0) <= p.bedW + 1e-6));
   /* No way to cut the columns at all — every split that fits the count puts a full-width
      segment against a margin that tips it over the bed. The loop below indexed into the
      empty list and threw, so a 1000 × 600 drawer on a 256 mm bed took the page down when
      Fewest plates was picked. The balanced split the caller falls back to copes. */
-  if (!rowComps.length || !colComps.length) return null;
-  let best = null, tried = 0;
+  if (!rowComps.length || !colComps.length) return { best: null, capped };
+  let best = null, tried = 0, work = 0;
   for (const rc of rowComps) {
-    if (tried > 4000) break;
+    if (tried > 4000 || work > workLimit) break;
     const rowCuts = []; let acc = 0;
     for (let i = 0; i < rc.length - 1; i++) { acc += rc[i]; rowCuts.push(acc); }
     // per-band col comps: cap combination count
@@ -7088,7 +7155,7 @@ function optimizeForPlates(p) {
     const idx = new Array(rc.length).fill(0);
     while (true) {
       tried++;
-      if (tried > 4000) break;
+      if (tried > 4000 || work > workLimit) break;
       const colCuts = idx.map(i => {
         const cc = colSubset[i]; const cuts = []; let a2 = 0;
         for (let k = 0; k < cc.length - 1; k++) { a2 += cc[k]; cuts.push(a2); }
@@ -7096,18 +7163,19 @@ function optimizeForPlates(p) {
       });
       const trial = Object.assign({}, p, { splitMode: 'manual', rowCuts, colCuts });
       const L = computeLayout(trial);
-      const items = L.pieces.map(pc => ({
-        id: pc.id, w: pc.mL + pc.nx*pitch + pc.mR + extra, d: pc.mF + pc.ny*pitch + pc.mB + extra,
-        h: 4.25, qty: 1, stackable: false }));
+      work += L.pieces.length * L.pieces.length;
+      const items = platePieceItems(L, p);
       const fitsAll = items.every(it =>
         (it.w <= p.bedW && it.d <= p.bedD) || (it.d <= p.bedW && it.w <= p.bedD));
-      if (fitsAll) {
+      if (fitsAll && !(keep && L.pieces.length > keep.pieces)) {
         const plates = packPlates(items, p.bedW, p.bedD, 4, {});
         const minDim = Math.min(...L.pieces.map(pc => Math.min(pc.nx, pc.ny)));
         const score = [plates.length, L.pieces.length, -minDim];
-        if (!best || score[0] < best.score[0] ||
+        let take = !best || score[0] < best.score[0] ||
             (score[0] === best.score[0] && (score[1] < best.score[1] ||
-             (score[1] === best.score[1] && score[2] < best.score[2])))) {
+             (score[1] === best.score[1] && score[2] < best.score[2])));
+        if (take && keep && keep.clear && !keep.clear(L)) { take = false; work += PLATE_GUARD_WORK * L.pieces.length; }
+        if (take) {
           best = { rowCuts: rowCuts.slice(), colCuts: colCuts.map(c => c.slice()), score, plates: plates.length };
         }
       }
@@ -7117,7 +7185,7 @@ function optimizeForPlates(p) {
       if (d < 0) break;
     }
   }
-  return best;   // {rowCuts, colCuts, plates} or null
+  return { best, capped };   // best: {rowCuts, colCuts, plates} or null
 }
 
 // transform polys for merged plate export// transform polys for merged plate export
@@ -7154,7 +7222,7 @@ const DEFAULTS = {
 
 if (typeof module !== 'undefined') {
   module.exports = { computeLayout, gridCells, halfStrips, pieceConnectors, keysMeet, jointsThatFit, buildPiece, buildTestTile, buildFitSample, jointKind, keyOutline, buildKey, puzzleShape, keyHalf, hclipPrm, snapTopClip, snapTopParts, snapTopPrm, keySiteOps, topPocketCup, snapTopPocket, build3mfXML, packPlates, optimizeForPlates, transformPolys, stlBinary, checkManifold, DEFAULTS, csgSubtract, csgUnion, extrudePoly, socketCutter, polysToTriangles,
-    platePad, cornerBosses, mountLimits, MOUNT_BORE, pieceColumn, compositions, PLATE_RANGES, PLATE_MAX_CELLS, MOUNT_SKIN,
+    platePad, cornerBosses, mountLimits, MOUNT_BORE, pieceColumn, compositions, PLATE_RANGES, PLATE_MAX_CELLS, PLATE_MAX_PIECES, MOUNT_SKIN,
     connClrCeiling, fitClearances, PRINT_LAYER,
     // shared mesh primitives — also used by the bins tool
     makePoly, triangulateRing, earTriangulate, roundedSquareRing, roundedRectRing, clampZ, profilePrism,
@@ -10256,11 +10324,21 @@ const lipHeight = (lipMin) => 2.6 + (1.90 - lipMin);   // 3.95 at the default
 /* The top of the cavity floor. Never less than two BLOAT above the foot, so the slab
    encloses the foot's overlap extension rather than ending exactly on it — ending on
    it leaves 128 boundary edges. Only a floor thinner than 0.1 mm ever hits that clamp.
+   The clamp keeps the slab's top clear of the feet, not what starts under the floor: a
+   carved bin's wall panels start a BLOAT below it, which for any floor of 0.1 or less is
+   the feet's top, so they are held at WALLS_FROM like a rectangle's wall ring.
    A function of its own because the page quotes it: the inside depth shown beside the
    height field is measured from here, and a second copy of this sum in the UI would be
    a number that drifts from the bin the day the floor changes. The floor is the one the
    bin is built with, which screw holes in the feet raise: see builtFloorT. */
 const floorTop = (c) => SPEC.footH + Math.max(builtFloorT(c), 2 * BLOAT);
+/* The lowest a wall may start: 1.4 BLOAT over the top of the feet's profile at footH, which
+   is 0.02 mm over the caps their overlap ends in at footH + BLOAT, and 0.08 under the top of
+   the thinnest slab at footH + 3 BLOAT, so a wall starting here is still buried in it. A
+   wall that starts on the feet's top ring or on their caps lies face to face with them.
+   A rectangle's wall ring (zBase in buildBin) and a carved bin's panels (wallProfile in
+   carvedBody) both start no lower than this, so it is one number, not two copies. */
+const WALLS_FROM = SPEC.footH + 1.4 * BLOAT;
 /* A floor that reaches within 0.2 mm of the top leaves no cavity worth the name, so
    buildBin builds that bin as one block, the same as one asked to be solid. */
 const builtSolid = (c) => c.solid || floorTop(c) >= c.hUnits * SPEC.unitH - 0.2;
@@ -11077,7 +11155,15 @@ function carvedBody(G, c, mask, H, floorZ, zTop, lipSteps, under) {
     const drop = lipSteps
       ? Math.min(Math.max(BLOAT, lipSteps[0][1] - wall), Math.max(BLOAT, top - floorZ - 0.3))
       : 0;
-    const st = [[floorZ - BLOAT, wall], [top - drop, wall]];
+    /* The panels start a BLOAT under the floor, buried in the cell slabs, but no lower
+       than WALLS_FROM. A floor of 0.1 mm or less started them on the caps the feet's
+       overlap ends in, at footH + BLOAT, so the two lay face to face: at 8 segments the
+       corner sectors (always 8 chords) and the feet's corner arcs met edge for edge, 32
+       edges used four times on a single cell and 48 on a U, and at 12 and 24 they shared
+       the plane without an edge. WALLS_FROM is the start a rectangle's wall ring takes,
+       0.02 mm over those caps and still under the slab's top, so the two fuse as before.
+       Only a built floor under 0.12 mm moves the panels. */
+    const st = [[Math.max(floorZ - BLOAT, WALLS_FROM), wall], [top - drop, wall]];
     if (lipSteps) for (const [dz, t] of lipSteps) st.push([H + dz, t]);
     return st;
   };
@@ -13002,9 +13088,6 @@ function buildBin(G, cfg) {
   const wsp = fingerSplits(wallSplits((c.u - 1) * SPEC.pitch / 2 + SPEC.half - c.shrink,
                                       (c.v - 1) * SPEC.pitch / 2 + SPEC.half - c.shrink, SPEC.r), fingers);
   const outer = outlineAt(c.u, c.v, SPEC.half, c.shrink, n, wsp);
-  /* The foot reaches full width at 4.75, so that is where the body starts and there
-     is no step in the silhouette between them. */
-  const bodyBase = SPEC.footH;
   // see floorTop for the clamp, and for why it is not written out here
   const floorZ = floorTop(c);
   /* The label shelf and the holes across the floor of a rectangle with a cavity, as they
@@ -13081,15 +13164,15 @@ function buildBin(G, cfg) {
     // then has its top at floorZ and the ring is still a real volume there rather
     // than a zero-height sliver — the degenerate case simply hides inside the slab.
     /* ...but never onto a plane the foot already occupies. Dropping a floor's worth
-       below the floor lands exactly on bodyBase for any floor up to 1 mm, which is
-       the foot's own top ring; the overlap cap sits a BLOAT above that. Either one
-       puts two shells face to face, costing 64 edges used four times apiece, so the
-       start is lifted 1.4 BLOAT clear of both. */
+       below the floor lands exactly on footH for any floor up to 1 mm, which is the
+       foot's own top ring, where it reaches full width; the overlap cap sits a BLOAT
+       above that. Either one puts two shells face to face, costing 64 edges used four
+       times apiece, so the start is held at WALLS_FROM, clear of both. */
     /* With screws it starts above the screws' ends as well. A wall over 6.2 mm thick
        reaches in over a hole, and starting at the usual floor's depth below the floor it
        filled the top of the hole in. */
     const zBase = Math.max(plan && plan.screws ? FOOT_HOLES.screwTop + 1.4 * BLOAT : 0,
-                           bodyBase + 1.4 * BLOAT,
+                           WALLS_FROM,
                            floorZ - Math.min(1.0, Math.max(0.2, c.floorT)));
     const zTop = edgeHeights(outer, hw, hd, SPEC.r, c.edges, floorZ, H);
     if (fingers.n) fingerDip(fingers, outer, zTop, hw, hd, SPEC.half - SPEC.centre);

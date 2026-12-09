@@ -602,13 +602,14 @@ function pieceFits(pc) {
    through them one real CSG at a time with nothing on the page to say it would not
    finish. Both numbers are well past any drawer: MAX_CELLS is a 1.26 m square of grid
    at the spec pitch, MAX_PIECES more separate prints than anyone is going to run.
-   MAX_CELLS is core.js's, because the Fewest plates search has to stop at it too.
+   MAX_CELLS and MAX_PIECES are core.js's, because the Fewest plates search has to stop at
+   them too.
 
    MAX_PIECE_CELLS is the same idea for one piece, which is one synchronous build: the
    bed fields go to 2 m, so a 1260 mm drawer on a "2000 mm bed" was one 900-cell piece,
    22 s with the page frozen and a 189 MB STL at the end. 24 × 24 cells is a metre
    square at the spec pitch — bigger than any printer's bed. */
-const MAX_CELLS = PLATE_MAX_CELLS, MAX_PIECES = 60, MAX_PIECE_CELLS = 576;
+const MAX_CELLS = PLATE_MAX_CELLS, MAX_PIECES = PLATE_MAX_PIECES, MAX_PIECE_CELLS = 576;
 const overCap = () => !!layout &&
   (layout.nx * layout.ny > MAX_CELLS || layout.pieces.length > MAX_PIECES);
 
