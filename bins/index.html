@@ -573,7 +573,9 @@ article.doc table.doc.compare td{font-family:inherit;vertical-align:top;min-widt
 article.doc table.doc.compare th{font-size:12px}
 /* the first column stays in view as the table scrolls, so a cell on a phone is still
    next to the name of its row */
-article.doc table.doc.compare th[scope=row]{vertical-align:top;color:var(--ink);min-width:110px;
+article.doc table.doc.compare th[scope=row]{vertical-align:top;color:var(--ink);min-width:110px}
+/* the empty corner cell too, or the column names slide out from over the row names */
+article.doc table.doc.compare th[scope=row],article.doc table.doc.compare thead th:first-child{
   position:sticky;left:0;background:var(--bg)}
 article.doc .cta{margin-top:34px;padding-top:18px;border-top:1px solid var(--line);font-size:14px}
 

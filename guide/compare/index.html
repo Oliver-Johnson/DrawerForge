@@ -554,7 +554,9 @@ article.doc table.doc.compare td{font-family:inherit;vertical-align:top;min-widt
 article.doc table.doc.compare th{font-size:12px}
 /* the first column stays in view as the table scrolls, so a cell on a phone is still
    next to the name of its row */
-article.doc table.doc.compare th[scope=row]{vertical-align:top;color:var(--ink);min-width:110px;
+article.doc table.doc.compare th[scope=row]{vertical-align:top;color:var(--ink);min-width:110px}
+/* the empty corner cell too, or the column names slide out from over the row names */
+article.doc table.doc.compare th[scope=row],article.doc table.doc.compare thead th:first-child{
   position:sticky;left:0;background:var(--bg)}
 article.doc .cta{margin-top:34px;padding-top:18px;border-top:1px solid var(--line);font-size:14px}
 
@@ -983,7 +985,7 @@ body.binfocus.focuscarve .stagetop{grid-template-columns:auto minmax(340px,1fr)}
 #focusmap .fcell:focus-visible{outline:2px solid var(--cyan);outline-offset:-2px}
 </style>
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Why does the table say &ldquo;not stated&rdquo; so often?","acceptedAnswer":{"@type":"Answer","text":"Because only what a tool&rsquo;s own pages say is used. A tool may well do something its pages do not mention, so &ldquo;not stated&rdquo; is not the same as &ldquo;no&rdquo;. Where a tool says it does not do something, the table says no."}},{"@type":"Question","name":"Does Drawerforge export STEP files?","acceptedAnswer":{"@type":"Answer","text":"No. It exports STL and 3MF, including print plates already arranged for your printer&rsquo;s bed. If you need STEP to edit a part in CAD, the Gridfinity Layout Tool, gridfinitygenerator.com and Perplexing Labs all list it."}},{"@type":"Question","name":"Do I need an account for Drawerforge?","acceptedAnswer":{"@type":"Answer","text":"No. There is no account, nothing is uploaded and nothing is tracked: the geometry is computed in your browser. Your drawers are saved on your own device, and can be exported as a file to move to another."}},{"@type":"Question","name":"Can I mix tools?","acceptedAnswer":{"@type":"Answer","text":"Yes, as long as each follows the published Gridfinity dimensions, because the parts then fit each other. A baseplate from one tool takes bins from another."}}]}
+{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Why does the table say &ldquo;not stated&rdquo; so often?","acceptedAnswer":{"@type":"Answer","text":"Because only what a tool&rsquo;s own pages say is used. A tool may well do something its pages do not mention, so &ldquo;not stated&rdquo; is not the same as &ldquo;no&rdquo;. Where a tool says it does not do something, the table says no."}},{"@type":"Question","name":"Does Drawerforge export STEP files?","acceptedAnswer":{"@type":"Answer","text":"No. It exports STL and 3MF, including print plates already arranged for your printer&rsquo;s bed. If you need STEP to edit a part in CAD, the Gridfinity Layout Tool and gridfinitygenerator.com list it without an account, and Perplexing Labs lists it behind a sign-in or a 7-day free trial."}},{"@type":"Question","name":"Do I need an account for Drawerforge?","acceptedAnswer":{"@type":"Answer","text":"No. There is no account, nothing is uploaded and nothing is tracked: the geometry is computed in your browser. Your drawers are saved on your own device, and can be exported as a file to move to another."}},{"@type":"Question","name":"Can I mix tools?","acceptedAnswer":{"@type":"Answer","text":"Yes, as long as each follows the published Gridfinity dimensions, because the parts then fit each other. A baseplate from one tool takes bins from another."}}]}
 </script>
 </head>
 <body data-carry-all>
@@ -1025,7 +1027,7 @@ instead of guessing.</p>
       <td>Yes; suggests the largest grid that fits, with padding on each side</td>
       <td>Custom-size baseplates with a padding option; no drawer wording</td>
       <td>Yes, in mm or inches; leftover centred, to one side or a solid border</td>
-      <td>Grid rows and columns, or a minimum length and width in mm that padding is added to fill</td>
+      <td>Grid rows and columns, plus a minimum length and width in mm that padding fills; no drawer wording</td>
       <td>Plate size entered directly; filler cells take up leftover space</td></tr>
     <tr><th scope="row">Splits a big baseplate for your print bed</th>
       <td>Yes: a printer or any bed size, with four split modes including fewest plates</td>
@@ -1044,7 +1046,7 @@ instead of guessing.</p>
     <tr><th scope="row">Bins</th>
       <td>A whole drawer in stacked layers; walls per edge, dividers, scoops, finger slots, label shelf and raised notes, lids, magnets and screws</td>
       <td>A whole drawer in layers, by drag and drop; compartments, removable dividers, scoops, label tabs, lids, magnet and screw holes</td>
-      <td>One box at a time, with custom walls, scoops, ledges, lips, magnets and screw holes; collections of models on one grid</td>
+      <td>One box at a time, with custom walls, scoops, ledges, lips, magnets and screw holes; collections of models on one grid, which need an account</td>
       <td>One bin at a time: rectangular compartments, dividers, magnet holes, optional lip</td>
       <td>One bin at a time, with sub-bins, finger scoop, label tab, magnets, thumbscrew, and a vase-mode bin</td>
       <td>No: baseplates only</td></tr>
@@ -1053,13 +1055,13 @@ instead of guessing.</p>
       <td>STL, 3MF and STEP</td>
       <td>STL, STEP and GLB, not 3MF, says its llms.txt; its home page mentions STL only</td>
       <td>STL</td>
-      <td>STL and STEP</td>
+      <td>STL; STEP after a sign-in or a 7-day free trial</td>
       <td>STL</td></tr>
     <tr><th scope="row">Languages</th>
       <td>English only</td>
       <td>16, says its settings page; its landing page links 13</td>
       <td>8: English, German, Spanish, Japanese, Portuguese, Russian, Swedish and Ukrainian</td>
-      <td>Many: a language menu, with the page offered in German, French, Spanish, Japanese and more</td>
+      <td>24, from a language menu, including German, French, Spanish and Japanese</td>
       <td>Not stated on its pages</td>
       <td>Not stated on its pages</td></tr>
     <tr><th scope="row">Account</th>
@@ -1067,7 +1069,7 @@ instead of guessing.</p>
       <td>Not needed; optional sign-in to sync between devices</td>
       <td>Not needed to edit or export; accounts add cloud saving, and a subscription raises the saved-model limit</td>
       <td>None; free, and it runs in the browser</td>
-      <td>Saving settings needs a sign-in or a 7-day free trial</td>
+      <td>Saving settings and downloading STEP need a sign-in or a 7-day free trial</td>
       <td>Not stated; settings are kept in the page address and the browser</td></tr>
     <tr><th scope="row">Cut-outs shaped like your tools</th>
       <td>No</td>
@@ -1093,15 +1095,16 @@ from</a>.</p>
   it does not state how the pieces join.</li>
   <li><strong>A whole drawer of bins, planned in layers.</strong> Drawerforge and the
   Gridfinity Layout Tool both do it. gridfinitygenerator.com arranges saved models on a
-  shared grid in its collections, and Meshy and Perplexing Labs make one bin at a time.</li>
-  <li><strong>STEP files, to edit a part in CAD.</strong> The Gridfinity Layout Tool,
-  gridfinitygenerator.com and Perplexing Labs export STEP. Drawerforge does not, and exports
-  STL and 3MF only.</li>
+  shared grid in its collections, which need an account, and Meshy and Perplexing Labs make
+  one bin at a time.</li>
+  <li><strong>STEP files, to edit a part in CAD.</strong> The Gridfinity Layout Tool and
+  gridfinitygenerator.com export STEP without an account, and Perplexing Labs does after a
+  sign-in or a 7-day free trial. Drawerforge does not, and exports STL and 3MF only.</li>
   <li><strong>A bin cut to the shape of a tool.</strong> The Gridfinity Layout Tool imports
   STL and SVG shapes, traces a photo and scans with a phone, and gridfinitygenerator.com
   imports an STL. Drawerforge has no cut-outs shaped like your tools.</li>
   <li><strong>The page in your own language.</strong> The Gridfinity Layout Tool offers 16,
-  gridfinitygenerator.com 8, and Meshy has a language menu too. Drawerforge is English only.</li>
+  gridfinitygenerator.com 8 and Meshy 24. Drawerforge is English only.</li>
   <li><strong>Click latches or a different way of holding a bin.</strong> GridFlock&rsquo;s
   site offers click latches and thumbscrew holes for baseplates, and Perplexing Labs offers a
   thumbscrew option on bins and a vase-mode bin.</li>
@@ -1152,8 +1155,9 @@ tool says it does not do something, the table says no.</p>
 
 <h3>Does Drawerforge export STEP files?</h3>
 <p>No. It exports STL and 3MF, including print plates already arranged for your printer&rsquo;s
-bed. If you need STEP to edit a part in CAD, the Gridfinity Layout Tool,
-gridfinitygenerator.com and Perplexing Labs all list it.</p>
+bed. If you need STEP to edit a part in CAD, the Gridfinity Layout Tool and
+gridfinitygenerator.com list it without an account, and Perplexing Labs lists it behind a
+sign-in or a 7-day free trial.</p>
 
 <h3>Do I need an account for Drawerforge?</h3>
 <p>No. There is no account, nothing is uploaded and nothing is tracked: the geometry is
