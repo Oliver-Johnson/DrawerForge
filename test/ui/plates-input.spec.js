@@ -154,9 +154,7 @@ test.describe('an invalid drawer draws no grid', () => {
    building them one real CSG at a time. */
 test('an absurd drawer is capped rather than attempted', async ({ page }) => {
   await H.openPlates(page);
-  await H.setField(page, 'drawerW', '9999');
-  await H.setField(page, 'drawerD', '9999');
-  await settle(page);
+  await H.setFields(page, { drawerW: 9999, drawerD: 9999 }, { refused: true });
 
   const s = await page.evaluate(() => ({
     cells: layout.nx * layout.ny,
@@ -225,10 +223,7 @@ test('bowtie keys and puzzle keys do not share one paragraph', async ({ page }) 
    interpolated straight into user copy in two places. */
 test('the split mode is named, not enumerated', async ({ page }) => {
   await H.openPlates(page);
-  await page.locator('#splitSeg button[data-v="plates"]').click();
-  await page.waitForFunction(
-    () => /ready/.test(document.getElementById('pieceTail').textContent),
-    null, { timeout: 30000 });
+  await H.rebuilt(page, () => page.locator('#splitSeg button[data-v="plates"]').click());
 
   await page.locator('#openExport').click();
   // the enum went straight into the sentence: "4 piece(s), plates split, joined with…"
@@ -245,9 +240,6 @@ test('the split mode is named, not enumerated', async ({ page }) => {
    on-screen.spec.js. Two drawers, because a hedge and a wrong singular show up at
    different counts: the default splits into several pieces, a 200 mm drawer is one. */
 test('counts read as English, on the page, in the dialog and in the README', async ({ page }) => {
-  const ready = () => page.waitForFunction(
-    () => /ready/.test(document.getElementById('pieceTail').textContent),
-    null, { timeout: 30000 });
   const read = async () => {
     await page.locator('#openExport').click();
     await page.waitForTimeout(300);
@@ -274,9 +266,7 @@ test('counts read as English, on the page, in the dialog and in the README', asy
   english(several);
   expect(several, 'fixture: the default drawer is several pieces').toMatch(/\b[2-9] pieces\b/);
 
-  await H.setField(page, 'drawerW', 200);
-  await H.setField(page, 'drawerD', 200);
-  await ready();
+  await H.setFields(page, { drawerW: 200, drawerD: 200 });
   const one = await read();
   english(one);
   expect(one).toMatch(/\b1 piece\b/);
@@ -339,11 +329,7 @@ test.describe('the download dialog', () => {
 
     const small = await page.evaluate(() => materialGrams());
     await page.locator('#exportClose').click();
-    await H.setField(page, 'drawerW', 500);
-    await H.setField(page, 'drawerD', 500);
-    await page.waitForFunction(
-      () => /ready/.test(document.getElementById('pieceTail').textContent),
-      null, { timeout: 60000 });
+    await H.setFields(page, { drawerW: 500, drawerD: 500 }, { timeout: 60000 });
     const big = await page.evaluate(() => materialGrams());
 
     // it is measured, not a constant: a bigger drawer is more plastic, roughly in
@@ -592,18 +578,11 @@ test('the filament estimate follows the infill, and says when it cannot', async 
 test('half cells: the strips are laid, drawn and described, and the margins are what is left',
   async ({ page }) => {
     const errors = await H.openPlates(page);
-    const ready = () => page.waitForFunction(
-      () => /ready/.test(document.getElementById('pieceTail').textContent),
-      null, { timeout: 30000 });
-    await H.setField(page, 'drawerW', 400);
-    await H.setField(page, 'drawerD', 330);
-    await ready();
+    await H.setFields(page, { drawerW: 400, drawerD: 330 });
     await expect(page.locator('#warnings .w').filter({ hasText: 'Leftover space is large' }),
       'fixture: as solid margin, the depth is a large leftover').toHaveCount(1);
 
-    await page.selectOption('#marginMode', 'half');
-    await settle(page);
-    await ready();
+    await H.rebuilt(page, () => page.selectOption('#marginMode', 'half'));
 
     const s = await page.evaluate(() => ({
       mode: state.marginMode, strips: [layout.hX, layout.hY],

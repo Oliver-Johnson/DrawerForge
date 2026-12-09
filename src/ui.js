@@ -629,13 +629,14 @@ function pieceFits(pc) {
    through them one real CSG at a time with nothing on the page to say it would not
    finish. Both numbers are well past any drawer: MAX_CELLS is a 1.26 m square of grid
    at the spec pitch, MAX_PIECES more separate prints than anyone is going to run.
-   MAX_CELLS is core.js's, because the Fewest plates search has to stop at it too.
+   MAX_CELLS and MAX_PIECES are core.js's, because the Fewest plates search has to stop at
+   them too.
 
    MAX_PIECE_CELLS is the same idea for one piece, which is one synchronous build: the
    bed fields go to 2 m, so a 1260 mm drawer on a "2000 mm bed" was one 900-cell piece,
    22 s with the page frozen and a 189 MB STL at the end. 24 × 24 cells is a metre
    square at the spec pitch — bigger than any printer's bed. */
-const MAX_CELLS = PLATE_MAX_CELLS, MAX_PIECES = 60, MAX_PIECE_CELLS = 576;
+const MAX_CELLS = PLATE_MAX_CELLS, MAX_PIECES = PLATE_MAX_PIECES, MAX_PIECE_CELLS = 576;
 const overCap = () => !!layout &&
   (layout.nx * layout.ny > MAX_CELLS || layout.pieces.length > MAX_PIECES);
 
@@ -658,6 +659,20 @@ function noGridText() {
   if (marginsLeaveNoCell()) return 'Grid: the margins leave no room for a cell.';
   return '';
 }
+
+/* The pieces that built with gaps in their mesh: edges an odd number of its faces use, as
+   openEdges in core.js counts them. A few designs out of the tens of thousands swept come
+   out that way (#95, and the rows for it in test/plate-audit.js), each where two cuts meet
+   a few microns apart, and the page offered them for download with nothing said. They are
+   warned about, not refused: the gaps are slivers microns across that most slicers close
+   when they load the file, and a refusal would take away a plate that prints. Only open
+   edges count. An edge used four times, where the bosses of neighbouring corner pockets
+   abut by design, is two closed shells touching and no gap; and folds, which only
+   test/orientation.js finds, are not looked for here, since that costs about as much
+   again as the build. Read only off pieces built for the layout on the page: see builtFor. */
+const gapPieces = () => builtFor !== layout ? []
+  : layout.pieces.filter((pc) => builds[pc.id] && builds[pc.id].open);
+const andList = (xs) => xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
 
 /* `err` marks a check that stops the build. `stop` is the narrower kind that also
    takes the Download button away: there is no design at all, so the dialog would have
@@ -683,6 +698,27 @@ function warningsList() {
     out.push({ failed: true, t: `Piece ${buildFailed} could not be built, so the build stopped ` +
       'there and Download is off. That is a fault in this tool, not in the design; moving a cut ' +
       'through the piece or picking another joint may get past it.' });
+  /* Not `err`: the files download as they are. The advice is measured on the designs that
+     have gaps today, at sizes this page takes (test/plate-audit.js): a hundredth of a
+     millimetre off the rim cutoff, the pitch or a pocket size closed each of them. Which
+     one differed from design to design, and on one of them the magnet is held at exactly
+     the size it has, so all of them that are on are named, and the note going away is how
+     you know one worked. Smaller rather than larger, since a pitch a hair larger can lose
+     a drawer its last cell. */
+  const gaps = gapPieces();
+  if (gaps.length) {
+    const ids = gaps.map((pc) => pc.id), counts = gaps.map((pc) => builds[pc.id].open);
+    const sizes = [state.magnets && 'magnet', state.screws && 'screw'].filter(Boolean);
+    const what = sizes.length
+      ? `the rim cutoff, the pitch, or ${sizes.length > 1 ? 'a' : 'the'} ${sizes.join(' or ')} size`
+      : 'the rim cutoff or the pitch';
+    const one = gaps.length === 1;
+    out.push({ t: (one ? `Piece ${ids[0]}'s mesh has small gaps in it (${plural(counts[0], 'open edge')})`
+        : `Pieces ${andList(ids)} have small gaps in their meshes (${andList(counts.map(String))} open edges)`) +
+      ': a fault in this tool, not in your design. Most slicers close gaps this small when they ' +
+      `load the file. If yours reports errors, try ${what} 0.01 mm smaller; this note goes when ` +
+      `${one ? 'the piece comes' : 'the pieces come'} out closed.` });
+  }
   if (layout.nx * layout.ny > MAX_CELLS)
     out.push({ err: true, stop: true, t: `A ${layout.nx} × ${layout.ny} grid is ` +
       `${layout.nx * layout.ny} cells, past the ${MAX_CELLS} this tool will build in one ` +
@@ -1144,6 +1180,7 @@ function drawPieceTable() {
     syncExportDialog();
     return;
   }
+  const gappy = new Set(gapPieces().map((pc) => pc.id));
   tb.innerHTML = layout.pieces.map((pc, i) => {
     const w = pc.mL + pc.nx*pitch + pc.mR, d = pc.mF + pc.ny*pitch + pc.mB;
     const fit = pieceFits(pc);
@@ -1158,7 +1195,8 @@ function drawPieceTable() {
       joints = parts.join(' + ') || '—';
     }
     return `<tr>
-      <td><span class="sw" style="background:${PIECE_COLORS[i%PIECE_COLORS.length]}"></span><b>${pc.id}</b></td>
+      <td><span class="sw" style="background:${PIECE_COLORS[i%PIECE_COLORS.length]}"></span><b>${pc.id}</b>${gappy.has(pc.id)
+        ? ' <span class="gaps" title="Small gaps in this piece\'s mesh: see the checks under the cut map">gaps</span>' : ''}</td>
       <td class="mono">${cellsOf(pc)}</td>
       <td class="mono">${w.toFixed(1)} × ${d.toFixed(1)}</td>
       <td class="mono">${joints || '—'}</td>
@@ -1237,10 +1275,16 @@ function scheduleBuild() {
    1/2…" for good, the dialog said "Still building", and Download stayed on — for a
    build that had already given up. */
 let buildFailed = null;
+/* The layout the pieces in `builds` were built for. A change draws the checks at once, on
+   a new layout, and the pieces are not built again until the timer above runs out, so a
+   check read off the old pieces would describe a design that is no longer on the page
+   (gapPieces). recomputeLayout gives every change a layout object of its own. */
+let builtFor = null;
 async function runBuild() {
   /* recomputeLayout has dropped the old build (dropBuild), and it is the only way in: this
      adds to `builds` and the preview, so starting it over a built design would double them. */
   const token = buildToken;
+  builtFor = layout;
   if (hasErrors()) { $('status').textContent = 'resolve the errors above to generate'; return; }
   for (const pc of layout.pieces) {
     $('status').textContent = `building ${pc.id}…`;
@@ -1249,9 +1293,12 @@ async function runBuild() {
     try {
       const res = buildPiece(state, layout, pc);
       // measured once, here, rather than every time the dialog re-syncs — which is once
-      // per piece as the build proceeds, so it would be quadratic in the piece count
-      builds[pc.id] = { polys: res.polys, meta: res, mat: meshMaterial(res.polys) };
+      // per piece as the build proceeds, so it would be quadratic in the piece count.
+      // The open edges likewise: see gapPieces.
+      builds[pc.id] = { polys: res.polys, meta: res, mat: meshMaterial(res.polys),
+                        open: openEdges(res.polys) };
       addPieceToThree(pc, res);
+      if (builds[pc.id].open) drawWarnings();
     } catch (e) {
       console.error('build failed for', pc.id, e);
       $('status').textContent = `piece ${pc.id} failed — try different cuts`;
@@ -2182,9 +2229,16 @@ function bedFitText() {
   const big = layout.pieces.map(pieceExtent).sort((a, b) => b[0] * b[1] - a[0] * a[1])[0];
   /* One piece is "the piece", not "all 1 piece", and has no "largest" to compare. */
   const size = `${big[0].toFixed(0)} × ${big[1].toFixed(0)} mm`;
-  return { cls: 'ok', t: layout.pieces.length === 1
+  const fits = layout.pieces.length === 1
     ? `The piece fits your ${bed} — it needs ${size}.`
-    : `All ${layout.pieces.length} pieces fit your ${bed} — the largest needs ${size}.` };
+    : `All ${layout.pieces.length} pieces fit your ${bed} — the largest needs ${size}.`;
+  /* Said here too, since this is where the files are taken, and the checks it points to
+     are behind the dialog. Download stays on: see gapPieces. */
+  const gaps = gapPieces();
+  if (gaps.length)
+    return { cls: 'warn', t: `${fits} ${gaps.length === 1 ? `Piece ${gaps[0].id} has` : `Pieces ${andList(gaps.map((pc) => pc.id))} have`} ` +
+      'small gaps in the mesh, which most slicers close by themselves: the checks under the cut map say what to try if yours does not.' };
+  return { cls: 'ok', t: fits };
 }
 
 function renderExportSummary() {
@@ -2267,10 +2321,12 @@ function renderExportFiles() {
         (printPlan ? ', the print plates' : '') + ' and the assembly order · ZIP',
         'Download', downloadEverythingZip,
         { 'data-ex': 'zip', 'aria-label': 'Download everything, with a README (ZIP)' });
+  const gappy = new Set(gapPieces().map((pc) => pc.id));
   for (const pc of layout.pieces) {
     const b = builds[pc.id];
     const btn = exRow(`Piece ${pc.id}`,
-          `${cellsOf(pc)} cells · ` + (b ? `${DF.bytes(DF.stlBytes(b.polys))} · STL` : 'not built yet'),
+          `${cellsOf(pc)} cells · ` + (b ? `${DF.bytes(DF.stlBytes(b.polys))} · STL` : 'not built yet') +
+          (gappy.has(pc.id) ? ' · small gaps in the mesh' : ''),
           'STL', () => downloadPiece(pc.id),
           { 'data-ex': 'piece', 'aria-label': `Download piece ${pc.id} (STL)` });
     btn.disabled = !b;   // downloadPiece would otherwise fail silently
@@ -2652,7 +2708,8 @@ function saveNow() {
   if (unkept && h !== bootDesc) unkept = false;
   // not a save another tab has moved on from, nor one the boot could not set aside (unkept)
   if (!drawers.isBehind(h) && !unkept) saveLocal(h);
-  try { drawers.wrote(h, linkKeys(h, heldLink)); }   // and into the saved drawer this is, if it is one
+  let both = '';
+  try { both = drawers.wrote(h, linkKeys(h, heldLink)) || ''; }   // and into the saved drawer this is, if it is one
   finally {
     /* Marked as this tab's own, or as someone's link's while the page still holds it as
        it arrived (see ownMark). After the drawer's save, so the mark names the save in the
@@ -2670,6 +2727,10 @@ function saveNow() {
       catch (err) { /* not kept, Back offers nothing: no worse than before */ }
     }
   }
+  /* The drawer kept another tab's changes along with this page's: its design, not this
+     page's, is the one this browser keeps, as it is the one the drawer holds. Kept as the
+     page's own, a visit later came back to a layout no drawer holds, unsaved. */
+  if (both && !unkept) saveLocal(both);
 }
 /* The address as this page last left it: as it arrived, then as each save wrote it. One
    that differs, with a layout in it, is a link gone to over this page, pasted or picked
@@ -2725,12 +2786,16 @@ const drawers = DRAWERS.create({
   owns: (k) => OWNED.has(k) && k !== 'ph',
   design: () => encodeDesc(descriptor()),
   stop: () => { clearTimeout(hashSaveT); hashReady = false; },
+  flush: () => { if (hashReady) saveNow(); },   // the save still waiting lands now
+  busy: () => mapHeld,
   els: {
     name: $('drawerName'), button: $('drawersBtn'), dialog: $('drawersDlg'),
     close: $('drawersClose'), form: $('drawersSaveForm'), input: $('drawersNewName'),
     list: $('drawersList'), now: $('drawersNow'), msg: $('drawersMsg'),
     exportOne: $('drawersExport'), exportAll: $('drawersExportAll'),
     importBtn: $('drawersImportBtn'), importInput: $('drawersImport'),
+    news: $('drawerNews'), newsMsg: $('drawerNewsMsg'), newsOk: $('drawerNewsOk'),
+    newsShow: $('drawerNewsShow'),
   },
 });
 // Hand the drawer across to the bins tool. Only the shared keys travel; the bins

@@ -338,6 +338,22 @@ construction plus overlapping shells, so none of §2 is reachable. Keep it that 
   no slots built gets the same split lists and holes it always had, so it is byte for
   byte what it was, and weighs what it did. The audit reads every slot's bottom and sides
   off both faces of the mesh, and weighs slotted bins against what their meshes enclose.
+- **No wall ring or wall panel starts on the plane the feet end on.** The feet's shells
+  end in caps at footH + BLOAT (4.80), and a wall that starts there lies face to face with
+  them. The floor clamp in `floorTop` keeps the slab's top off that plane, but a carved
+  bin's panels start a BLOAT under the floor, so any floor of 0.1 mm or less put them on
+  it: at 8 segments their corner sectors and the feet's corner arcs shared edges (32 used
+  four times on one cell, 48 on a U), and at 12 and 24 they shared only the plane, which
+  an edge count cannot see. A rectangle's wall ring (`zBase`) and a carved bin's panels
+  (`wallProfile` in `carvedBody`) both start no lower than `WALLS_FROM`, footH + 1.4 BLOAT
+  (4.82): 0.02 mm over those caps and 0.08 under the thinnest slab's top, so the walls are
+  still buried in the slab. Holding the panels there changed only carved bins whose built
+  floor is under 0.12 mm; every other bin is byte for byte what it was. The audit counts
+  the faces on that plane in carved bins at their thinnest floors against the same bins
+  at 1.2 mm. **Not yet everything:** a rectangle's fixed dividers, removable rails, scoop
+  and the block of holes across the floor still start a BLOAT under the floor, which is
+  4.80 at floors of 0.1 or less. They lie on the feet's caps there without sharing an
+  edge, so the edge count reads clean, but the faces overlap all the same.
 - Every rounded square in a bin shares the corner-arc centre **17.00 mm**
   (`41.5/2 − 3.75`). That constant is what makes clearance uniform around the perimeter
   instead of binding at the corners. See [socket-clearance.md](socket-clearance.md) for
@@ -384,6 +400,16 @@ very different bugs both show up as "bad edges":
 the cell boundary instead of overlapping by `BLOAT`, so every shared face is counted
 twice, and no edge is ever used once. Bloating the bosses would fix it, at the cost of
 changing their footprint. Far better than it was (2964 and 8332), still not fixed.
+
+**The page counts the first kind, on every piece it builds.** It used to look at nothing:
+a piece that came out open downloaded like any other (#95). Now `runBuild` counts each
+piece's odd-use edges (`openEdges` in `core.js`, keyed to the same thousandth as
+`checkManifold`, and a few times quicker), and Checks names a piece that has any, with
+Download left on. Odd uses only, for the reason in the table: a warning on every
+corner-pocket plate would be one nobody reads. It is a net under the audit, not a
+replacement for it. It cannot see folds (§5a), and the designs known to leak or fold
+(#89, #95) are pinned as a quarantine in `test/plate-audit.js`, which fails if one grows
+and again when one is fixed.
 
 Corner bosses are built only on an open underside (`cornerBosses`). A floor under the
 sockets, a key housed in the floor (2.8 mm), the puzzle's lobes (2.6) or Extra floor,
