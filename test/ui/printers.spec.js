@@ -47,10 +47,7 @@ test('baseplates: the A1 mini gets pieces of at most 4 × 4 cells, all of which 
     await H.forgetSaved(page);
     await H.openPlates(page);
     const [o] = await namedOptions(page, 'A1 mini');
-    await pick(page, o.value);
-    await page.waitForFunction(
-      () => /ready/.test(document.getElementById('pieceTail').textContent),
-      null, { timeout: 60000 });
+    await H.rebuilt(page, () => pick(page, o.value), { timeout: 60000 });
 
     const s = await page.evaluate(() => ({
       bed: [state.bedW, state.bedD],

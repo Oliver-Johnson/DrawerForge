@@ -46,11 +46,16 @@ Then:
 npm run test:all
 ```
 
+While you work, `npm run test:fast` runs just the node checks that take seconds (no geometry
+audits, no browser). On GitHub the checks run side by side, with the UI suite dealt out over five
+runners (`test/ci-shard.js`), where `test:all` on one machine takes most of an hour.
+
 That covers:
 
 | check | what it proves |
 |---|---|
 | `build.js --check` | pages match `src/`, scripts parse, every `$('id')` exists, no unreachable `display:none` element |
+| `test/ci-config.js` | the CI workflow keeps its rules: every action pinned to a commit, a read-only token, a timeout on every job, the two job names the ruleset on main requires and what they do, a push to main never cancelled, no UI shard dropped or left empty, nothing that lets a failure count as a pass, and the same checks as `npm test` |
 | `test/bin-audit.js` | bin geometry against the published spec, and **every mesh watertight** |
 | `test/plate-audit.js` | the same, for baseplates: every piece of every representative plate configuration, plus the minimum CSG cases and the rim cap tiling |
 | `test/fit-check.js` | a spec bin fits the socket the baseplate ships |
