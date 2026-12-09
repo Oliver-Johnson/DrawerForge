@@ -16,9 +16,10 @@ body:
       description: >
         Press "Copy layout link" (Bins) or "Copy settings link" (Baseplates) and paste it
         here. Nothing about you is in it — it is only the dimensions, the bins and any notes
-        you typed on them. (Reporting from the page's footer fills this in for you, and
-        sends it to GitHub when you follow that link; clear this box if you would rather
-        not share it.)
+        you typed on them. (Reporting "with technical information" from the page's footer
+        fills this in, and the browser box below, and sends both to GitHub when you follow
+        that link; clear either box if you would rather not share it. "Without technical
+        information" leaves both empty.)
       placeholder: https://drawerforge.co.uk/bins/#...
     validations:
       required: false
@@ -59,6 +60,7 @@ body:
     id: browser
     attributes:
       label: Browser and operating system
+      description: Filled in for you if you reported "with technical information" from the page's footer; change it if it is wrong.
       placeholder: Firefox 130 on Windows 11
     validations:
       required: true

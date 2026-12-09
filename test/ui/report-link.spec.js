@@ -1,24 +1,29 @@
-/* "Report a problem with this design", in the footer of both tools.
+/* "Report a problem with this design", in the footer of both tools: two links, one that
+ * reports with technical information and one that reports without.
  *
- * Someone who finds a fault should be one click from a bug form that already holds the
- * design they were looking at: the whole design lives in the address, and a report without
- * it cannot be reproduced. The link is built by the page and makes no request of its own.
- * It goes to GitHub only when the visitor follows it, and the visitor presses Submit
- * there, so what it carries is theirs to read first.
+ * Someone who finds a fault should be one click from a bug form, and the reporter chooses
+ * what comes with it. "With technical information" fills in the form's layout field (this
+ * page's design link: the drawer, the bins and any notes typed on them) and its browser
+ * field (the browser's own name and version, and the system it runs on). "Without" is the
+ * empty form: nothing from the page. Both are plain links that make no request of their
+ * own; GitHub is reached only when the visitor follows one, and the visitor presses Submit
+ * there, so what is sent is theirs to read first. The footer says what each carries.
  *
  * What these pin down:
- *   - the link opens the bug form that is in the repository, and the field it fills
- *     is that form's own (a form renamed or a field re-id'd would leave a link that
+ *   - the links open the bug form that is in the repository, and the fields the first one
+ *     fills are that form's own (a form renamed or a field re-id'd would leave a link that
  *     opens an empty form without anyone noticing),
- *   - it carries the design as it is NOW, not as it was at load: the tools write their
+ *   - "without" is the empty form always, with a design in the address or not, and is a
+ *     plain link in the page's own markup, so it works with no script,
+ *   - "with" carries the design as it is NOW, not as it was at load: the tools write their
  *     address with replaceState, which fires no hashchange, so the link has to be read
  *     when it is used,
  *   - a change typed a moment before the link is pressed is in it: the tools write their
  *     address a few hundred milliseconds after a change, and the link saves a waiting
  *     change first, as leaving the page does,
  *   - it is aimed by the click itself and by keyboard focus, not only by the pointer,
- *   - an address too long for GitHub falls back to the plain form instead of a 414,
- *   - nothing is requested until the link is followed, and prose pages have no such link.
+ *   - an address too long for GitHub drops the layout and keeps the rest, instead of a 414,
+ *   - the footer names what each link carries, and prose pages have no such links.
  */
 'use strict';
 const fs = require('fs');
@@ -39,7 +44,8 @@ const TOOLS = [
 
 async function open(page, tool) {
   await page.goto(site.base + tool.path);
-  await page.waitForFunction(() => !!document.getElementById('reportLink'), null, { timeout: 20000 });
+  await page.waitForFunction(() => !!document.getElementById('reportLink') &&
+    !!document.getElementById('reportPlain'), null, { timeout: 20000 });
 }
 const hrefOf = (page) => page.evaluate(() => {
   const a = document.getElementById('reportLink');
@@ -47,6 +53,10 @@ const hrefOf = (page) => page.evaluate(() => {
   return a.href;
 });
 const layoutOf = (href) => new URL(href).searchParams.get('layout');
+const browserOf = (href) => new URL(href).searchParams.get('browser');
+const userAgent = (page) => page.evaluate(() => navigator.userAgent);
+// "with technical information", with no design: the form and the browser's own account of itself
+const withBrowser = (ua) => FORM + '&browser=' + encodeURIComponent(ua);
 
 /* The page reads the form's name and the field's id from here, so a rename in the form
    shows up in this suite instead of as a link that quietly opens a blank form. */
@@ -54,22 +64,24 @@ test('the form the link opens, and the field it fills, are the repository\'s own
   const form = fs.readFileSync(path.join(H.ROOT, '.github', 'ISSUE_TEMPLATE', 'bug_report.yml'), 'utf8');
   expect(new URL(FORM).searchParams.get('template')).toBe('bug_report.yml');
   expect(form).toMatch(/^\s+id: layout$/m);
+  expect(form).toMatch(/^\s+id: browser$/m);
 });
 
 for (const tool of TOOLS) {
   /* Both tools write their default design into the address a moment after loading, so
      "no design" is made here rather than waited for. A fragment of one or two characters
      is not a design either: chrome.js asks for three. */
-  test(`${tool.name}: with no design in the address the link opens the plain bug form`,
+  test(`${tool.name}: with no design in the address the link carries the browser and no layout`,
     async ({ page }) => {
       await open(page, tool);
       // the first save has landed, so nothing is pending that could write a design back
       await expect.poll(() => page.evaluate(() => location.hash)).not.toBe('');
       for (const hash of ['', '#', '#a'])
         await page.evaluate((h) => history.replaceState(null, '', location.pathname + h), hash);
-      expect(await hrefOf(page)).toBe(FORM);
+      const ua = await userAgent(page);
+      expect(await hrefOf(page)).toBe(withBrowser(ua));
       await page.evaluate(() => history.replaceState(null, '', location.pathname));
-      expect(await hrefOf(page)).toBe(FORM);
+      expect(await hrefOf(page)).toBe(withBrowser(ua));
     });
 
   test(`${tool.name}: the link carries the design as it is now, and only on request`,
@@ -83,7 +95,8 @@ for (const tool of TOOLS) {
       let design = await page.evaluate(() => location.hash);
 
       let href = await hrefOf(page);
-      expect(href.startsWith(FORM + '&layout=')).toBe(true);
+      expect(href.startsWith(FORM + '&browser=')).toBe(true);
+      expect(browserOf(href), 'the browser says what it is').toBe(await userAgent(page));
       // the address a visitor to the real site would have, whatever this page is served from
       expect(layoutOf(href)).toBe(tool.canonical + design);
 
@@ -167,17 +180,61 @@ for (const tool of TOOLS) {
     expect(followed).toBe(tool.canonical + await page.evaluate(() => location.hash));
   });
 
-  test(`${tool.name}: a design too long for an address falls back to the plain form`,
+  test(`${tool.name}: a design too long for an address is left out, and the browser is kept`,
     async ({ page }) => {
       await open(page, tool);
       await page.evaluate(() => history.replaceState(null, '', '#' + 'a=1&'.repeat(2500)));
-      expect(await hrefOf(page)).toBe(FORM);
+      expect(await hrefOf(page)).toBe(withBrowser(await userAgent(page)));
       // and a long one that still fits is not thrown away
       await page.evaluate(() => history.replaceState(null, '', '#' + 'a=1&'.repeat(300)));
       const href = await hrefOf(page);
       expect(href.length).toBeLessThan(7000);
       expect(layoutOf(href)).toBe(tool.canonical + '#' + 'a=1&'.repeat(300));
     });
+
+  /* "Without" is the form and nothing else: no layout, no browser, whatever the address
+     holds and however the link is reached. It is in the page's own markup too, so a visitor
+     with no script gets it, and following it asks the page for nothing. */
+  test(`${tool.name}: "without technical information" is the empty form, always`, async ({ page }) => {
+    const asked = [];
+    page.on('request', (r) => asked.push(r.url()));
+    await open(page, tool);
+    const built = require('fs').readFileSync(path.join(H.ROOT, tool.path, 'index.html'), 'utf8');
+    expect(built, 'the markup itself, before any script').toContain(`<a id="reportPlain" href="${FORM}"`);
+    await H.setField(page, 'drawerW', '388');
+    await expect.poll(() => page.evaluate(() => location.hash)).toMatch(/388/);
+    await page.evaluate(() => {
+      const a = document.getElementById('reportPlain');
+      a.addEventListener('click', (e) => { e.preventDefault(); window.__followed = a.href; });
+    });
+    const plain = page.locator('#reportPlain');
+    expect(await plain.getAttribute('href')).toBe(FORM);
+    await plain.hover();
+    await plain.focus();
+    await plain.click();
+    expect(await plain.getAttribute('href')).toBe(FORM);
+    expect(await page.evaluate(() => window.__followed)).toBe(FORM);
+    expect(asked.filter((u) => !u.startsWith(site.base)), 'nothing asked of another site').toEqual([]);
+  });
+
+  /* The reporter chooses on what the footer says, so it has to say what each link carries:
+     the layout link with the notes typed on bins, the browser and system, and that
+     "without" carries nothing from the page. */
+  test(`${tool.name}: the footer says what each link includes`, async ({ page }) => {
+    await open(page, tool);
+    const box = (await page.locator('#reportBox').innerText()).replace(/\s+/g, ' ');
+    expect(box).toMatch(/Report with technical information/);
+    expect(box).toMatch(/report without technical information/i);
+    expect(box).toMatch(/layout link/i);
+    expect(box).toMatch(/drawer/i);
+    expect(box).toMatch(/notes you (have )?typed/i);
+    expect(box).toMatch(/browser/i);
+    expect(box).toMatch(/operating system/i);
+    expect(box).toMatch(/nothing from this page/i);
+    // the two links are told apart by their own words, for a list of links read aloud
+    expect(await page.locator('#reportLink').innerText()).toMatch(/with technical information/i);
+    expect(await page.locator('#reportPlain').innerText()).toMatch(/without technical information/i);
+  });
 
   test(`${tool.name}: opened from a file, the link gives the site's address, not a folder on disk`,
     async ({ page }) => {
@@ -231,6 +288,6 @@ test('Baseplates: reaching the link while a press is held on the cut map does no
 test('the guide pages have no such link: they hold no design', async ({ page }) => {
   for (const rel of ['guide/', 'guide/split/', 'guide/drawer-sizes/']) {
     await page.goto(site.base + rel);
-    expect(await page.locator('#reportLink').count(), rel).toBe(0);
+    expect(await page.locator('#reportLink, #reportPlain, #reportBox').count(), rel).toBe(0);
   }
 });
