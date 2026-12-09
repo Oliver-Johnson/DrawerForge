@@ -401,6 +401,16 @@ the cell boundary instead of overlapping by `BLOAT`, so every shared face is cou
 twice, and no edge is ever used once. Bloating the bosses would fix it, at the cost of
 changing their footprint. Far better than it was (2964 and 8332), still not fixed.
 
+**The page counts the first kind, on every piece it builds.** It used to look at nothing:
+a piece that came out open downloaded like any other (#95). Now `runBuild` counts each
+piece's odd-use edges (`openEdges` in `core.js`, keyed to the same thousandth as
+`checkManifold`, and a few times quicker), and Checks names a piece that has any, with
+Download left on. Odd uses only, for the reason in the table: a warning on every
+corner-pocket plate would be one nobody reads. It is a net under the audit, not a
+replacement for it. It cannot see folds (§5a), and the designs known to leak or fold
+(#89, #95) are pinned as a quarantine in `test/plate-audit.js`, which fails if one grows
+and again when one is fixed.
+
 Corner bosses are built only on an open underside (`cornerBosses`). A floor under the
 sockets, a key housed in the floor (2.8 mm), the puzzle's lobes (2.6) or Extra floor,
 stood round the 2.6 mm bosses and sealed their pockets in it (#70); with one, the plate is
