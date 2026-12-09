@@ -10115,11 +10115,21 @@ const lipHeight = (lipMin) => 2.6 + (1.90 - lipMin);   // 3.95 at the default
 /* The top of the cavity floor. Never less than two BLOAT above the foot, so the slab
    encloses the foot's overlap extension rather than ending exactly on it — ending on
    it leaves 128 boundary edges. Only a floor thinner than 0.1 mm ever hits that clamp.
+   The clamp keeps the slab's top clear of the feet, not what starts under the floor: a
+   carved bin's wall panels start a BLOAT below it, which for any floor of 0.1 or less is
+   the feet's top, so they are held at WALLS_FROM like a rectangle's wall ring.
    A function of its own because the page quotes it: the inside depth shown beside the
    height field is measured from here, and a second copy of this sum in the UI would be
    a number that drifts from the bin the day the floor changes. The floor is the one the
    bin is built with, which screw holes in the feet raise: see builtFloorT. */
 const floorTop = (c) => SPEC.footH + Math.max(builtFloorT(c), 2 * BLOAT);
+/* The lowest a wall may start: 1.4 BLOAT over the top of the feet's profile at footH, which
+   is 0.02 mm over the caps their overlap ends in at footH + BLOAT, and 0.08 under the top of
+   the thinnest slab at footH + 3 BLOAT, so a wall starting here is still buried in it. A
+   wall that starts on the feet's top ring or on their caps lies face to face with them.
+   A rectangle's wall ring (zBase in buildBin) and a carved bin's panels (wallProfile in
+   carvedBody) both start no lower than this, so it is one number, not two copies. */
+const WALLS_FROM = SPEC.footH + 1.4 * BLOAT;
 /* A floor that reaches within 0.2 mm of the top leaves no cavity worth the name, so
    buildBin builds that bin as one block, the same as one asked to be solid. */
 const builtSolid = (c) => c.solid || floorTop(c) >= c.hUnits * SPEC.unitH - 0.2;
@@ -10936,7 +10946,15 @@ function carvedBody(G, c, mask, H, floorZ, zTop, lipSteps, under) {
     const drop = lipSteps
       ? Math.min(Math.max(BLOAT, lipSteps[0][1] - wall), Math.max(BLOAT, top - floorZ - 0.3))
       : 0;
-    const st = [[floorZ - BLOAT, wall], [top - drop, wall]];
+    /* The panels start a BLOAT under the floor, buried in the cell slabs, but no lower
+       than WALLS_FROM. A floor of 0.1 mm or less started them on the caps the feet's
+       overlap ends in, at footH + BLOAT, so the two lay face to face: at 8 segments the
+       corner sectors (always 8 chords) and the feet's corner arcs met edge for edge, 32
+       edges used four times on a single cell and 48 on a U, and at 12 and 24 they shared
+       the plane without an edge. WALLS_FROM is the start a rectangle's wall ring takes,
+       0.02 mm over those caps and still under the slab's top, so the two fuse as before.
+       Only a built floor under 0.12 mm moves the panels. */
+    const st = [[Math.max(floorZ - BLOAT, WALLS_FROM), wall], [top - drop, wall]];
     if (lipSteps) for (const [dz, t] of lipSteps) st.push([H + dz, t]);
     return st;
   };
@@ -12861,9 +12879,6 @@ function buildBin(G, cfg) {
   const wsp = fingerSplits(wallSplits((c.u - 1) * SPEC.pitch / 2 + SPEC.half - c.shrink,
                                       (c.v - 1) * SPEC.pitch / 2 + SPEC.half - c.shrink, SPEC.r), fingers);
   const outer = outlineAt(c.u, c.v, SPEC.half, c.shrink, n, wsp);
-  /* The foot reaches full width at 4.75, so that is where the body starts and there
-     is no step in the silhouette between them. */
-  const bodyBase = SPEC.footH;
   // see floorTop for the clamp, and for why it is not written out here
   const floorZ = floorTop(c);
   /* The label shelf and the holes across the floor of a rectangle with a cavity, as they
@@ -12940,15 +12955,15 @@ function buildBin(G, cfg) {
     // then has its top at floorZ and the ring is still a real volume there rather
     // than a zero-height sliver — the degenerate case simply hides inside the slab.
     /* ...but never onto a plane the foot already occupies. Dropping a floor's worth
-       below the floor lands exactly on bodyBase for any floor up to 1 mm, which is
-       the foot's own top ring; the overlap cap sits a BLOAT above that. Either one
-       puts two shells face to face, costing 64 edges used four times apiece, so the
-       start is lifted 1.4 BLOAT clear of both. */
+       below the floor lands exactly on footH for any floor up to 1 mm, which is the
+       foot's own top ring, where it reaches full width; the overlap cap sits a BLOAT
+       above that. Either one puts two shells face to face, costing 64 edges used four
+       times apiece, so the start is held at WALLS_FROM, clear of both. */
     /* With screws it starts above the screws' ends as well. A wall over 6.2 mm thick
        reaches in over a hole, and starting at the usual floor's depth below the floor it
        filled the top of the hole in. */
     const zBase = Math.max(plan && plan.screws ? FOOT_HOLES.screwTop + 1.4 * BLOAT : 0,
-                           bodyBase + 1.4 * BLOAT,
+                           WALLS_FROM,
                            floorZ - Math.min(1.0, Math.max(0.2, c.floorT)));
     const zTop = edgeHeights(outer, hw, hd, SPEC.r, c.edges, floorZ, H);
     if (fingers.n) fingerDip(fingers, outer, zTop, hw, hd, SPEC.half - SPEC.centre);
