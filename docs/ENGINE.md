@@ -407,9 +407,11 @@ piece's odd-use edges (`openEdges` in `core.js`, keyed to the same thousandth as
 `checkManifold`, and a few times quicker), and Checks names a piece that has any, with
 Download left on. Odd uses only, for the reason in the table: a warning on every
 corner-pocket plate would be one nobody reads. It is a net under the audit, not a
-replacement for it. It cannot see folds (§5a), and the designs known to leak or fold
-(#89, #95) are pinned as a quarantine in `test/plate-audit.js`, which fails if one grows
-and again when one is fixed.
+replacement for it. It cannot see folds (§5a), and the designs known to leak (#95) are
+pinned as a quarantine in `test/plate-audit.js`, which fails if one grows and again when
+one is fixed. The five wall-key designs of #89 and #95 that folded, or used edges four
+times, came off that list fixed (§6, the line face and the last cut taken again) and are
+held there to building closed and unfolded.
 
 Corner bosses are built only on an open underside (`cornerBosses`). A floor under the
 sockets, a key housed in the floor (2.8 mm), the puzzle's lobes (2.6) or Extra floor,
@@ -1281,6 +1283,79 @@ currently installed):
   a fraction of a micron from a corner and read, to `checkManifold`'s thousandths, as the
   face's own edges a second time (a puzzle key in the wall from beneath with magnets from
   above at 42 mm: four edges used four times). Such a face goes out as it is.
+
+  "On one line" was tested exactly, and a weld leaves faces whose corners stand a hair off
+  one: a wall bowtie put in from above at 37.5 mm, tight, with a 7.8 mm magnet (#89), had a
+  sliver of four corners on the cup's wall where the socket's cone crosses it, all within a
+  micron of one line, one straight run among them, so it was fanned from its average, and
+  the average was 0.58 microns from a corner, in the same thousandth. The spoke to that
+  corner was an edge from a point to itself, wound the same way twice, and the spokes
+  either side the sliver's own sides again: two edges used four times. What the rule is
+  for is the average landing on a corner, so that is what it asks now: a face whose
+  average is in the same thousandth as one of its corners goes out as it is, as a line
+  does. A fan like that always leaves such an edge in what the repair hands back; a later
+  cut can weld it away, so the sweep below, not the argument, is what says no closed
+  design changed. In it the rule changed the bytes of 9 designs, every one of them that
+  bowtie's two edges used four times and one wound twice (37.4 to 38.05 mm, tight,
+  7.8 mm), all clean now.
+- **A last cut can fold the fan the cut before it left.** One cut can cross a facet just
+  past `VTOL` from its corner, and leave a strip a couple of microns wide that the repair
+  mends and fans from its average. That is clean as it stands. Every spoke of that fan
+  runs within a couple of microns of the strip's sides, though, and the next cut's plane,
+  crossing the fan near its average, crosses two spokes about a micron apart: the weld
+  makes one point of the crossings and the strip's corner beside them, and a triangle
+  turns over (#95). Under corner pockets at 45.3 mm with screws, a flat of the
+  counterbore crossed a boss's inner arc 2.6 microns from a corner of it, and a wall
+  bowtie's recess, cut from the boss after its pocket, crossed that strip with its
+  2.0 mm ceiling; at 39.13 mm a wall puzzle key's lobe crossed the socket's corner facet
+  3.1 microns from its corner, and the rim's box under the boss (#83) crossed the strip
+  with its top at 1.35 mm. Two folds and three. `cutAgain`'s tries all leave it, and so
+  do the boss's other `NUDGE` pairs: they move the cut in x and y, and a horizontal plane
+  does not move with them. Whole, the strip is crossed only on its two long sides, 2.6 or
+  3.1 microns apart, and nothing welds.
+
+  So `healCsgSeams` keeps, aside from the polygons (`FAN_FACES`, a WeakMap, so a copied
+  polygon carries nothing along), which face each triangle of an average's fan came from,
+  and a shell's last cut (`refold` in `buildPiece`: the joint's cut from a boss it
+  reaches, the rim's box where nothing is put in from above after it, and a housing put
+  in from above) that still has a face turned over after `cutAgain`, and would keep a fold in
+  the finished piece (laid out as `unfoldFinished` lays it, counted as
+  `test/orientation.js` counts it, `foldsIn`), is taken once more, as `cutAgain` takes it,
+  on the shell with those faces whole (`unfanned`). It is kept if it comes out closed with
+  nothing turned over and no fold; otherwise the cut stands. Only a last cut: a fold in a
+  shell that is cut again need not last. And only where the fold would last: a face
+  turned over that `unfoldFinished` lays out leaves the piece as it was, and so its bytes.
+
+  It is another tree as well, and that redraws a lottery the fan has no part in: a wall
+  puzzle key put in from above at loose tolerance, where the socket's cone crosses the
+  cup (#89, 39.5 mm with the 11.2 mm magnet at its cap, and 42.5 mm with 5.8 mm, the same
+  place on both, turned about the junction). There the cell's own planes meet on the
+  cup's wall: the socket's vertical corner facet at 22.5 degrees, carried up, crosses the
+  wall 25 microns from where the cone's facets at 52.5 and 67.5 degrees meet on it, and
+  the cone's two lines, near-tangent, reach that split 2.2 microns apart, just past `VTOL`.
+  The 67.5 degree facet takes both corners into its edge, a dent that fans into two
+  slivers back to back, and `unfoldFinished` has nothing sound to lay them out with. The
+  cup's place is not the cause, so its nudges (0.14 and 2.4 microns across the wall) do
+  nothing; the magnet's pockets are, by the tree they give the cell (5.7 and 5.9 mm build
+  clean), and a cell with its fanned faces whole is a cell with another tree. Cutting the
+  pockets again turned a 28th, as #85's open housings are, closes both too; this is one
+  cut where that is up to seven, and it is the same retry as the bosses'.
+
+  Swept on main and here, every piece of each design, their triangles compared to the
+  bit: 4,898 designs in five sets (the #89 links at every 0.1 mm of magnet and every
+  0.05 mm of pitch a millimetre either way; wall bowties and puzzle keys from above at
+  three tolerances, 34 to 46 mm every 0.5, magnets to the cap; 967 wall keys from beneath
+  with corner pockets, screws or magnets either side, and the #95 links' pitch, head and
+  magnet; 700 random designs of every joint and mount; 1,500 everyday ones, the page's
+  pitches, joints, mounts and margins). Main has 105 of them open, folded, wound twice
+  or with edges used four times outside the bosses; this has 71, the 34 it fixes all
+  folds or four-use edges of these kinds (16 of the #89 bowtie and puzzle keys, 18 by
+  the #95 bosses), and builds other bytes for exactly those 34 (29 distinct; 9 by the
+  line rule, 20 by `refold`). No design is worse in any count, and no design that is
+  clean on main changes a byte. What is left in those sets is open, the corner
+  pockets' leaks at small pitches, or folded somewhere else: a 3.2 mm magnet from beneath
+  under a wall bowtie at 37.5 mm folds on its pocket's own wall, 3 a piece on main and
+  here.
 - **A weld that never settles is three points, not a loop.** Three cut lines that cross a
   face within a couple of microns of one point leave a triangle a couple of microns on a
   side there. Each corner is just over `VTOL` from the other two, so the collapse keeps all

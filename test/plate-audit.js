@@ -3748,7 +3748,9 @@ console.log('\nplates without half cells build the same bytes:');
  * edges wound the same way twice that it has on file, and fails past any of them; and a
  * design that comes out with none of them fails too, as fixed, to be taken off this list
  * (and its issue closed). Their geometry is not attempted here: each is a near-coincidence
- * of its own, the kind #85, #91 and #92 took a pull request each to fix.
+ * of its own, the kind #85, #91 and #92 took a pull request each to fix. Five of the eight,
+ * the wall keys' folds, have been (#89, #95): they follow the list, held to building closed
+ * and unfolded.
  *
  * And for the ones the page now warns about, the advice it gives: one of the rim cutoff, the
  * pitch, or a pocket size that is on, 0.01 mm smaller, has to build every piece with no open
@@ -3814,15 +3816,6 @@ console.log('\nopen edges, as the page counts them after a build, and the design
   /* [issue: what, the link as settings, { piece: [open, used four times, folds, wound twice] }].
      Pieces not named have none of them. */
   const KNOWN = [
-    ['#89: 37.5 mm, wall bowtie from above, 7.8 mm magnet', { pitch: 37.5, drawerW: 150, drawerD: 75, bedW: 90,
-      bedD: 400, connector: 'bowtie', keyMount: 'wall', keyInsert: 'top', magnets: true, magnetD: 7.8,
-      tolerance: 'tight' }, { B1: [0, 2, 0, 1] }],
-    ['#89: 39.5 mm, wall puzzle key from above, 11.2 mm magnet', { pitch: 39.5, drawerW: 158, drawerD: 79, bedW: 95,
-      bedD: 400, connector: 'puzzlekey', keyMount: 'wall', keyInsert: 'top', magnets: true, magnetD: 11.2,
-      tolerance: 'loose' }, { B1: [0, 0, 2, 0] }],
-    ['#89: 42.5 mm, wall puzzle key from above, 5.8 mm magnet', { pitch: 42.5, drawerW: 170, drawerD: 85, bedW: 100,
-      bedD: 400, connector: 'puzzlekey', keyMount: 'wall', keyInsert: 'top', magnets: true, magnetD: 5.8,
-      tolerance: 'loose' }, { A1: [0, 0, 2, 0] }],
     // the 6 x 2 magnet's pocket roof, 2 mm up, where the 3 mm deep counterbore runs past it
     ['#95: 42 mm, 6 x 2 magnet, 3 mm hole under a 3.909 head', { pitch: 42, drawerW: 42, drawerD: 42, bedW: 400,
       bedD: 400, connector: 'none', magnets: true, screws: true, screwHoleD: 3, screwHeadD: 3.909,
@@ -3835,13 +3828,6 @@ console.log('\nopen edges, as the page counts them after a build, and the design
     ['#95: 37.85 mm, wall puzzle keys, screws, corner pockets', { pitch: 37.85, drawerW: 75.7, drawerD: 75.7,
       bedW: 53.85, bedD: 400, marginMode: 'auto', connector: 'puzzlekey', keyMount: 'wall', baseMode: 'bosses',
       screws: true, screwHoleD: 2, screwHeadD: 7.9 }, { A1: [4, 22, 0, 0], B1: [0, 22, 0, 0] }],
-    ['#95: 45.3 mm, wall bowtie, screws, corner pockets', { pitch: 45.3, drawerW: 90.6, drawerD: 90.6, bedW: 61.3,
-      bedD: 400, marginMode: 'auto', connector: 'bowtie', keyMount: 'wall', baseMode: 'bosses', screws: true,
-      screwHoleD: 2, screwHeadD: 3 }, { A1: [0, 24, 0, 0], B1: [0, 5, 2, 0] }],
-    ['#95: 39.13 mm, wall puzzle key, 8.2 mm magnet above', { pitch: 39.13, drawerW: 128.59, drawerD: 197.5,
-      bedW: 50.07, bedD: 104.52, marginMode: 'auto', connector: 'puzzlekey', keyMount: 'wall', tolerance: 'tight',
-      baseMode: 'bosses', magnets: true, magnetD: 8.2, magnetH: 2.4, magnetSide: 'top', outerRadius: 0.89,
-      topCutoff: 0.67 }, { A1: [0, 13, 0, 0], C1: [0, 13, 0, 0], A2: [0, 13, 3, 0], C2: [0, 13, 0, 0] }],
   ];
   const FIELDS = ['open', 'four', 'folds', 'wind'];
   for (const [name, over, onFile] of KNOWN) {
@@ -3878,6 +3864,43 @@ console.log('\nopen edges, as the page counts them after a build, and the design
     const closes = said.some((t) => / CLOSES$/.test(t));
     console.log(`  ${''.padEnd(58)} 0.01 mm smaller: ${said.join(', ')}${closes ? '' : '   FAIL: the warning\'s advice does not hold'}`);
     if (!closes) bad++;
+  }
+  /* Five that were on that list, now closed and unfolded (#89, #95), held to it: each piece
+     with no open edge, no fold and no edge wound the same way twice, and no edge used four
+     times but, with corner pockets, the bosses abutting (as many as on file, no more). A
+     wall bowtie put in from above at 37.5 mm left a face within a micron of one line fanned
+     from an average in the same thousandth as a corner (healCsgSeams treats it as the line
+     it is now). The others kept a face turned over after every try of a shell's last cut,
+     which is now taken once more on the shell with the faces its last repair fanned put
+     back whole (refold in buildPiece): a puzzle key put in from above where the socket's
+     cone crosses its cup, at 39.5 and 42.5 mm; and under corner pockets a strip a couple of
+     microns wide, fanned, crossed near its middle by a wall key's recess ceiling in a boss
+     at 45.3 mm, and by the rim's box (#83) at 39.13 mm. Their own neighbourhoods were swept
+     on main and here; see docs/ENGINE.md. */
+  const FIXED = [
+    ['#89: 37.5 mm, wall bowtie from above, 7.8 mm magnet', { pitch: 37.5, drawerW: 150, drawerD: 75, bedW: 90,
+      bedD: 400, connector: 'bowtie', keyMount: 'wall', keyInsert: 'top', magnets: true, magnetD: 7.8,
+      tolerance: 'tight' }, {}],
+    ['#89: 39.5 mm, wall puzzle key from above, 11.2 mm magnet', { pitch: 39.5, drawerW: 158, drawerD: 79, bedW: 95,
+      bedD: 400, connector: 'puzzlekey', keyMount: 'wall', keyInsert: 'top', magnets: true, magnetD: 11.2,
+      tolerance: 'loose' }, {}],
+    ['#89: 42.5 mm, wall puzzle key from above, 5.8 mm magnet', { pitch: 42.5, drawerW: 170, drawerD: 85, bedW: 100,
+      bedD: 400, connector: 'puzzlekey', keyMount: 'wall', keyInsert: 'top', magnets: true, magnetD: 5.8,
+      tolerance: 'loose' }, {}],
+    ['#95: 45.3 mm, wall bowtie, screws, corner pockets', { pitch: 45.3, drawerW: 90.6, drawerD: 90.6, bedW: 61.3,
+      bedD: 400, marginMode: 'auto', connector: 'bowtie', keyMount: 'wall', baseMode: 'bosses', screws: true,
+      screwHoleD: 2, screwHeadD: 3 }, { A1: 24, B1: 5 }],
+    ['#95: 39.13 mm, wall puzzle key, 8.2 mm magnet above', { pitch: 39.13, drawerW: 128.59, drawerD: 197.5,
+      bedW: 50.07, bedD: 104.52, marginMode: 'auto', connector: 'puzzlekey', keyMount: 'wall', tolerance: 'tight',
+      baseMode: 'bosses', magnets: true, magnetD: 8.2, magnetH: 2.4, magnetSide: 'top', outerRadius: 0.89,
+      topCutoff: 0.67 }, { A1: 13, C1: 13, A2: 13, C2: 13 }],
+  ];
+  for (const [name, over, fours] of FIXED) {
+    const ps = measure(over);
+    const off = ps.filter((p) => p.open || p.folds || p.wind || p.inverted || p.four > (fours[p.id] || 0));
+    console.log(`  ${name.padEnd(58)} ${off.length ? `${off.map((p) => `${p.id} ${p.open} open, ` +
+      `${p.four} used four times, ${p.folds} folds, ${p.wind} wound twice`).join('; ')}   FAIL` : 'closed, unfolded'}`);
+    if (off.length) bad++;
   }
   console.log(`  openEdges against the edges counted as strings, every piece above: ${disagree ? `${disagree} DISAGREE` : 'the same'}`);
   if (disagree) bad++;

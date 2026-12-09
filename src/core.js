@@ -201,6 +201,64 @@ class BspNode {
    instrument, not a correctness one, and it was choosing the worse number. */
 const VTOL = 2e-3;
 
+/* The faces healCsgSeams fanned from their average, by the triangles it fanned them into,
+   so that a cut can be taken again on a solid with those faces whole (unfanned). Kept
+   aside rather than on the polygons, so nothing that copies a polygon carries it along:
+   only the triangles a repair handed back, as it handed them back, are known here.
+ *
+   Why a cut would want them whole. A face a couple of microns wide, left where a plane
+   crossed a facet just past VTOL from its corner, is fanned from its average, and every
+   spoke of the fan runs within a couple of microns of the face's sides. A later cut whose
+   plane crosses the fan near that average crosses two spokes about a micron apart, the
+   weld makes one point of the crossings and the face's corner beside them, and a triangle
+   of the fan turns over: a fold that every nudge in x and y leaves, since a horizontal
+   plane does not move with them (#95: a screw's counterbore flat 2.6 microns from a
+   boss's arc corner, under a wall key's recess ceiling at 45.3 mm; a puzzle key's lobe
+   3.1 microns from the socket's corner facet, under the rim's box (#83) at 39.13 mm).
+   Whole, the face is a strip the plane crosses on its two long sides, 2.6 or 3.1 microns
+   apart, and nothing is welded. */
+const FAN_FACES = new WeakMap();
+// a solid with every face its repair fanned put back as the one face, where all its
+// triangles are still there as they were handed back
+function unfanned(polys) {
+  const have = new Map();
+  for (const p of polys) {
+    const f = FAN_FACES.get(p);
+    if (f) have.set(f, (have.get(f) || 0) + 1);
+  }
+  if (!have.size) return polys;
+  const out = [], done = new Set();
+  for (const p of polys) {
+    const f = FAN_FACES.get(p);
+    if (!f || have.get(f) !== f.n) out.push(p);
+    else if (!done.has(f)) { done.add(f); out.push({ verts: f.verts, plane: f.plane }); }
+  }
+  return out;
+}
+/* Coplanar folds, as test/orientation.js counts them: an edge, its ends to a thousandth,
+   used by exactly two triangles that lie back to back. For a last cut to ask of itself
+   whether the piece would keep one (see refold in buildPiece). */
+function foldsIn(polys) {
+  const key = (v) => Math.round(v[0] * 1000) + ',' + Math.round(v[1] * 1000) + ',' + Math.round(v[2] * 1000);
+  const at = new Map();
+  for (const p of polys) {
+    const vs = p.verts;
+    for (let i = 2; i < vs.length; i++) {
+      const t = [vs[0], vs[i - 1], vs[i]];
+      const x = V.cross(V.sub(t[1], t[0]), V.sub(t[2], t[0])), l = Math.sqrt(V.dot(x, x));
+      const u = l < 1e-12 ? null : V.scale(x, 1 / l);
+      for (let e = 0; e < 3; e++) {
+        const a = key(t[e]), b = key(t[(e + 1) % 3]), k = a < b ? a + '|' + b : b + '|' + a;
+        const l2 = at.get(k);
+        if (l2) l2.push(u); else at.set(k, [u]);
+      }
+    }
+  }
+  let n = 0;
+  for (const l of at.values()) if (l.length === 2 && l[0] && l[1] && V.dot(l[0], l[1]) < -0.999999) n++;
+  return n;
+}
+
 function healCsgSeams(polys, again) {
   if (!polys.length) return polys;
 
@@ -595,6 +653,22 @@ function healCsgSeams(polys, again) {
       }
     const c = [0, 0, 0];
     if (flat) for (const v of vs) { c[0] += v[0]/n; c[1] += v[1]/n; c[2] += v[2]/n; }
+    /* Nothing but a straight run to checkManifold, too: a face whose average lands in the
+       same thousandth as one of its corners, which is what a line face does and what the
+       rule above is for, though its corners stand a hair off one line. Fanned, the spoke to
+       that corner is an edge from a point to itself, and the spokes either side of it are
+       the face's own sides a second time. A wall bowtie put in from above at 37.5 mm with a
+       7.8 mm magnet (#89): where the socket's cone crosses the cup's wall, the weld left a
+       sliver of four corners within a micron of one line, its average 0.58 microns from
+       one of them, and the piece had two edges used four times and one wound the same way
+       twice. Fanned so, a face always leaves an edge from a point to itself in what this
+       repair hands back, so only a face that would have done that goes out as it is now
+       (a later cut could weld it away; the sweep in docs/ENGINE.md found none that did). */
+    if (flat && !line) {
+      const key = (v) => Math.round(v[0] * 1000) + ',' + Math.round(v[1] * 1000) + ',' + Math.round(v[2] * 1000);
+      const at = key(c);
+      if (vs.some((v) => key(v) === at)) line = true;
+    }
     // does the plain fan lay a triangle back to back with the face?
     const folds = () => {
       const nn = planes[fi].n;
@@ -636,8 +710,11 @@ function healCsgSeams(polys, again) {
       if (dirty[fi]) mended.push({ ids: f, vs });
       continue;
     }
+    const whole = { verts: vs, plane: planes[fi], n };   // for unfanned
     for (let i = 0; i < n; i++) {
-      out.push({ verts: [c, vs[i], vs[(i + 1) % n]], plane: planes[fi] });
+      const t = { verts: [c, vs[i], vs[(i + 1) % n]], plane: planes[fi] };
+      FAN_FACES.set(t, whole);
+      out.push(t);
       mended.push({ ids: [-1, f[i], f[(i + 1) % n]], vs: [c, vs[i], vs[(i + 1) % n]] });
     }
   }
@@ -3786,6 +3863,28 @@ function buildPiece(cfg, layout, piece, onStatus) {
     }
     return first;
   };
+  /* A shell's last cut that still has a face turned over after cutAgain, and would keep a
+     fold in the finished piece (laid out as unfoldFinished lays it, counted as
+     test/orientation.js counts it), taken once more as cutAgain takes it, on the solid
+     with the faces its own repair fanned from their average put back whole (unfanned,
+     beside healCsgSeams). Kept if that comes out closed with nothing turned over and no
+     fold; otherwise `r` stands. The fan is what folds in the two #95 designs this is for:
+     a strip a couple of microns wide, crossed near its average by a horizontal plane of
+     the last cut, which none of cutAgain's tries moves. It is a different tree as well, so
+     it also redraws the lottery a cup put in from above draws in the socket's cone, where
+     the cell's own planes meet on the cup's wall (#89 at 39.5 and 42.5 mm, a puzzle key at
+     loose tolerance). Only on a last cut, the boss's joint, the rim's box and the housing
+     put in from above, since a fold in a shell that is cut again need not last; and only
+     where the fold would last, since a turned face that unfoldFinished lays out leaves the
+     finished piece as it was, and so its bytes. */
+  const refold = (solid, cut, r) => {
+    if (!r.turned || !foldsIn(unfoldFinished(clampZ(r, 0)))) return r;
+    const whole = unfanned(solid);
+    if (whole === solid) return r;
+    let again;
+    try { again = cutAgain(whole, cut, csgSubtract(whole, cut)); } catch (e) { return r; }
+    return again.open || again.turned || foldsIn(unfoldFinished(clampZ(again, 0))) ? r : again;
+  };
   /* Two cells' regions overlap by a BLOAT, and a joint's cutter on the line between them (a
    * key on a cell junction, say) is cut out of both. A batch's BSP splits each cutter's
    * faces along the other cutters' planes, the same way in both cells, so where a split
@@ -4726,6 +4825,7 @@ function buildPiece(cfg, layout, piece, onStatus) {
               } catch (e) { continue; }   // the first cut stands
               if (!again.open && !again.turned) boss = again;
             }
+            boss = refold(solid, cut, boss);   // the cut as first taken, if it is still turned
           }
           return boss;
         }, ks, fastener));
@@ -4807,7 +4907,10 @@ function buildPiece(cfg, layout, piece, onStatus) {
           const y0 = cyr - sy*2*BLOAT, y1 = cyr - sy*(bossW - 2*BLOAT);
           return extrudePoly([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], -0.5, rimTop);
         }));
-        shells[k] = cutAgain(shells[k], cut, csgSubtract(shells[k], cut));
+        const solid = shells[k];
+        shells[k] = cutAgain(solid, cut, csgSubtract(solid, cut));
+        // the rim's last cut, unless a housing put in from above is cut from it next
+        if (keyKind === 'recess') shells[k] = refold(solid, cut, shells[k]);
       }
     }
   }
@@ -4861,7 +4964,7 @@ function buildPiece(cfg, layout, piece, onStatus) {
       const own = [b[0], b[1], b[3], b[4]];
       const beside = cutCells.filter((c) => c.box[0] < own[2] && own[0] < c.box[2] &&
                                             c.box[1] < own[3] && own[1] < c.box[3]);
-      let solid = shells[i], r = cutAgain(solid, cut, csgSubtract(solid, cut));
+      let solid = shells[i], r = refold(solid, cut, cutAgain(solid, cut, csgSubtract(solid, cut)));
       /* A whole cell whose housing still comes out open after every way cutAgain takes it
          has its mounting pockets cut again, the ways settle cuts them again (pocketTries:
          moved 1.7 microns one way along a diagonal or the other, turned a 28th of a turn,
