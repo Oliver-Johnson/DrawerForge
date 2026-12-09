@@ -1,0 +1,17 @@
+# Newer versions of what the build runs on, proposed once a month rather than whenever
+# one appears. The workflow pins every action to a commit (a tag can be moved), so nothing
+# ever updates unless a pull request from here is merged; each one runs the full CI first.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    # one pull request a month for all of them, not one per action
+    groups:
+      actions:
+        patterns: ['*']
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
