@@ -355,7 +355,7 @@ construction plus overlapping shells, so none of §2 is reachable. Keep it that 
   corners starts half a BLOAT under it, which put it 5 microns over the ring's start.
   `WALLS_FROM` does not do for them: they reach a BLOAT into the walls, so starting there
   they would lie on the ring's own bottom, and a floor of 0.119 already put them a micron
-  under it. Under any floor thinner than 0.12 they start at `PIECES_FROM`
+  under it. Under any floor thinner than 0.12 none of them starts lower than `PIECES_FROM`
   (`pieceFrom`), footH + 1.6 BLOAT (4.83): 0.01 mm over the ring's start, 0.02 under the
   thinnest floor, where an open wall's top and the foot of the scoop's curve are, and 0.07
   into the thinnest slab. That changed only rectangles with one of those pieces and a built
