@@ -542,6 +542,63 @@ test('baseplates: past 60 pieces the list of cuts stays, to take a cut away', as
   expect(await page.evaluate(() => document.activeElement.dataset.cut), 'focus left the list').toBe(last);
 });
 
+/* With no grid to lay (#100: a blank, out-of-range or under-one-cell size, or margins with
+   no room for a cell) the map says "no grid" and draws no cut lines, so the list of cuts must
+   not offer boxes for the clamped drawer behind it: ticking one would edit a plate nobody can
+   see and flip the split to Manual. It says what the map says, and the boxes return with a
+   good size. */
+test.describe('baseplates: the list of cuts offers nothing to tick while there is no grid', () => {
+  const list = (page) => page.evaluate(() => ({
+    boxes: document.querySelectorAll('#cutChecksBody input').length,
+    text: document.getElementById('cutChecksBody').textContent,
+    summary: document.getElementById('gridSummary').textContent,
+    mode: state.splitMode,
+  }));
+  const openList = async (page) => {
+    await page.focus('#cutDetails summary');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#cutDetails')).toHaveAttribute('open', '');
+    // the toggle event draws the list a moment after the fold opens
+    await page.waitForFunction(() => document.getElementById('cutChecksBody').children.length > 0);
+  };
+  const cases = [
+    ['a blank width', 'drawerW', ''], ['a zero width', 'drawerW', '0'],
+    ['a width past the limit', 'drawerW', '99999'], ['a width under one cell', 'drawerW', '30'],
+    ['a blank depth', 'drawerD', ''],
+  ];
+  for (const [what, id, value] of cases) {
+    test(what, async ({ page }) => {
+      const errors = await H.openPlates(page);
+      await openList(page);
+      await expect(page.locator('#cutChecksBody input').first(), 'fixture: boxes while the size is good').toBeAttached();
+      await H.setField(page, id, value);
+      const s = await list(page);
+      expect(s.summary).toMatch(/^Grid: (enter a valid drawer size first|the margins)/);
+      expect(s.boxes, 'tick boxes for a drawer the map does not show').toBe(0);
+      expect(s.text, 'the list does not say what the map says').toContain(s.summary);
+      expect(s.mode, 'nothing was ticked').not.toBe('manual');
+      await H.setField(page, id, '306');
+      const back = await list(page);
+      expect(back.boxes, 'the list did not come back with a good size').toBeGreaterThan(0);
+      expect(back.boxes).toBe(await page.locator('#cutmap .hitline').count());
+      expect(errors).toEqual([]);
+    });
+  }
+
+  test('margins that leave no room for a cell', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(String(e)));
+    await page.goto(H.PLATES_URL + '#w=306&d=306&mm=custom&ml=200&mr=200');
+    await page.waitForFunction(() => /not building/.test(document.getElementById('pieceTail').textContent));
+    await openList(page);
+    const s = await list(page);
+    expect(s.summary).toBe('Grid: the margins leave no room for a cell.');
+    expect(s.boxes, 'tick boxes for a drawer the map does not show').toBe(0);
+    expect(s.text).toContain(s.summary);
+    expect(errors).toEqual([]);
+  });
+});
+
 /* A screen reader says what is written into a live region, and says it again for a write
    that put the same words back. drawWarnings runs a dozen times for one change, so the
    rows are left alone when they would read the same. The pieces line is read once a build

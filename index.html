@@ -10415,7 +10415,9 @@ function drawCutChecks() {
   let h = '';
   /* The cells only: a split into more than the 60 pieces the page allows is no reason to take
      the boxes away, since the one that made it too many is a box to untick. */
-  if (layout.nx * layout.ny > MAX_CELLS)
+  const noGrid = noGridText();   // the map's own question: with no grid it draws no cut lines, so no boxes
+  if (noGrid) h = `<p class="hint">${noGrid} There are no cuts to set.</p>`;
+  else if (layout.nx * layout.ny > MAX_CELLS)
     h = '<p class="hint">The grid is larger than this tool will build, so there are no cuts to set. See the checks under the map.</p>';
   else if (layout.nx < 2 && layout.ny < 2)
     h = '<p class="hint">The drawer is one cell: there is nothing to cut.</p>';
