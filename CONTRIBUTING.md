@@ -46,11 +46,16 @@ Then:
 npm run test:all
 ```
 
+While you work, `npm run test:fast` runs just the node checks that take seconds (no geometry
+audits, no browser). On GitHub the checks run side by side, with the UI suite dealt out over five
+runners (`test/ci-shard.js`), where `test:all` on one machine takes most of an hour.
+
 That covers:
 
 | check | what it proves |
 |---|---|
 | `build.js --check` | pages match `src/`, scripts parse, every `$('id')` exists, no unreachable `display:none` element, no script, stylesheet, image or frame from another site |
+| `test/ci-config.js` | the CI workflow keeps its rules: every action pinned to a commit, a read-only token, a timeout on every job, the two job names the ruleset on main requires and what they do, a push to main never cancelled, no UI shard dropped or left empty, nothing that lets a failure count as a pass, and the same checks as `npm test` |
 | `test/bin-audit.js` | bin geometry against the published spec, and **every mesh watertight** |
 | `test/plate-audit.js` | the same, for baseplates: every piece of every representative plate configuration, plus the minimum CSG cases and the rim cap tiling |
 | `test/fit-check.js` | a spec bin fits the socket the baseplate ships |
@@ -78,13 +83,14 @@ If a clone predates this and `--check` fails on pages you have not touched, run
 
 ## How long the checks take
 
-`npm run test:all` takes about 55 minutes on a laptop: `test/bin-audit.js` about 12,
+`npm run test:all` takes about 55 minutes on one laptop: `test/bin-audit.js` about 12,
 `test/plate-audit.js` about 7, the browser tests about 33, and everything else under a minute.
-(Those were measured with other work running; an idle machine is quicker.) You do not need
-all of it while you work. The quick loop is:
+(Those were measured with other work running; an idle machine is quicker. GitHub deals the
+browser tests out over several runners, so a pull request's checks finish in a fraction of
+that.) You do not need all of it while you work. The quick loop is:
 
 ```bash
-node build.js && node test/stack-check.js && npm run test:ui -- test/ui/bins.spec.js
+node build.js && npm run test:fast && npm run test:ui -- test/ui/bins.spec.js
 ```
 
 with whichever browser spec covers the page you changed. Run `node test/bin-audit.js` when
