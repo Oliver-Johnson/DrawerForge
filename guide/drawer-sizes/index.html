@@ -385,6 +385,9 @@ a.ghost{display:inline-flex;align-items:center;justify-content:center;text-decor
 #cutmap .cutline{stroke:var(--cyan);stroke-width:2.5}
 #cutmap .hitline{stroke:transparent;stroke-width:11;cursor:pointer}
 #cutmap .hitline:hover{stroke:rgba(79,195,232,.28)}
+/* A touch leaves :hover on the line it touched, so the tint stays off there. The taps
+   themselves are given to the nearest line by ui.js (onMapTap). */
+@media(pointer:coarse){#cutmap .hitline:hover{stroke:transparent}}
 #cutmap text{font-family:var(--mono);fill:var(--dim)}
 #cutmap .dim{stroke:var(--dim);stroke-width:1}
 #cutmap .plabel{fill:var(--ink);font-size:13px;font-weight:600}
@@ -799,6 +802,35 @@ dialog.sheet::backdrop{background:rgba(8,11,15,.72)}
   /* the toggle switch itself stays 36×20 — the whole .tog label is the target, and
      it is the label that had to grow */
   .tog input{min-height:20px}
+}
+
+/* ---- the baseplates pieces table, on a phone --------------------------------------
+   Six columns need about 330 px even with the Grid column left out (it only repeats the
+   Size), and a phone gives the table 278 to 348, so the last two scrolled off: the heading
+   of Material cut in half, and each piece's STL button out of sight with nothing to say it
+   was there. Each piece is a short card instead: its name, size and fit, then its joints,
+   material and the button. The heading row stays for a screen reader. Only the baseplates
+   table, by its id: the bins page has a pieces table of its own. */
+@media(max-width:560px){
+  #pieceTable{position:relative}
+  #pieceTable thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  /* the heading of the column whose cells are hidden below goes with them, or each value
+     would be read under the heading of the column before it */
+  #pieceTable th:nth-child(2){display:none}
+  #pieceTable,#pieceTable tbody{display:block}
+  #pieceRows tr{display:grid;grid-template-columns:4.6em 1fr auto auto;align-items:center;gap:4px 10px;
+    grid-template-areas:"piece size size fit" "joints joints mat stl";
+    padding:9px 12px;border-bottom:1px solid var(--line)}
+  #pieceRows td{display:block;padding:0;border:0}
+  #pieceRows td:nth-child(1){grid-area:piece}
+  #pieceRows td:nth-child(2){display:none}
+  #pieceRows td:nth-child(3){grid-area:size}
+  #pieceRows td:nth-child(3)::after{content:" mm";color:var(--dim)}
+  #pieceRows td:nth-child(4){grid-area:joints}
+  #pieceRows td:nth-child(5){grid-area:fit}
+  #pieceRows td:nth-child(6){grid-area:mat}
+  #pieceRows td:nth-child(7){grid-area:stl}
+  #pieceRows td[colspan]{grid-area:auto;grid-column:1/-1}
 }
 
 /* ---- the phone's section bar ----------------------------------------------
