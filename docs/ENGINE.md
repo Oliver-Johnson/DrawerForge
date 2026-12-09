@@ -1298,6 +1298,19 @@ currently installed):
   design changed. In it the rule changed the bytes of 9 designs, every one of them that
   bowtie's two edges used four times and one wound twice (37.4 to 38.05 mm, tight,
   7.8 mm), all clean now.
+
+  Out as it is, such a face is fanned by `polysToTriangles` from its first corner, and
+  where that corner is on the straight run the fan has triangles with no area: nothing to
+  the mesh's counts, but float32 gives each a direction and the file reads back folded.
+  Being only near a line, the face has corners off the run whose fan has area. So it goes
+  out from the first corner whose fan is sound, as "back to polygons" means it (every
+  triangle with area, the face's own winding, no diagonal already an edge), with no
+  diagonal between two corners in one thousandth; from its first where none is. The
+  bowtie's sliver already had one first. A 6 × 2 magnet from beneath over a 3 mm hole
+  with a 3.909 mm head 2.598 deep, at 42 mm with corner pockets (#95, once its cutter is
+  unioned again), had the counterbore's walls, 2 microns tall under the boss's top, come
+  out as faces of nine corners, seven on the top's line, and its file read back with 45
+  folds; from a corner below the line it reads back with none.
 - **A last cut can fold the fan the cut before it left.** One cut can cross a facet just
   past `VTOL` from its corner, and leave a strip a couple of microns wide that the repair
   mends and fans from its average. That is clean as it stands. Every spoke of that fan

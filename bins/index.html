@@ -2412,11 +2412,23 @@ function healCsgSeams(polys, again) {
        one of them, and the piece had two edges used four times and one wound the same way
        twice. Fanned so, a face always leaves an edge from a point to itself in what this
        repair hands back, so only a face that would have done that goes out as it is now
-       (a later cut could weld it away; the sweep in docs/ENGINE.md found none that did). */
+       (a later cut could weld it away; the sweep in docs/ENGINE.md found none that did).
+         As it is, though, polysToTriangles fans it from its first corner, and where that
+       corner is on the straight run the fan has triangles with no area: nothing to the
+       mesh's counts, but float32 gives each a direction, and the file reads back folded. A
+       face like this is not a line, only near one, and its corners off the run have a fan
+       with area. A 6 x 2 magnet from beneath over a 3 mm hole with a 3.909 mm head 2.598
+       deep, at 42 mm with corner pockets (#95, its cutter unioned again; see
+       fastenerCutter): the counterbore's walls, 2 microns tall under the boss's top, each
+       came out a face of nine corners, seven on the top's line, and its file read back
+       with 45 folds. So the face goes out from the first corner whose fan is sound, as
+       "back to polygons" above says, with no diagonal between two corners in one
+       thousandth; from its first, as before, where none is. */
+    let onCorner = false;
     if (flat && !line) {
       const key = (v) => Math.round(v[0] * 1000) + ',' + Math.round(v[1] * 1000) + ',' + Math.round(v[2] * 1000);
       const at = key(c);
-      if (vs.some((v) => key(v) === at)) line = true;
+      if (vs.some((v) => key(v) === at)) line = onCorner = true;
     }
     // does the plain fan lay a triangle back to back with the face?
     const folds = () => {
@@ -2455,8 +2467,20 @@ function healCsgSeams(polys, again) {
       turned++;
     } else if (dirty[fi] && (n === 3 ? folds() : twists())) turned++;
     if (!flat || line) {
-      out.push({ verts: vs, plane: planes[fi] });
-      if (dirty[fi]) mended.push({ ids: f, vs });
+      let k = 0;
+      if (onCorner) {   // the first corner with a sound fan (see the line rule above)
+        const key = (v) => Math.round(v[0] * 1000) + ',' + Math.round(v[1] * 1000) + ',' + Math.round(v[2] * 1000);
+        const apart = (t) => t.every((e) => key(vs[e[0]]) !== key(vs[e[2]]));
+        for (; k < n; k++) {
+          const t = [];
+          for (let i = 2; i < n; i++) t.push([k, (k + i - 1) % n, (k + i) % n]);
+          if (sound(f, vs, t, planes[fi].n) && apart(t)) break;
+        }
+        if (k === n) k = 0;
+      }
+      const g = k ? f.slice(k).concat(f.slice(0, k)) : f, ws = k ? vs.slice(k).concat(vs.slice(0, k)) : vs;
+      out.push({ verts: ws, plane: planes[fi] });
+      if (dirty[fi]) mended.push({ ids: g, vs: ws });
       continue;
     }
     const whole = { verts: vs, plane: planes[fi], n };   // for unfanned
