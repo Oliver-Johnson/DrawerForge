@@ -206,9 +206,6 @@ test('the baseplates preview is labelled, and the label follows the design',
   async ({ page }) => {
     await H.openPlates(page);
     const label = () => page.locator('#three').getAttribute('aria-label');
-    const ready = () => page.waitForFunction(
-      () => /ready/.test(document.getElementById('pieceTail').textContent),
-      null, { timeout: 40000 });
 
     expect(await page.locator('#three').getAttribute('role')).toBe('img');
 
@@ -220,15 +217,13 @@ test('the baseplates preview is labelled, and the label follows the design',
     expect(first, 'fixture: the default joint is dovetail tabs').toMatch(/dovetail tabs/);
 
     // the joint moves, and the label with it
-    await H.setField(page, 'connector', 'hclip');
-    await ready();
+    await H.setFields(page, { connector: 'hclip' });
     const joint = await label();
     expect(joint, 'the label ignored the joint changing').not.toBe(first);
     expect(joint).toMatch(/H-clips/);
 
     // and so does the grid
-    await H.setField(page, 'drawerW', 500);
-    await ready();
+    await H.setFields(page, { drawerW: 500 });
     const bigger = await label();
     const m2 = await page.evaluate(() => [layout.nx, layout.ny]);
     expect(m2[0], 'fixture: the drawer must really have gained cells')

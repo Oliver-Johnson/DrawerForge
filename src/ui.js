@@ -507,6 +507,7 @@ function readControls() {
   $('cornerRow').style.display = $('perCorner').checked ? '' : 'none';
   $('cornerHint').style.display = $('perCorner').checked ? '' : 'none';
   DF.hint($('plateStyleHint'), ...plateStyleHint());
+  DF.hint($('splitHint'), ...splitHint());
   showFieldErrors();
 }
 
@@ -531,6 +532,28 @@ function plateStyleHint() {
        'works with magnets, screws, or a joint that needs a floor to house its keys.'];
 }
 
+/* The hint under the split buttons, for the one that is picked. It was a fixed sentence
+   about Staggered, so with Balanced selected, as it is on arrival, it described the option
+   you had not picked, and Balanced was explained nowhere on the page. The picked mode leads
+   and the others follow behind "more" (DF.hint), with the way into Manual. A mode the
+   page does not know, from a hand-edited link, reads as Balanced, which is what it builds. */
+const SPLIT_SAYS = {
+  balanced: 'Balanced makes the pieces about equal in size, within your printer bed.',
+  staggered: 'Staggered offsets joints between rows like brickwork so seams never line up.',
+  plates: 'Fewest plates searches split patterns and picks the one needing the fewest print ' +
+    'beds — often pairing two narrow pieces on one plate.',
+  manual: 'Manual keeps the cuts you click on the cut map: click a grid line to cut there, ' +
+    'or a cut to take it away.',
+};
+function splitHint() {
+  const mode = Object.prototype.hasOwnProperty.call(SPLIT_SAYS, state.splitMode)
+    ? state.splitMode : 'balanced';
+  const rest = ['balanced', 'staggered', 'plates'].filter((k) => k !== mode).map((k) => SPLIT_SAYS[k]);
+  if (mode !== 'manual')
+    rest.push('For full control click grid lines on the cut map; that switches to Manual.');
+  return [SPLIT_SAYS[mode], rest.join(' ')];
+}
+
 // ---------- layout & validation ----------
 /* `ev` is the input or change event when a field called this directly — the undo
    history uses it to tell typing apart from a discrete edit. Every other caller passes
@@ -543,10 +566,14 @@ function recomputeLayout(ev) {
     state.rowCuts = layout.rowCuts.slice();
     state.colCuts = layout.colCuts.map(c => c.slice());
   }
+  /* First, before the draws: they show what the build holds, and it holds the last
+     design's pieces until this says otherwise. */
+  dropBuild();
   drawMap();
   drawCutChecks();
   drawWarnings();
   drawPieceTable();
+  renderPrintPlan();
   scheduleBuild();
   /* Here rather than in readControls: this is where a change has settled into a layout,
      and readControls also runs on paths that are only reading the panel back. */
@@ -603,15 +630,50 @@ function pieceFits(pc) {
    through them one real CSG at a time with nothing on the page to say it would not
    finish. Both numbers are well past any drawer: MAX_CELLS is a 1.26 m square of grid
    at the spec pitch, MAX_PIECES more separate prints than anyone is going to run.
-   MAX_CELLS is core.js's, because the Fewest plates search has to stop at it too.
+   MAX_CELLS and MAX_PIECES are core.js's, because the Fewest plates search has to stop at
+   them too.
 
    MAX_PIECE_CELLS is the same idea for one piece, which is one synchronous build: the
    bed fields go to 2 m, so a 1260 mm drawer on a "2000 mm bed" was one 900-cell piece,
    22 s with the page frozen and a 189 MB STL at the end. 24 × 24 cells is a metre
    square at the spec pitch — bigger than any printer's bed. */
-const MAX_CELLS = PLATE_MAX_CELLS, MAX_PIECES = 60, MAX_PIECE_CELLS = 576;
+const MAX_CELLS = PLATE_MAX_CELLS, MAX_PIECES = PLATE_MAX_PIECES, MAX_PIECE_CELLS = 576;
 const overCap = () => !!layout &&
   (layout.nx * layout.ny > MAX_CELLS || layout.pieces.length > MAX_PIECES);
+
+/* Whether the page is holding a drawer that no grid can be laid in, and why: a size field
+   that is blank, out of range or under one cell leaves state with the clamp rather than
+   what was typed, and custom margins can leave less than a cell between them. warningsList
+   says each of these in words; the map and the grid summary use the same two questions to
+   draw nothing, since a grid of the clamped drawer is one nobody asked for, and its margins
+   come out negative. */
+const drawerUnderCell = () => !fieldErrors.has('drawerW') && !fieldErrors.has('drawerD') &&
+  (layout.nx < 1 || layout.ny < 1 || state.drawerW < state.pitch || state.drawerD < state.pitch);
+const marginRoom = () => [state.drawerW - state.mLeft - state.mRight,
+                          state.drawerD - state.mFront - state.mBack];
+const marginsLeaveNoCell = () => customMargins() &&
+  marginRoom().some((room) => room < state.pitch - 1e-6);
+/* The words for the grid summary, or '' when there is a grid to describe. */
+function noGridText() {
+  if (fieldErrors.has('drawerW') || fieldErrors.has('drawerD') || drawerUnderCell())
+    return 'Grid: enter a valid drawer size first.';
+  if (marginsLeaveNoCell()) return 'Grid: the margins leave no room for a cell.';
+  return '';
+}
+
+/* The pieces that built with gaps in their mesh: edges an odd number of its faces use, as
+   openEdges in core.js counts them. A few designs out of the tens of thousands swept come
+   out that way (#95, and the rows for it in test/plate-audit.js), each where two cuts meet
+   a few microns apart, and the page offered them for download with nothing said. They are
+   warned about, not refused: the gaps are slivers microns across that most slicers close
+   when they load the file, and a refusal would take away a plate that prints. Only open
+   edges count. An edge used four times, where the bosses of neighbouring corner pockets
+   abut by design, is two closed shells touching and no gap; and folds, which only
+   test/orientation.js finds, are not looked for here, since that costs about as much
+   again as the build. Read only off pieces built for the layout on the page: see builtFor. */
+const gapPieces = () => builtFor !== layout ? []
+  : layout.pieces.filter((pc) => builds[pc.id] && builds[pc.id].open);
+const andList = (xs) => xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
 
 /* `err` marks a check that stops the build. `stop` is the narrower kind that also
    takes the Download button away: there is no design at all, so the dialog would have
@@ -637,6 +699,27 @@ function warningsList() {
     out.push({ failed: true, t: `Piece ${buildFailed} could not be built, so the build stopped ` +
       'there and Download is off. That is a fault in this tool, not in the design; moving a cut ' +
       'through the piece or picking another joint may get past it.' });
+  /* Not `err`: the files download as they are. The advice is measured on the designs that
+     have gaps today, at sizes this page takes (test/plate-audit.js): a hundredth of a
+     millimetre off the rim cutoff, the pitch or a pocket size closed each of them. Which
+     one differed from design to design, and on one of them the magnet is held at exactly
+     the size it has, so all of them that are on are named, and the note going away is how
+     you know one worked. Smaller rather than larger, since a pitch a hair larger can lose
+     a drawer its last cell. */
+  const gaps = gapPieces();
+  if (gaps.length) {
+    const ids = gaps.map((pc) => pc.id), counts = gaps.map((pc) => builds[pc.id].open);
+    const sizes = [state.magnets && 'magnet', state.screws && 'screw'].filter(Boolean);
+    const what = sizes.length
+      ? `the rim cutoff, the pitch, or ${sizes.length > 1 ? 'a' : 'the'} ${sizes.join(' or ')} size`
+      : 'the rim cutoff or the pitch';
+    const one = gaps.length === 1;
+    out.push({ t: (one ? `Piece ${ids[0]}'s mesh has small gaps in it (${plural(counts[0], 'open edge')})`
+        : `Pieces ${andList(ids)} have small gaps in their meshes (${andList(counts.map(String))} open edges)`) +
+      ': a fault in this tool, not in your design. Most slicers close gaps this small when they ' +
+      `load the file. If yours reports errors, try ${what} 0.01 mm smaller; this note goes when ` +
+      `${one ? 'the piece comes' : 'the pieces come'} out closed.` });
+  }
   if (layout.nx * layout.ny > MAX_CELLS)
     out.push({ err: true, stop: true, t: `A ${layout.nx} × ${layout.ny} grid is ` +
       `${layout.nx * layout.ny} cells, past the ${MAX_CELLS} this tool will build in one ` +
@@ -654,16 +737,14 @@ function warningsList() {
   }
   // suppressed when the drawer fields are already complaining: "smaller than one cell"
   // is true of the clamped value and useless as a diagnosis of a blank or negative one
-  const tooSmall = !fieldErrors.has('drawerW') && !fieldErrors.has('drawerD') &&
-      (layout.nx < 1 || layout.ny < 1 || state.drawerW < state.pitch || state.drawerD < state.pitch);
+  const tooSmall = drawerUnderCell();
   if (tooSmall)
     out.push({ err: true, stop: true, t: `Drawer smaller than one ${state.pitch} mm cell — nothing to generate.` });
   /* Each custom margin can be inside the drawer while the pair of them leaves no room
      for a cell. computeLayout puts one there regardless and hands the far margin what
      is left, which is then a negative width. */
   else if (customMargins()) {
-    const freeW = state.drawerW - state.mLeft - state.mRight;
-    const freeD = state.drawerD - state.mFront - state.mBack;
+    const [freeW, freeD] = marginRoom();
     if (freeW < state.pitch - 1e-6)
       out.push({ err: true, stop: true, t: `The left and right margins leave ${roundMm(freeW)} mm ` +
         `of the drawer's width — not enough for one ${state.pitch} mm cell.` });
@@ -770,7 +851,33 @@ function warningsList() {
     const padV = state.connector === 'puzzle' ? 2.6 : state.key.depth + 0.8;
     const what = state.connector === 'puzzle' ? 'the jigsaw lobes' :
       state.connector === 'snap' ? 'the snap clips' : 'the keys';
-    out.push({ t: `This joint adds a ${Math.max(state.bottomPad, padV).toFixed(1)} mm solid floor to house ${what}. Prefer no floor? Pick a keyed joint and set Key housing to "Inside the walls".` });
+    const floor = Math.max(state.bottomPad, padV).toFixed(1);
+    if (state.connector === 'puzzle') {
+      /* Puzzle tabs have no wall-housed form, and the Key housing control is not on screen
+         for them, so "pick a keyed joint and set Key housing" sent the reader to a dead end.
+         Whether the joint costs anything is a question about the plate's floor as platePad
+         works it out, with the joint and without it. The extra floor, magnets and screws can
+         each give the plate a floor already (2.8 mm for magnets on a solid base), and then the
+         jigsaw lobes live in it and the joint adds no plastic. A thinner floor is thickened,
+         about 1% more at 2.5 mm; only a plate with none, or one whose corner pockets stand on
+         open bosses, has its whole underside closed, which is the "roughly doubles". */
+      const plate = platePad(state);
+      const bare = Object.assign({}, state, { connector: 'dovetail' });
+      const without = platePad(bare);
+      const way = 'For no added floor choose Dovetail tabs, or a key joint with Key housing set to "Inside the walls".';
+      out.push({ t: plate <= without + 1e-9
+        ? `The plate already has a ${plate.toFixed(1)} mm solid floor, from the extra floor, magnets ` +
+          `or screws, and ${what} live in it, so this joint adds no filament.`
+        : (state.magnets || state.screws) && cornerBosses(bare)
+        ? `This joint adds a ${plate.toFixed(1)} mm solid floor under the whole plate, where the corner ` +
+          `pockets stood on open bosses, to house ${what}. That is a lot more filament. ${way}`
+        : without > 0
+        ? `This joint thickens the plate's ${without.toFixed(1)} mm solid floor to ${plate.toFixed(1)} mm ` +
+          `to house ${what}, which adds some filament. ${way}`
+        : `This joint adds a ${plate.toFixed(1)} mm solid floor under the whole plate to house ${what}, ` +
+          `which roughly doubles the filament. ${way}` });
+    } else
+      out.push({ t: `This joint adds a ${floor} mm solid floor to house ${what}. Prefer no floor? Pick a keyed joint and set Key housing to "Inside the walls".` });
   }
   /* Corner pockets over a floor. The bosses would stand inside it, their pockets sealed or
      cut short (#70), so core.js builds the plate as a solid floor builds it (cornerBosses),
@@ -800,7 +907,11 @@ const hasErrors = () => warningsList().some(w => w.err);
 let warningsShown = null;
 function drawWarnings() {
   const ws = warningsList();
-  const html = ws.map(w => `<div class="w${w.err || w.failed ? ' err' : ''}">${w.t}</div>`).join('');
+  /* The text is one span, as on the bins page. The row is a flex box with the icon in front,
+     and a bare string with a link in it — the leftover warning — became three flex items:
+     the sentence, the link in a column of its own, and a stray full stop. */
+  const html = ws.map(w =>
+    `<div class="w${w.err || w.failed ? ' err' : ''}"><span>${w.t}</span></div>`).join('');
   if (html !== warningsShown) { $('warnings').innerHTML = html; warningsShown = html; }
   /* The Download button stops being the primary action when there is nothing behind it.
      It was enabled through all of this: type -50 into the drawer width and the page
@@ -817,8 +928,11 @@ function drawMap() {
   const svg = $('cutmap');
   const pitch = state.pitch;
   const Wmm = state.drawerW, Dmm = state.drawerD;
+  // set when no grid can be laid in the drawer as it stands (see noGridText); '' otherwise
+  const noGrid = noGridText();
   // first, because it is in the heading the map's height is measured against
-  $('mapTail').textContent = `${cellsOf({ nx: layout.nx, ny: layout.ny, hR: layout.hX, hB: layout.hY })} ` +
+  $('mapTail').textContent = noGrid ? '' :
+    `${cellsOf({ nx: layout.nx, ny: layout.ny, hR: layout.hX, hB: layout.hY })} ` +
     `cells · ${plural(layout.pieces.length, 'piece')}`;
   /* Beside the preview or above it, by the bins map's rules and through the same
      helper (see DF.stageRow in widgets.js for the two traps it exists to avoid). A
@@ -877,6 +991,8 @@ function drawMap() {
                                  (roomW - padW) / Math.max(1, Wmm),
                                  (Math.max(300, row.room - fixed) - padD) / Math.max(1, Dmm)));
     w = padW + Wmm * sc; h = padD + Dmm * sc;
+    // with no grid the box is the sentence's, whatever size the clamp gave the drawer
+    if (noGrid) { w = Math.max(w, 300); h = Math.max(h, 120); }
     svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
     svg.setAttribute('width', w); svg.setAttribute('height', h);
     if (row.two) DF.pairColumns(top, w + 30, PREVIEW_MIN);
@@ -884,6 +1000,17 @@ function drawMap() {
   const fixed = chrome();
   size(fixed);
   if (row.two) { const paired = chrome(); if (paired > fixed) size(paired); }
+  /* Nothing is drawn for a drawer with no grid in it: not the outline, whose sides would be
+     the clamped size and not the one typed, and not the hit lines. The summary says what is
+     wrong instead of quoting a grid and margins of a drawer nobody asked for. */
+  if (noGrid) {
+    svg.innerHTML = `<text x="${w / 2}" y="${h / 2}" text-anchor="middle" font-size="13" ` +
+      'fill="var(--red)">no grid to draw — see the checks below</text>';
+    $('gridSummary').textContent = noGrid;
+    svg.setAttribute('aria-label',
+      'Cut map: not drawn — there is no grid for this drawer. See the checks below.');
+    return;
+  }
   const X = (mm) => ox + mm * sc;
   const Y = (mm) => oy + (Dmm - mm) * sc;     // front of drawer at the bottom
   let s = '';
@@ -1131,6 +1258,7 @@ function drawPieceTable() {
     syncExportDialog();
     return;
   }
+  const gappy = new Set(gapPieces().map((pc) => pc.id));
   tb.innerHTML = layout.pieces.map((pc, i) => {
     const w = pc.mL + pc.nx*pitch + pc.mR, d = pc.mF + pc.ny*pitch + pc.mB;
     const fit = pieceFits(pc);
@@ -1145,7 +1273,8 @@ function drawPieceTable() {
       joints = parts.join(' + ') || '—';
     }
     return `<tr>
-      <td><span class="sw" style="background:${PIECE_COLORS[i%PIECE_COLORS.length]}"></span><b>${pc.id}</b></td>
+      <td><span class="sw" style="background:${PIECE_COLORS[i%PIECE_COLORS.length]}"></span><b>${pc.id}</b>${gappy.has(pc.id)
+        ? ' <span class="gaps" title="Small gaps in this piece\'s mesh: see the checks under the cut map">gaps</span>' : ''}</td>
       <td class="mono">${cellsOf(pc)}</td>
       <td class="mono">${w.toFixed(1)} × ${d.toFixed(1)}</td>
       <td class="mono">${joints || '—'}</td>
@@ -1206,10 +1335,24 @@ function updatePreviewLabel(blocked) {
 
 // ---------- async build ----------
 let buildTimer = null;
-/* The build token as it was when a build was asked for. runBuild takes the next one, so while
-   the two are equal a build is waiting out its 260 ms and what the page holds is still the
-   last design's pieces (sayPieces keeps quiet for that). */
+/* The build token as it was when a build was asked for. dropBuild takes the next one on every
+   change and runBuild clears this when it starts, so while the two are equal a build is waiting
+   out its 260 ms (sayPieces keeps quiet for that; dropBuild has emptied `builds` by then too). */
 let buildAskedAt = -1;
+/* The pieces built so far are the last design's, and the moment a setting changes they
+   stop being worth anything: the piece table would call them "ready", the STL buttons
+   would hand them out, and a build still working through them would go on building
+   pieces of a layout that no longer exists. That moment is the change, not the rebuild
+   260 ms later — a quick change then Download shipped the old part under the new
+   settings, silently. So they go at once, and only the CSG waits for the debounce.
+   Bumping the token is what stops a build in flight: it checks it before every piece. */
+function dropBuild() {
+  ++buildToken;
+  builds = {};
+  buildFailed = null;
+  printPlan = null;
+  clearThree();
+}
 function scheduleBuild() {
   clearTimeout(buildTimer);
   buildAskedAt = buildToken;
@@ -1220,13 +1363,17 @@ function scheduleBuild() {
    1/2…" for good, the dialog said "Still building", and Download stayed on — for a
    build that had already given up. */
 let buildFailed = null;
+/* The layout the pieces in `builds` were built for. A change draws the checks at once, on
+   a new layout, and the pieces are not built again until the timer above runs out, so a
+   check read off the old pieces would describe a design that is no longer on the page
+   (gapPieces). recomputeLayout gives every change a layout object of its own. */
+let builtFor = null;
 async function runBuild() {
-  const token = ++buildToken;
-  builds = {};
-  if (buildFailed) { buildFailed = null; drawWarnings(); }
-  printPlan = null; renderPrintPlan();
-  drawPieceTable();
-  clearThree();
+  /* recomputeLayout has dropped the old build (dropBuild), and it is the only way in: this
+     adds to `builds` and the preview, so starting it over a built design would double them. */
+  const token = buildToken;
+  buildAskedAt = -1;   // the wait is over: see buildAskedAt
+  builtFor = layout;
   if (hasErrors()) { $('status').textContent = 'resolve the errors above to generate'; return; }
   for (const pc of layout.pieces) {
     $('status').textContent = `building ${pc.id}…`;
@@ -1235,9 +1382,12 @@ async function runBuild() {
     try {
       const res = buildPiece(state, layout, pc);
       // measured once, here, rather than every time the dialog re-syncs — which is once
-      // per piece as the build proceeds, so it would be quadratic in the piece count
-      builds[pc.id] = { polys: res.polys, meta: res, mat: meshMaterial(res.polys) };
+      // per piece as the build proceeds, so it would be quadratic in the piece count.
+      // The open edges likewise: see gapPieces.
+      builds[pc.id] = { polys: res.polys, meta: res, mat: meshMaterial(res.polys),
+                        open: openEdges(res.polys) };
       addPieceToThree(pc, res);
+      if (builds[pc.id].open) drawWarnings();
     } catch (e) {
       console.error('build failed for', pc.id, e);
       $('status').textContent = `piece ${pc.id} failed — try different cuts`;
@@ -1402,6 +1552,7 @@ function addPieceToThree(pc, res) {
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.computeVertexNormals();
   const i = layout.pieces.indexOf(pc);
+  if (i < 0) return;   // a piece of a layout that has been replaced; there is nothing to draw it as
   const mat = new THREE.MeshStandardMaterial({
     color: PIECE_COLORS[i % PIECE_COLORS.length], flatShading: true,
     metalness: 0.05, roughness: 0.75 });
@@ -2167,9 +2318,16 @@ function bedFitText() {
   const big = layout.pieces.map(pieceExtent).sort((a, b) => b[0] * b[1] - a[0] * a[1])[0];
   /* One piece is "the piece", not "all 1 piece", and has no "largest" to compare. */
   const size = `${big[0].toFixed(0)} × ${big[1].toFixed(0)} mm`;
-  return { cls: 'ok', t: layout.pieces.length === 1
+  const fits = layout.pieces.length === 1
     ? `The piece fits your ${bed} — it needs ${size}.`
-    : `All ${layout.pieces.length} pieces fit your ${bed} — the largest needs ${size}.` };
+    : `All ${layout.pieces.length} pieces fit your ${bed} — the largest needs ${size}.`;
+  /* Said here too, since this is where the files are taken, and the checks it points to
+     are behind the dialog. Download stays on: see gapPieces. */
+  const gaps = gapPieces();
+  if (gaps.length)
+    return { cls: 'warn', t: `${fits} ${gaps.length === 1 ? `Piece ${gaps[0].id} has` : `Pieces ${andList(gaps.map((pc) => pc.id))} have`} ` +
+      'small gaps in the mesh, which most slicers close by themselves: the checks under the cut map say what to try if yours does not.' };
+  return { cls: 'ok', t: fits };
 }
 
 function renderExportSummary() {
@@ -2252,10 +2410,12 @@ function renderExportFiles() {
         (printPlan ? ', the print plates' : '') + ' and the assembly order · ZIP',
         'Download', downloadEverythingZip,
         { 'data-ex': 'zip', 'aria-label': 'Download everything, with a README (ZIP)' });
+  const gappy = new Set(gapPieces().map((pc) => pc.id));
   for (const pc of layout.pieces) {
     const b = builds[pc.id];
     const btn = exRow(`Piece ${pc.id}`,
-          `${cellsOf(pc)} cells · ` + (b ? `${DF.bytes(DF.stlBytes(b.polys))} · STL` : 'not built yet'),
+          `${cellsOf(pc)} cells · ` + (b ? `${DF.bytes(DF.stlBytes(b.polys))} · STL` : 'not built yet') +
+          (gappy.has(pc.id) ? ' · small gaps in the mesh' : ''),
           'STL', () => downloadPiece(pc.id),
           { 'data-ex': 'piece', 'aria-label': `Download piece ${pc.id} (STL)` });
     btn.disabled = !b;   // downloadPiece would otherwise fail silently
@@ -2571,6 +2731,37 @@ function rememberState() {
   hashSaveT = setTimeout(() => { if (mapHeld) saveHeld = true; else saveNow(); }, 400);
 }
 $('cutmap').addEventListener('pointerdown', () => { mapHeld = true; mapLeft = false; });
+/* A finger is not as exact as a mouse. Each cut line's own target is 11 px, and on a phone
+   the lines are 15 to 22 px apart, so a tap a little off every line could do nothing, or go to
+   the wrong neighbour. Chromium already moves a tap to the nearest clickable line before the
+   page hears of it; a browser that does not, or a click sent from a script, arrives as it was
+   aimed. Wider targets for every line are not the answer: the column lines' would cover the
+   row lines, and a tap on a row line would cut a column. So a touch, from a screen whose main
+   pointer is a finger or from a click that says it came from one, that no line took is given to
+   the nearest line within 12 px, row or column alike, by distance. A mouse keeps its exact
+   target, and a tap on a line is that line's own. */
+const TAP_REACH = 12;
+function distToSegment(px, py, x1, y1, x2, y2) {
+  const dx = x2 - x1, dy = y2 - y1, len2 = dx * dx + dy * dy;
+  const t = len2 ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / len2)) : 0;
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+function onMapTap(ev) {
+  if (ev.target.closest && ev.target.closest('.hitline')) return;   // that line took it
+  if (ev.pointerType !== 'touch' && !matchMedia('(pointer:coarse)').matches) return;
+  const svg = $('cutmap'), m = svg.getScreenCTM();
+  if (!m) return;
+  const pt = svg.createSVGPoint();
+  pt.x = ev.clientX; pt.y = ev.clientY;
+  const at = pt.matrixTransform(m.inverse());
+  let best = null, nearest = TAP_REACH / m.a;   // the reach is in screen pixels
+  for (const el of svg.querySelectorAll('.hitline')) {
+    const d = distToSegment(at.x, at.y, ...['x1', 'y1', 'x2', 'y2'].map((a) => parseFloat(el.getAttribute(a))));
+    if (d < nearest) { best = el; nearest = d; }
+  }
+  if (best) onMapClick({ currentTarget: best });
+}
+$('cutmap').addEventListener('click', onMapTap);
 const letGoOfMap = () => {
   if (!mapHeld) return;
   mapHeld = false;
@@ -2606,7 +2797,8 @@ function saveNow() {
   if (unkept && h !== bootDesc) unkept = false;
   // not a save another tab has moved on from, nor one the boot could not set aside (unkept)
   if (!drawers.isBehind(h) && !unkept) saveLocal(h);
-  try { drawers.wrote(h, linkKeys(h, heldLink)); }   // and into the saved drawer this is, if it is one
+  let both = '';
+  try { both = drawers.wrote(h, linkKeys(h, heldLink)) || ''; }   // and into the saved drawer this is, if it is one
   finally {
     /* Marked as this tab's own, or as someone's link's while the page still holds it as
        it arrived (see ownMark). After the drawer's save, so the mark names the save in the
@@ -2624,6 +2816,10 @@ function saveNow() {
       catch (err) { /* not kept, Back offers nothing: no worse than before */ }
     }
   }
+  /* The drawer kept another tab's changes along with this page's: its design, not this
+     page's, is the one this browser keeps, as it is the one the drawer holds. Kept as the
+     page's own, a visit later came back to a layout no drawer holds, unsaved. */
+  if (both && !unkept) saveLocal(both);
 }
 /* The address as this page last left it: as it arrived, then as each save wrote it. One
    that differs, with a layout in it, is a link gone to over this page, pasted or picked
@@ -2679,12 +2875,16 @@ const drawers = DRAWERS.create({
   owns: (k) => OWNED.has(k) && k !== 'ph',
   design: () => encodeDesc(descriptor()),
   stop: () => { clearTimeout(hashSaveT); hashReady = false; },
+  flush: () => { if (hashReady) saveNow(); },   // the save still waiting lands now
+  busy: () => mapHeld,
   els: {
     name: $('drawerName'), button: $('drawersBtn'), dialog: $('drawersDlg'),
     close: $('drawersClose'), form: $('drawersSaveForm'), input: $('drawersNewName'),
     list: $('drawersList'), now: $('drawersNow'), msg: $('drawersMsg'),
     exportOne: $('drawersExport'), exportAll: $('drawersExportAll'),
     importBtn: $('drawersImportBtn'), importInput: $('drawersImport'),
+    news: $('drawerNews'), newsMsg: $('drawerNewsMsg'), newsOk: $('drawerNewsOk'),
+    newsShow: $('drawerNewsShow'),
   },
 });
 // Hand the drawer across to the bins tool. Only the shared keys travel; the bins
@@ -2997,11 +3197,24 @@ function chooseUnit(to) {
 }
 $('unitMm').addEventListener('click', () => chooseUnit('mm'));
 $('unitIn').addEventListener('click', () => chooseUnit('in'));
-for (const id of [...numIds, 'alignX', 'alignY', 'marginMode', 'connector', 'connClr',
+for (const id of [...numIds.filter((n) => n !== 'infill'), 'alignX', 'alignY', 'marginMode', 'connector', 'connClr',
   'tolerance', 'magnetSide', 'magnets', 'screws', 'baseMode', 'perCorner', 'rFL', 'rFR', 'rBL', 'rBR', 'keyMount', 'keyInsert', 'plateStyle']) {
   $(id).addEventListener('input', recomputeLayout);
   $(id).addEventListener('change', recomputeLayout);
 }
+/* The slicer infill is the one number here that is not part of the plate: it scales the
+   grams (filamentOf) and nothing the mesh is made of. Run through recomputeLayout it threw
+   away a finished build and built every piece again — seconds of CSG, twice for "25" —
+   to arrive at the same plate. So it redraws the figures, as the price does, and stays in
+   the link and in Undo like any other setting. */
+function infillEdited(ev) {
+  readControls();
+  refreshEstimates();
+  rememberState();
+  noteDesignChange(ev);
+}
+$('infill').addEventListener('input', infillEdited);
+$('infill').addEventListener('change', infillEdited);
 window.addEventListener('resize', () => { if (layout) drawMap(); });
 
 initThree();
