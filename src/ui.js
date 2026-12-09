@@ -1295,10 +1295,10 @@ function drawPieceTable() {
   $('pieceTail').textContent = blocked ? 'not building — see the checks above'
     : buildFailed ? `build failed at piece ${buildFailed} — try different cuts`
     : okc < tot ? `building ${okc}/${tot}…` : `${tot} ready`;
-  /* Not "ready" until the design on screen is the one built: for the 260 ms a build waits to
-     start, the pieces held are the last design's, and a blank size made valid said "4 ready"
-     at once and again when the build finished. */
-  sayPieces((okc < tot || buildToken === buildAskedAt) && !blocked && !buildFailed
+  /* Not "ready" until the design on screen is the one built: dropBuild empties `builds` on
+     every change, so for the 260 ms a build waits to start okc is 0 and the count is short of
+     tot, which keeps this quiet until the build is done. */
+  sayPieces(okc < tot && !blocked && !buildFailed
     ? '' : $('pieceTail').textContent);
   updatePreviewLabel(blocked);
   // this runs once per piece as the build proceeds, which is exactly the cadence an
@@ -1337,10 +1337,6 @@ function updatePreviewLabel(blocked) {
 
 // ---------- async build ----------
 let buildTimer = null;
-/* The build token as it was when a build was asked for. dropBuild takes the next one on every
-   change and runBuild clears this when it starts, so while the two are equal a build is waiting
-   out its 260 ms (sayPieces keeps quiet for that; dropBuild has emptied `builds` by then too). */
-let buildAskedAt = -1;
 /* The pieces built so far are the last design's, and the moment a setting changes they
    stop being worth anything: the piece table would call them "ready", the STL buttons
    would hand them out, and a build still working through them would go on building
@@ -1357,7 +1353,6 @@ function dropBuild() {
 }
 function scheduleBuild() {
   clearTimeout(buildTimer);
-  buildAskedAt = buildToken;
   buildTimer = setTimeout(runBuild, 260);
 }
 /* The id of the piece whose build threw, until the next build starts. A failure used to
@@ -1374,7 +1369,6 @@ async function runBuild() {
   /* recomputeLayout has dropped the old build (dropBuild), and it is the only way in: this
      adds to `builds` and the preview, so starting it over a built design would double them. */
   const token = buildToken;
-  buildAskedAt = -1;   // the wait is over: see buildAskedAt
   builtFor = layout;
   if (hasErrors()) { $('status').textContent = 'resolve the errors above to generate'; return; }
   for (const pc of layout.pieces) {

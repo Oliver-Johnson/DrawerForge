@@ -433,6 +433,8 @@ test('baseplates: a cut can be made, unmade and undone from the keyboard, throug
     await page.focus('#cutDetails summary');
     await page.keyboard.press('Enter');
     await expect(page.locator('#cutDetails')).toHaveAttribute('open', '');
+    // the toggle event draws the list a moment after the fold opens
+    await page.waitForFunction(() => document.getElementById('cutChecksBody').children.length > 0);
     expect(await page.locator('#cutChecksBody input[data-cut]').count(),
       'a box for every grid line the map has a target for').toBe(
       await page.locator('#cutmap .hitline').count());
@@ -648,8 +650,8 @@ test('baseplates: the checks and the pieces line are live regions that speak onc
     expect(said[0]).toBe(await page.textContent('#pieceTail'));
 
     /* A size typed back over a blank one inside the build's wait: the pieces still held are
-       the last design's, and "ready" for them was said at once, and again when the build
-       was done. */
+       the last design's (dropBuild has emptied them), and "ready" must be said once, when
+       the build is done, and not at once as well. */
     await page.evaluate(() => { window.__said.length = 0; });
     await page.evaluate(() => {
       const e = document.getElementById('drawerW');
