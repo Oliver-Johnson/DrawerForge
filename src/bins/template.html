@@ -89,6 +89,14 @@ try {
   <button type="button" id="putBack" style="display:none">Put my layout back</button>
   <button type="button" id="tryAnyway" style="display:none">Try it anyway</button>
 </div>
+<!-- Shown when another tab saved into the drawer open here: what this tab did about it
+     (src/shared-ui/drawers.js, tell). A row of its own, so it never sits on top of the
+     banner above. -->
+<div id="drawerNews" class="restored news" role="status" hidden>
+  <span id="drawerNewsMsg"></span>
+  <button type="button" id="drawerNewsShow" hidden>Show both</button>
+  <button type="button" id="drawerNewsOk">OK</button>
+</div>
 <!-- Right-click menu for a bin, on the map and in the preview. Built fresh each time
      it opens, because half its entries depend on the bin under the cursor — which layer
      it can move to, and whether it is already marked printed. -->
