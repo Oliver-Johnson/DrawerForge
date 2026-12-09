@@ -338,22 +338,33 @@ construction plus overlapping shells, so none of §2 is reachable. Keep it that 
   no slots built gets the same split lists and holes it always had, so it is byte for
   byte what it was, and weighs what it did. The audit reads every slot's bottom and sides
   off both faces of the mesh, and weighs slotted bins against what their meshes enclose.
-- **No wall ring or wall panel starts on the plane the feet end on.** The feet's shells
-  end in caps at footH + BLOAT (4.80), and a wall that starts there lies face to face with
-  them. The floor clamp in `floorTop` keeps the slab's top off that plane, but a carved
-  bin's panels start a BLOAT under the floor, so any floor of 0.1 mm or less put them on
-  it: at 8 segments their corner sectors and the feet's corner arcs shared edges (32 used
-  four times on one cell, 48 on a U), and at 12 and 24 they shared only the plane, which
-  an edge count cannot see. A rectangle's wall ring (`zBase`) and a carved bin's panels
-  (`wallProfile` in `carvedBody`) both start no lower than `WALLS_FROM`, footH + 1.4 BLOAT
-  (4.82): 0.02 mm over those caps and 0.08 under the thinnest slab's top, so the walls are
-  still buried in the slab. Holding the panels there changed only carved bins whose built
-  floor is under 0.12 mm; every other bin is byte for byte what it was. The audit counts
-  the faces on that plane in carved bins at their thinnest floors against the same bins
-  at 1.2 mm. **Not yet everything:** a rectangle's fixed dividers, removable rails, scoop
-  and the block of holes across the floor still start a BLOAT under the floor, which is
-  4.80 at floors of 0.1 or less. They lie on the feet's caps there without sharing an
-  edge, so the edge count reads clean, but the faces overlap all the same.
+- **No wall, and nothing standing on a bin's floor, starts on the plane the feet end on.**
+  The feet's shells end in caps at footH + BLOAT (4.80), and a wall that starts there lies
+  face to face with them. The floor clamp in `floorTop` keeps the slab's top off that
+  plane, but a carved bin's panels start a BLOAT under the floor, so any floor of 0.1 mm or
+  less put them on it: at 8 segments their corner sectors and the feet's corner arcs shared
+  edges (32 used four times on one cell, 48 on a U), and at 12 and 24 they shared only the
+  plane, which an edge count cannot see. A rectangle's wall ring (`zBase`) and a carved
+  bin's panels (`wallProfile` in `carvedBody`) both start no lower than `WALLS_FROM`,
+  footH + 1.4 BLOAT (4.82): 0.02 mm over those caps and 0.08 under the thinnest slab's top,
+  so the walls are still buried in the slab. Holding the panels there changed only carved
+  bins whose built floor is under 0.12 mm.
+  A rectangle's fixed dividers, removable rails, square-ended scoop and block of holes
+  across the floor start a BLOAT under the floor too, so a floor of 0.1 or less laid them on
+  the caps the same way, with no edge in common; the scoop over a thin wall's rounded
+  corners starts half a BLOAT under it, which put it 5 microns over the ring's start.
+  `WALLS_FROM` does not do for them: they reach a BLOAT into the walls, so starting there
+  they would lie on the ring's own bottom, and a floor of 0.119 already put them a micron
+  under it. Under any floor thinner than 0.12 they start at `PIECES_FROM`
+  (`pieceFrom`), footH + 1.6 BLOAT (4.83): 0.01 mm over the ring's start, 0.02 under the
+  thinnest floor, where an open wall's top and the foot of the scoop's curve are, and 0.07
+  into the thinnest slab. That changed only rectangles with one of those pieces and a built
+  floor under 0.12 mm; every other bin is byte for byte what it was. Thicker floors start
+  them where they always did, which at exactly 0.12 is `WALLS_FROM` itself, the ring's start.
+  The audit counts the faces on the caps' plane at the thinnest floors, carved bins and
+  rectangles with those pieces, against the same bins at 1.2 mm; and on the ring's start,
+  for the rectangles, against the same bins at 0.5, where the ring starts there and nothing
+  else does.
 - Every rounded square in a bin shares the corner-arc centre **17.00 mm**
   (`41.5/2 − 3.75`). That constant is what makes clearance uniform around the perimeter
   instead of binding at the corners. See [socket-clearance.md](socket-clearance.md) for
