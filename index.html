@@ -1344,7 +1344,7 @@ body.binfocus.focuscarve .stagetop{grid-template-columns:auto minmax(340px,1fr)}
   <!-- Two links to the one bug form, and the reporter picks what goes with it: chrome.js fills
        the first one's layout and browser fields when it is used, and never touches the second,
        which is the plain form even with no script. The sentence says what the first carries. -->
-  <div id="reportBox" style="margin-top:10px">Something wrong with this design? <a id="reportLink" href="https://github.com/Oliver-Johnson/DrawerForge/issues/new?template=bug_report.yml" rel="noopener">Report with technical information</a> or <a id="reportPlain" href="https://github.com/Oliver-Johnson/DrawerForge/issues/new?template=bug_report.yml" rel="noopener">report without technical information</a>. The technical information is this page's layout link, which holds your drawer size, your bins and any notes you typed on them, and the name and version of your browser and operating system. Following the first link sends those to GitHub as part of its address, before you press Submit there; the second sends nothing from this page. Either way you read the form and send it yourself.</div>
+  <div id="reportBox" style="margin-top:10px">Something wrong with this design? <a id="reportLink" href="https://github.com/Oliver-Johnson/DrawerForge/issues/new?template=bug_report.yml" rel="noopener noreferrer">Report with technical information</a> or <a id="reportPlain" href="https://github.com/Oliver-Johnson/DrawerForge/issues/new?template=bug_report.yml" rel="noopener noreferrer">report without technical information</a>. The technical information is this page's layout link, which holds your drawer size and the other settings on this page, and any bins and bin notes brought over from Bins, and what your browser says about itself: usually its name and version and your operating system, and in some phone apps your phone model and language. Following the first link sends those to GitHub as part of its address, before you press Submit there; the second sends nothing from this page. Either way you read the form, which shows what was filled in, and send it yourself.</div>
   <!-- The header's privacy line, word for word. After the first visit the header is one line
        and leaves it out, so this is where it stays said. -->
   <div class="mono privacy" style="margin-top:8px">Runs entirely in your browser — nothing is uploaded, no account, no tracking. Your layout is kept on this device so you can come back to it. All geometry is computed locally; STL/3MF output is mm scale. v1.2</div>
@@ -11452,7 +11452,7 @@ $('navGuide').addEventListener('click', (e) => {
   const h = binsHref();
   leave('guide/' + h.slice(h.indexOf('#')));
 });
-/* The footer's "Report a problem" link (chrome.js) puts the address into the bug form, and the
+/* The footer's "Report with technical information" link (chrome.js) puts the address into the bug form, and the
    address is written a moment after a change, not at once. A change still waiting is saved
    first, as leaving the page does (leave), or the report would carry the design from before
    it: a width typed and the link pressed at once went to GitHub with the old one. Not a
@@ -11933,8 +11933,9 @@ drawers.attach(arrivedWith);              // is that a saved drawer this browser
      "With technical information" (#reportLink) fills in two of the form's fields, because a
      report is hard to act on without them: the layout link, since the whole design lives in
      the address and cannot be reproduced without it, and the browser, as the browser itself
-     says what it is (the form asks for it and for the system it runs on). The footer says
-     what each carries. Nothing is requested here: the visitor goes to GitHub only by
+     says what it is (its user-agent string: usually its name and version and the system it
+     runs on, and in some phone apps more, such as the phone's model and language). The
+     form asks for the browser and the system. The footer says what each carries. Nothing is requested here: the visitor goes to GitHub only by
      following a link, and presses Submit there, with both fields in front of them. The
      markup's own href is the bare form, which is what the link stays for a visitor with no
      script.

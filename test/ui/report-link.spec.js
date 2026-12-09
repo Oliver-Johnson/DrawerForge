@@ -4,7 +4,7 @@
  * Someone who finds a fault should be one click from a bug form, and the reporter chooses
  * what comes with it. "With technical information" fills in the form's layout field (this
  * page's design link: the drawer, the bins and any notes typed on them) and its browser
- * field (the browser's own name and version, and the system it runs on). "Without" is the
+ * field (what the browser says about itself, its user-agent string). "Without" is the
  * empty form: nothing from the page. Both are plain links that make no request of their
  * own; GitHub is reached only when the visitor follows one, and the visitor presses Submit
  * there, so what is sent is theirs to read first. The footer says what each carries.
@@ -209,6 +209,8 @@ for (const tool of TOOLS) {
     });
     const plain = page.locator('#reportPlain');
     expect(await plain.getAttribute('href')).toBe(FORM);
+    // "nothing from this page" includes the page's address, which a Referer header would carry
+    expect(await plain.getAttribute('rel')).toMatch(/noreferrer/);
     await plain.hover();
     await plain.focus();
     await plain.click();
@@ -226,10 +228,14 @@ for (const tool of TOOLS) {
     expect(box).toMatch(/Report with technical information/);
     expect(box).toMatch(/report without technical information/i);
     expect(box).toMatch(/layout link/i);
-    expect(box).toMatch(/drawer/i);
-    expect(box).toMatch(/notes you (have )?typed/i);
-    expect(box).toMatch(/browser/i);
+    expect(box).toMatch(/drawer size/i);
+    // Bins holds the notes; Baseplates carries over the ones brought from Bins
+    expect(box).toMatch(tool.path ? /notes you typed/i : /bin notes brought over from Bins/i);
+    // what the browser sends is its own account of itself, which can say more than a name
+    expect(box).toMatch(/what your browser says about itself/i);
     expect(box).toMatch(/operating system/i);
+    expect(box).toMatch(/phone model and language/i);
+    expect(box).toMatch(/before you press Submit/i);
     expect(box).toMatch(/nothing from this page/i);
     // the two links are told apart by their own words, for a list of links read aloud
     expect(await page.locator('#reportLink').innerText()).toMatch(/with technical information/i);

@@ -4,9 +4,9 @@
 
 Worth stating plainly, because it is unusually small: Drawerforge is a set of static
 pages. There is no server, no database, no account, no session, no analytics and no
-third-party script. Nothing you enter is transmitted anywhere (apart from the one report link described
-below, which you choose to follow) — the geometry is computed in your browser and the
-files are generated there.
+third-party script. Nothing you enter is transmitted anywhere (apart from the one report
+link described below, which you choose to follow) — the geometry is computed in your
+browser and the files are generated there.
 
 A layout is carried in the URL fragment so a link can be shared. Fragments are not
 sent to servers by browsers. The layout holds the drawer dimensions, the bin settings and
@@ -18,10 +18,11 @@ There is one place information from the page does leave your browser, and only w
 it to. The footer of each tool has two links to GitHub's bug form, and you choose which:
 
 - **Report with technical information** puts the layout link (the drawer dimensions, the bin
-  settings and any bin notes, as above) and your browser's name, version and operating
-  system, as the browser reports them, into the address of the form. GitHub receives them,
-  notes included, when you follow the link, before you decide whether to press Submit. If a
-  note is private, remove it first, or use the other link.
+  settings and any bin notes, as above) and what your browser says about itself (its
+  user-agent string: usually its name, version and operating system, and in some phone apps
+  more, such as the phone's model and language) into the address of the form. GitHub
+  receives them, notes included, when you follow the link, before you decide whether to
+  press Submit. If a note is private, remove it first, or use the other link.
 - **Report without technical information** opens the empty form. Nothing from the page is in
   it: no layout, no browser details.
 
