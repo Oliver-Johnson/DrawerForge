@@ -420,6 +420,18 @@ a.ghost{display:inline-flex;align-items:center;justify-content:center;text-decor
 #cutmap .plabel{fill:var(--ink);font-size:13px;font-weight:600}
 #cutmap .psub{fill:var(--dim);font-size:10px}
 #cutmap .bad{fill:var(--red)}
+/* The cut map's list of cuts, for a keyboard (see drawCutChecks): one folded row in the Split
+   panel, its tick boxes in a wrapped run per band. */
+.cutdetails{margin-top:6px}
+.cutdetails summary{cursor:pointer;padding:8px 0;font-size:12.5px;color:var(--cyan)}
+.cutdetails summary:focus-visible{outline:2px solid var(--cyan);outline-offset:2px;border-radius:4px}
+.cutdetails .hint{margin:0 0 6px}
+#cutChecksBody fieldset{border:0;margin:8px 0 0;padding:0;min-width:0}
+#cutChecksBody legend{font-size:11.5px;color:var(--dim);padding:0 0 4px}
+.cutchecks{display:flex;flex-wrap:wrap;gap:6px 16px}
+.cutchecks .tog{min-height:28px}
+/* Text for a screen reader only: in the page and in the accessibility tree, taking no room */
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 #threewrap{position:relative;height:380px}
 
 /* Expanded preview. The canvas only gives up touch-action while expanded: inline it
