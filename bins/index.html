@@ -17404,9 +17404,13 @@ $('applyAll').addEventListener('click', () => {
   if (selected < 0) return;
   pushUndo();
   const s = B()[selected];
+  /* The source's own counts, held to its own size once: one already over its limit would
+     otherwise hand its count as it stood to the bins before it in the list and the held
+     one to those after, so every bin takes the same whichever order they sit in. */
+  const sx = heldTo(s.divX, s.u, s.wall), sy = heldTo(s.divY, s.v, s.wall);
   for (const b of B()) Object.assign(b, {
     hUnits: s.hUnits, wall: s.wall, floorT: s.floorT,
-    divX: heldTo(s.divX, b.u, s.wall), divY: heldTo(s.divY, b.v, s.wall),
+    divX: heldTo(sx, b.u, s.wall), divY: heldTo(sy, b.v, s.wall),
     solid: s.solid, scoop: s.scoop, label: s.label,
     labelMode: s.labelMode, magnets: !!s.magnets, screws: !!s.screws, holesEvery: !!s.holesEvery,
     insert: +s.insert || 0, insertDepth: +s.insertDepth || 0,
