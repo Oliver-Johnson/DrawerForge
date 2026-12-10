@@ -1332,9 +1332,8 @@ currently installed):
   does not move with them. Whole, the strip is crossed only on its two long sides, 2.6 or
   3.1 microns apart, and nothing welds.
 
-  So `healCsgSeams` keeps, aside from the polygons (`FAN_FACES`, a WeakMap, so a copied
-  polygon carries nothing along), which face each triangle of an average's fan came from,
-  and a shell's last cut (`refold` in `buildPiece`: the joint's cut from a boss it
+  So `healCsgSeams` keeps, on each triangle of an average's fan (`fan`), the face it came
+  from, and a shell's last cut (`refold` in `buildPiece`: the joint's cut from a boss it
   reaches, the rim's box where nothing is put in from above after it, and a housing put
   in from above) that still has a face turned over after `cutAgain`, and would keep a fold in
   the finished piece (laid out as `unfoldFinished` lays it, counted as
@@ -1343,6 +1342,17 @@ currently installed):
   nothing turned over and no fold; otherwise the cut stands. Only a last cut: a fold in a
   shell that is cut again need not last. And only where the fold would last: a face
   turned over that `unfoldFinished` lays out leaves the piece as it was, and so its bytes.
+
+  Every repair keeps that note, for a retry about one design in a hundred wants, so it
+  has to cost next to nothing. Kept in a WeakMap beside the polygons, it made every plate
+  build about 10% slower where nothing new fires: the largest piece the page builds, 576
+  cells with corner pockets, magnets and screws, took a median 11.6 s of CPU against
+  main's 10.8 (+8%, in fresh processes, five each, interleaved; a review measured 10 to
+  14%), and an 8 × 8 plate built over and over in one process 8 to 15% longer. On the
+  triangles themselves, with the line rule's corner test done in numbers rather than
+  text and the weld asking after `WHOLE` only once something is in it, the same runs come
+  to 10.4 s (−4%) and to within 3% of main either way, which is the noise. Nothing copies
+  a polygon but by naming its `verts` and `plane`, so a copy carries no note.
 
   The first form of this put those faces back and left them so, and the file a user
   downloads paid for it. A face put back whole is a face that was fanned because it has a

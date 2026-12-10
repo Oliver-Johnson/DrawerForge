@@ -201,10 +201,13 @@ class BspNode {
    instrument, not a correctness one, and it was choosing the worse number. */
 const VTOL = 2e-3;
 
-/* The faces healCsgSeams fanned from their average, by the triangles it fanned them into,
-   so that a cut can be taken again on a solid with those faces whole (unfanned). Kept
-   aside rather than on the polygons, so nothing that copies a polygon carries it along:
-   only the triangles a repair handed back, as it handed them back, are known here.
+/* The faces healCsgSeams fanned from their average, each on the triangles it fanned it
+   into (`fan`), so that a cut can be taken again on a solid with those faces whole
+   (unfanned). Every repair keeps it, for a retry that is wanted about once in a hundred
+   designs, so it has to cost next to nothing: a WeakMap beside the polygons made every
+   plate build about 10% slower, and a field on the triangle is within the noise
+   (docs/ENGINE.md). Nothing copies a polygon but by naming its verts and plane, so only
+   the triangles a repair handed back, as it handed them back, carry one.
  *
    Why a cut would want them whole. A face a couple of microns wide, left where a plane
    crossed a facet just past VTOL from its corner, is fanned from its average, and every
@@ -230,25 +233,25 @@ const VTOL = 2e-3;
    and lays it out as it lays out any other: an untouched face fanned from its average
    again, the same triangles it had, and a piece of one fanned or laid out by the rules
    there. */
-const FAN_FACES = new WeakMap();
 const WHOLE = new WeakSet();
+let wholeMade = false;   // nothing is in WHOLE yet: the weld need not ask (see healCsgSeams)
 // a solid with every face its repair fanned put back as the one face, where all its
 // triangles are still there as they were handed back, each on a plane of its own (WHOLE)
 function unfanned(polys) {
   const have = new Map();
   for (const p of polys) {
-    const f = FAN_FACES.get(p);
+    const f = p.fan;
     if (f) have.set(f, (have.get(f) || 0) + 1);
   }
   if (!have.size) return polys;
   const out = [], done = new Set();
   for (const p of polys) {
-    const f = FAN_FACES.get(p);
+    const f = p.fan;
     if (!f || have.get(f) !== f.n) out.push(p);
     else if (!done.has(f)) {
       done.add(f);
       const plane = { n: f.plane.n, w: f.plane.w };
-      WHOLE.add(plane);
+      WHOLE.add(plane); wholeMade = true;
       out.push({ verts: f.verts, plane });
     }
   }
@@ -407,7 +410,7 @@ function healCsgSeams(polys, again) {
         if (a !== b) keep.push(a);
       }
       if (keep.length < 3 || retraced(keep)) continue;
-      nf.push(keep); np.push(planes[fi]); dirty.push(moved || keep.length !== f.length || WHOLE.has(planes[fi]));
+      nf.push(keep); np.push(planes[fi]); dirty.push(moved || keep.length !== f.length || (wholeMade && WHOLE.has(planes[fi])));
     }
     faces = nf; planes = np;
   }
@@ -738,9 +741,9 @@ function healCsgSeams(polys, again) {
        thousandth; from its first, as before, where none is. */
     let onCorner = false;
     if (flat && !line) {
-      const key = (v) => Math.round(v[0] * 1000) + ',' + Math.round(v[1] * 1000) + ',' + Math.round(v[2] * 1000);
-      const at = key(c);
-      if (vs.some((v) => key(v) === at)) line = onCorner = true;
+      const x = Math.round(c[0] * 1000), y = Math.round(c[1] * 1000), z = Math.round(c[2] * 1000);
+      if (vs.some((v) => Math.round(v[0] * 1000) === x && Math.round(v[1] * 1000) === y &&
+                         Math.round(v[2] * 1000) === z)) line = onCorner = true;
     }
     // does the plain fan lay a triangle back to back with the face?
     const folds = () => {
@@ -797,9 +800,7 @@ function healCsgSeams(polys, again) {
     }
     const whole = { verts: vs, plane: planes[fi], n };   // for unfanned
     for (let i = 0; i < n; i++) {
-      const t = { verts: [c, vs[i], vs[(i + 1) % n]], plane: planes[fi] };
-      FAN_FACES.set(t, whole);
-      out.push(t);
+      out.push({ verts: [c, vs[i], vs[(i + 1) % n]], plane: planes[fi], fan: whole });
       mended.push({ ids: [-1, f[i], f[(i + 1) % n]], vs: [c, vs[i], vs[(i + 1) % n]] });
     }
   }
