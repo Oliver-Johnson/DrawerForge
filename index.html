@@ -9770,7 +9770,7 @@ function splitHint() {
 }
 
 // ---------- layout & validation ----------
-// the fields the grid is read from: one of them out of range holds the cuts as they were
+// the fields the grid is read from: one of them blank or out of range holds the cuts as they were
 const GRID_FIELDS = ['drawerW', 'drawerD', 'pitch', 'mLeft', 'mRight', 'mFront', 'mBack'];
 /* `ev` is the input or change event when a field called this directly — the undo
    history uses it to tell typing apart from a discrete edit. Every other caller passes
@@ -9783,11 +9783,14 @@ function recomputeLayout(ev) {
      width as 1 mm, a grid of one cell), and a size being typed passes through figures that
      are only on the way to the one meant. Clamping on either threw away the cuts for good,
      so blanking the drawer width in Manual, or typing 200 over 168, left no cuts when the
-     figure came back. The layout is computed from the stored cuts whatever they are
-     (computeLayout drops the ones outside its grid), so holding them costs nothing on
-     screen, and the link carries what the layout shows (descriptor). */
+     figure came back. The same holds where the page says there is no grid (noGridText): a
+     width under one cell, or margins that leave none, are valid figures but a grid nobody
+     asked for, and "30" typed for "300" is the same slip as a blank. The layout is
+     computed from the stored cuts whatever they are (computeLayout drops the ones outside
+     its grid), so holding them costs nothing on screen, and the link carries what the
+     layout shows (descriptor). */
   if (state.splitMode === 'manual' && !(ev && ev.type === 'input') &&
-      !GRID_FIELDS.some((id) => fieldErrors.has(id))) {
+      !GRID_FIELDS.some((id) => fieldErrors.has(id)) && !noGridText()) {
     state.rowCuts = layout.rowCuts.slice();
     state.colCuts = layout.colCuts.map(c => c.slice());
   }
