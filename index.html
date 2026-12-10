@@ -619,6 +619,23 @@ article.doc table.doc th,article.doc table.doc td{padding:7px 12px;text-align:le
 article.doc table.doc th{color:var(--dim);font-weight:500;font-size:11px;letter-spacing:.08em;
   text-transform:uppercase}
 article.doc table.doc td{font-family:var(--mono)}
+/* The comparison table has a sentence in each cell rather than a figure, so it takes the
+   page's own face and is read from the top of each cell. */
+/* Six tools across is wider than the prose column, so the table's wrapper steps out of it
+   to the width of the window, up to 1100 px, centred on the column; where the window is
+   narrower than the table it scrolls inside itself, as the tables do on a phone, rather
+   than pushing the page sideways. The 60 px leaves room for a scroll bar. */
+article.doc .wide{width:min(1100px,calc(100vw - 60px));margin-left:calc(50% - min(550px,calc((100vw - 60px) / 2)))}
+@media (max-width:820px){article.doc .wide{width:auto;margin-left:0}}
+article.doc table.doc.compare{display:block;overflow-x:auto}
+article.doc table.doc.compare td{font-family:inherit;vertical-align:top;min-width:150px;line-height:1.4}
+article.doc table.doc.compare th{font-size:12px}
+/* the first column stays in view as the table scrolls, so a cell on a phone is still
+   next to the name of its row */
+article.doc table.doc.compare th[scope=row]{vertical-align:top;color:var(--ink);min-width:110px}
+/* the empty corner cell too, or the column names slide out from over the row names */
+article.doc table.doc.compare th[scope=row],article.doc table.doc.compare thead th:first-child{
+  position:sticky;left:0;background:var(--bg)}
 article.doc .cta{margin-top:34px;padding-top:18px;border-top:1px solid var(--line);font-size:14px}
 
 /* The drawer map moved out of the settings rail and into the stage, where it is the

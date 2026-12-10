@@ -28,7 +28,8 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const pages = require('./manifest.js');
+// the pages a crawler is sent to: an unlisted page (the 404 page) is not one
+const pages = require('./manifest.js').filter((p) => !p.unlisted);
 const seo = require('./seo.js');
 
 const ROOT = path.join(__dirname, '..');

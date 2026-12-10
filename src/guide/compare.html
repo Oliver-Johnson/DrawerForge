@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later
+     Drawerforge — https://drawerforge.co.uk — Copyright (C) 2026 Oliver Johnson
+     GNU AGPL v3 or later, with additional terms under section 7: see LICENSE and NOTICE.
+     Additional permission: the files this program generates — STL, 3MF, ZIP — are not
+     covered by this licence. The models you make with it are yours. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gridfinity Generators Compared (December 2026) — Drawerforge</title>
+<meta name="description" content="Drawerforge beside the other free Gridfinity generators, as of December 2026: drawer sizing, splitting for a print bed, joints, bins, export formats, languages and accounts, each taken from that tool's own site.">
+<link rel="canonical" href="https://drawerforge.co.uk/guide/compare/">
+<link rel="alternate" hreflang="en" href="https://drawerforge.co.uk/guide/compare/">
+<link rel="alternate" hreflang="x-default" href="https://drawerforge.co.uk/guide/compare/">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://drawerforge.co.uk/guide/compare/">
+<meta property="og:site_name" content="Drawerforge">
+<meta property="og:title" content="Gridfinity Generators Compared (December 2026)">
+<meta property="og:description" content="Drawerforge beside the other free Gridfinity generators: what each does, and where each is the better choice.">
+<meta name="twitter:title" content="Gridfinity Generators Compared (December 2026)">
+<meta name="twitter:description" content="Drawerforge beside the other free Gridfinity generators: what each does, and where each is the better choice.">
+<!--__SHARE__-->
+<style>
+/*__CSS__*/
+</style>
+</head>
+<body data-carry-all>
+<a class="skip" href="#doc">Skip to the guide</a>
+<header>
+  <h1>DRAWER<span class="tm">FORGE</span> <span class="tm" style="opacity:.55">· GUIDE</span></h1>
+  <p>Drawerforge beside the other free Gridfinity generators, as of December 2026 — what each does, and which to pick for what.</p>
+  <div class="privacy">runs entirely in your browser — nothing is uploaded, no account, no tracking</div>
+  <nav>
+    <a href="../../">Baseplates</a>
+    <a href="../../bins/">Bins</a>
+    <a href="../" class="on">Guide</a>
+  </nav>
+</header>
+
+<main id="doc" tabindex="-1"><article class="doc">
+
+<p class="lede">There are several free ways to make Gridfinity parts in a browser, and they
+are good at different things. This page puts Drawerforge beside five of them so you can
+pick the one that suits the job. Drawerforge is the tool this guide belongs to, so weigh
+what it says about itself accordingly. What it says about the others comes from their own
+sites, read in December 2026, and where a site does not say, the table says so
+instead of guessing.</p>
+
+<h2 id="table">At a glance, December 2026</h2>
+
+<div class="wide">
+<table class="doc compare">
+  <thead><tr><th scope="col"></th>
+    <th scope="col">Drawerforge</th>
+    <th scope="col"><a href="https://gridfinitylayouttool.com/" rel="noopener">Gridfinity Layout Tool</a></th>
+    <th scope="col"><a href="https://gridfinitygenerator.com/" rel="noopener">gridfinitygenerator.com</a></th>
+    <th scope="col"><a href="https://www.meshy.ai/3d-tools/gridfinity-generator" rel="noopener">Meshy</a></th>
+    <th scope="col"><a href="https://gridfinity.perplexinglabs.com/" rel="noopener">Perplexing Labs</a></th>
+    <th scope="col"><a href="https://gridflock.yawk.at/" rel="noopener">GridFlock</a></th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Drawer size in, grid out</th>
+      <td>Yes, in mm or inches; leftover space becomes margins or half cells</td>
+      <td>Yes; suggests the largest grid that fits, with padding on each side</td>
+      <td>Custom-size baseplates with a padding option; no drawer wording</td>
+      <td>Yes, in mm or inches; leftover centred, to one side or a solid border</td>
+      <td>Grid rows and columns, plus a minimum length and width in mm that padding fills; no drawer wording</td>
+      <td>Plate size entered directly; filler cells take up leftover space</td></tr>
+    <tr><th scope="row">Splits a big baseplate for your print bed</th>
+      <td>Yes: a printer or any bed size, with four split modes including fewest plates</td>
+      <td>Yes, automatically, from a printer or a bed size</td>
+      <td>Not stated on its pages</td>
+      <td>Yes, from a table of printers; pieces labelled, with a diagram in a ZIP</td>
+      <td>Not stated on its pages</td>
+      <td>Yes, from a bed size or printer presets</td></tr>
+    <tr><th scope="row">Joins the pieces</th>
+      <td>Yes: dovetail and puzzle tabs, bowtie and puzzle keys, snap clips, H-clips</td>
+      <td>Yes: connector styles chosen in a Connectors setting</td>
+      <td>Yes: connection clips on baseplates</td>
+      <td>Not stated; it gives an assembly diagram</td>
+      <td>Screw-together baseplate styles</td>
+      <td>Yes: puzzle connectors, and screws</td></tr>
+    <tr><th scope="row">Bins</th>
+      <td>A whole drawer in stacked layers; walls per edge, dividers, scoops, finger slots, label shelf and raised notes, lids, magnets and screws</td>
+      <td>A whole drawer in layers, by drag and drop; compartments, removable dividers, scoops, label tabs, lids, magnet and screw holes</td>
+      <td>One box at a time, with custom walls, scoops, ledges, lips, magnets and screw holes; collections of models on one grid, which need an account</td>
+      <td>One bin at a time: rectangular compartments, dividers, magnet holes, optional lip</td>
+      <td>One bin at a time, with sub-bins, finger scoop, label tab, magnets, thumbscrew, and a vase-mode bin</td>
+      <td>No: baseplates only</td></tr>
+    <tr><th scope="row">Files you can export</th>
+      <td>STL, 3MF and a ZIP; no STEP</td>
+      <td>STL, 3MF and STEP</td>
+      <td>STL, STEP and GLB, not 3MF, says its llms.txt; its home page mentions STL only</td>
+      <td>STL</td>
+      <td>STL; STEP after a sign-in or a 7-day free trial</td>
+      <td>STL</td></tr>
+    <tr><th scope="row">Languages</th>
+      <td>English only</td>
+      <td>16, says its settings page; its landing page links 13</td>
+      <td>8: English, German, Spanish, Japanese, Portuguese, Russian, Swedish and Ukrainian</td>
+      <td>24, from a language menu, including German, French, Spanish and Japanese</td>
+      <td>Not stated on its pages</td>
+      <td>Not stated on its pages</td></tr>
+    <tr><th scope="row">Account</th>
+      <td>None, and nothing is uploaded</td>
+      <td>Not needed; optional sign-in to sync between devices</td>
+      <td>Not needed to edit or export; accounts add cloud saving, and a subscription raises the saved-model limit</td>
+      <td>None; free, and it runs in the browser</td>
+      <td>Saving settings and downloading STEP need a sign-in or a 7-day free trial</td>
+      <td>Not stated; settings are kept in the page address and the browser</td></tr>
+    <tr><th scope="row">Cut-outs shaped like your tools</th>
+      <td>No</td>
+      <td>Yes: STL and SVG import, photo trace, phone scan</td>
+      <td>Yes: STL import</td>
+      <td>No: rectangular compartments only</td>
+      <td>Not stated on its generator page, which links to other sites&rsquo; shadow-bin tools</td>
+      <td>Not stated on its pages</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>Each tool&rsquo;s name in the header links to the page its column was read from. The
+other pages that were used are listed under <a href="#sources">where this comes
+from</a>.</p>
+
+<h2 id="choose">Which should I use?</h2>
+
+<ul>
+  <li><strong>A baseplate for one particular drawer, split for your printer and joined
+  with printed connectors.</strong> This is what Drawerforge was built for. The Gridfinity
+  Layout Tool does the same job, and Meshy does the drawer sizing and the split, though
+  it does not state how the pieces join.</li>
+  <li><strong>A whole drawer of bins, planned in layers.</strong> Drawerforge and the
+  Gridfinity Layout Tool both do it. gridfinitygenerator.com arranges saved models on a
+  shared grid in its collections, which need an account, and Meshy and Perplexing Labs make
+  one bin at a time.</li>
+  <li><strong>STEP files, to edit a part in CAD.</strong> The Gridfinity Layout Tool and
+  gridfinitygenerator.com export STEP without an account, and Perplexing Labs does after a
+  sign-in or a 7-day free trial. Drawerforge does not, and exports STL and 3MF only.</li>
+  <li><strong>A bin cut to the shape of a tool.</strong> The Gridfinity Layout Tool imports
+  STL and SVG shapes, traces a photo and scans with a phone, and gridfinitygenerator.com
+  imports an STL. Drawerforge has no cut-outs shaped like your tools.</li>
+  <li><strong>The page in your own language.</strong> The Gridfinity Layout Tool offers 16,
+  gridfinitygenerator.com 8 and Meshy 24. Drawerforge is English only.</li>
+  <li><strong>Click latches or a different way of holding a bin.</strong> GridFlock&rsquo;s
+  site offers click latches and thumbscrew holes for baseplates, and Perplexing Labs offers a
+  thumbscrew option on bins and a vase-mode bin.</li>
+  <li><strong>No account, whatever else.</strong> Drawerforge, the Gridfinity Layout Tool and
+  Meshy say you need none, and gridfinitygenerator.com says none is needed to edit and
+  export. Drawerforge runs entirely in your browser and uploads nothing.</li>
+</ul>
+
+<h2 id="sources">Where this comes from</h2>
+
+<p>Everything about another tool was read from that tool&rsquo;s own site or its own
+repository in December 2026. Nothing comes from a third-party listing or a review.</p>
+
+<ul>
+  <li><strong>Gridfinity Layout Tool</strong>:
+  <a href="https://gridfinitylayouttool.com/docs/reference/faq" rel="noopener">its FAQ</a>,
+  <a href="https://gridfinitylayouttool.com/docs/layouts/drawer-setup" rel="noopener">drawer set-up</a>,
+  <a href="https://gridfinitylayouttool.com/docs/baseplates/splitting" rel="noopener">splitting</a>,
+  <a href="https://gridfinitylayouttool.com/docs/settings/settings" rel="noopener">settings</a> and
+  <a href="https://www.gridfinitylayouttool.com/gridfinity-bin-generator" rel="noopener">bin generator</a> pages, and
+  <a href="https://github.com/andymai/gridfinity-layout-tool" rel="noopener">its repository</a>.</li>
+  <li><strong>gridfinitygenerator.com</strong>:
+  <a href="https://gridfinitygenerator.com/" rel="noopener">its home page</a>,
+  <a href="https://gridfinitygenerator.com/llms.txt" rel="noopener">llms.txt</a>,
+  <a href="https://gridfinitygenerator.com/en/changelog" rel="noopener">changelog</a> and
+  <a href="https://gridfinitygenerator.com/en/docs" rel="noopener">docs</a>.</li>
+  <li><strong>Meshy</strong>:
+  <a href="https://www.meshy.ai/3d-tools/gridfinity-generator" rel="noopener">its Gridfinity generator page</a>
+  and its language menu.</li>
+  <li><strong>Perplexing Labs</strong>:
+  <a href="https://gridfinity.perplexinglabs.com/" rel="noopener">its generator</a>, read with its
+  Basic Bin, Baseplate and Vase Mode Bin models open.</li>
+  <li><strong>GridFlock</strong>:
+  <a href="https://gridflock.yawk.at/" rel="noopener">its generator</a> and
+  <a href="https://github.com/yawkat/GridFlock" rel="noopener">its repository</a>.</li>
+</ul>
+
+<p>Tools change, and a page that compares them goes out of date. If something here is
+wrong or has moved on, the <a href="https://github.com/Oliver-Johnson/DrawerForge/issues"
+rel="noopener">issue tracker</a> is the place to say so.</p>
+
+<h2 id="faq">Common questions</h2>
+
+<h3>Why does the table say &ldquo;not stated&rdquo; so often?</h3>
+<p>Because only what a tool&rsquo;s own pages say is used. A tool may well do something its
+pages do not mention, so &ldquo;not stated&rdquo; is not the same as &ldquo;no&rdquo;. Where a
+tool says it does not do something, the table says no.</p>
+
+<h3>Does Drawerforge export STEP files?</h3>
+<p>No. It exports STL and 3MF, including print plates already arranged for your printer&rsquo;s
+bed. If you need STEP to edit a part in CAD, the Gridfinity Layout Tool and
+gridfinitygenerator.com list it without an account, and Perplexing Labs lists it behind a
+sign-in or a 7-day free trial.</p>
+
+<h3>Do I need an account for Drawerforge?</h3>
+<p>No. There is no account, nothing is uploaded and nothing is tracked: the geometry is
+computed in your browser. Your drawers are saved on your own device, and can be exported
+as a file to move to another.</p>
+
+<h3>Can I mix tools?</h3>
+<p>Yes, as long as each follows the published Gridfinity dimensions, because the parts then
+fit each other. A baseplate from one tool takes bins from another.</p>
+
+<p class="cta"><a href="../../">Split a baseplate for your drawer →</a>
+&nbsp;·&nbsp; <a href="../../bins/">Plan a drawer of bins →</a>
+&nbsp;·&nbsp; <a href="../">Back to the guide</a></p>
+
+</article></main>
+
+<footer>
+  <div><b>Drawerforge</b> is free and open. Gridfinity was created by <a href="https://www.youtube.com/c/ZackFreedman" rel="noopener">Zack Freedman</a> (Voidstar Lab) as an open standard — these tools implement the published profiles.</div>
+  <div style="margin-top:10px">Free software under the <a href="https://github.com/Oliver-Johnson/DrawerForge/blob/main/LICENSE" rel="noopener">AGPL</a>, and the models you make with it <a href="https://github.com/Oliver-Johnson/DrawerForge/blob/main/NOTICE" rel="noopener">are yours</a>. <a href="https://github.com/Oliver-Johnson/DrawerForge" rel="noopener">Source code</a>, <a href="https://github.com/Oliver-Johnson/DrawerForge/issues" rel="noopener">issues and feature requests</a> on GitHub. If it saved you time you can <a href="https://ko-fi.com/oliver_johnson" rel="noopener">buy me a coffee</a>.</div>
+  <div class="mono" style="margin-top:8px">All geometry is computed locally in your browser — nothing is uploaded. STL and 3MF output is mm scale.</div>
+</footer>
+<!-- The dismiss control is a sibling of the link, not a child of it: a <button> inside
+     an <a> is interactive content inside a link, which is invalid. It also starts
+     hidden; chrome.js decides when showing it stops being an interruption. -->
+<div id="kofi" class="kofi" hidden><a href="https://ko-fi.com/oliver_johnson" target="_blank" rel="noopener"><span class="cup">☕</span><span><b>Buy me a coffee</b><i>free and open, no ads, no accounts</i></span></a><button type="button" id="kofiX" title="Hide this" aria-label="Hide the tip jar">×</button></div>
+<script>
+/*__CHROME__*/
+</script>
+</body>
+</html>

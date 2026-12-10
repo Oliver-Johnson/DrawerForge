@@ -13,14 +13,15 @@
 const fs = require('fs');
 const path = require('path');
 const G = require('../src/core.js');
-const { SPEC, BIN_DEFAULTS, lipHeight, binHeights } = require('../src/bins/bin.js');
+const { SPEC, BIN_DEFAULTS, lipHeight, binHeights, FINGER, SCREW_FLOOR } = require('../src/bins/bin.js');
 
 const ROOT = path.join(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8').replace(/&nbsp;/g, ' ');
 /* Prose as a reader sees it: no markup, no line wrapping. A sentence that runs across
    two source lines is one sentence to a person, so it has to be one string here too. */
 const text = (p) => read(p).replace(/<[^>]+>/g, '').replace(/\s+/g, ' ');
-const PAGES = ['guide/index.html', 'guide/split/index.html', 'guide/drawer-sizes/index.html'];
+const PAGES = ['guide/index.html', 'guide/split/index.html', 'guide/drawer-sizes/index.html',
+               'guide/bins/index.html', 'guide/compare/index.html'];
 const prose = PAGES.map((p) => [p, read(p)]);
 
 let bad = 0;
@@ -323,7 +324,12 @@ console.log('\nthe bin height table');
    and low lips were removed; the guides mentioned both. */
 console.log('\nno prose describing features that were removed');
 for (const [p, s] of prose) {
-  const ghosts = [/low[- ]profile/i, /low lip/i, /shallow foot/i].filter((re) => re.test(s));
+  /* "Low lip" is also the name of a wall height in the Bins page's wall menus (Full height,
+     Two thirds, Half, Low lip, Open), which exists and which the bins guide lists. What was
+     removed was a low stacking lip. So the menu's own list, word for word, is not read as
+     a mention of the old feature; "low lip" anywhere else still is. */
+  const kept = s.replace('Full height, Two thirds, Half, Low lip or Open', '');
+  const ghosts = [/low[- ]profile/i, /low lip/i, /shallow foot/i].filter((re) => re.test(kept));
   console.log(`  ${p.padEnd(56)}${ghosts.length ? 'MENTIONS A REMOVED FEATURE' : 'clean'}`);
   if (ghosts.length) bad++;
 }
@@ -384,6 +390,150 @@ console.log('\njoint diagrams');
       (missing.length ? `caption lost ${missing.join(', ')}`
        : shown ? 'ok' : 'not on the page'));
     if (missing.length || !shown) bad++;
+  }
+}
+
+/* The bins guide describes controls and quotes the numbers behind them. It is written from
+   the Bins page's own hints, so what can drift is the page: a control renamed, a default
+   changed, a number the hint states changed in one place and not the other. Each is
+   read back out of the template or the engine. The thing to do when one fails is to
+   read what the guide says about that control against the page, not to edit the test. */
+console.log('\nthe bins guide against the Bins page');
+{
+  const g = text('guide/bins/index.html');
+  const tpl = read('src/bins/template.html');
+  const tplText = text('src/bins/template.html');
+  const ui = read('src/bins/ui.js');
+
+  /* Every control the guide names, by the words on the page. Some are labels, some a
+     button's text, some an option in a menu; all of them have to be there to be found. */
+  const CONTROLS = [
+    'Front wall', 'Back wall', 'Left wall', 'Right wall',
+    'Full height', 'Two thirds', 'Half', 'Low lip', 'Open',
+    'Make this a flat tray', 'Dividers (left to right)', 'Dividers (front to back)',
+    'Removable dividers — print them loose', 'Download your bins',
+    'Front scoop (mm)', 'Label shelf (mm)', 'What goes in it (optional)', 'On the shelf',
+    'The note, raised', 'Magnet holes', 'Screw holes', 'Magnet Ø', 'Thickness',
+    'Feet: where the holes go', 'Lid for this bin', 'Stacking lip', 'Checks',
+  ];
+  for (const c of CONTROLS) {
+    const onPage = tplText.includes(c.replace(/&/g, '&'));
+    const inGuide = g.includes(c);
+    console.log(`  ${('control: ' + c).padEnd(56)}` + (onPage && inGuide ? 'ok'
+      : !onPage ? 'WRONG — not on the Bins page any more' : 'WRONG — the guide does not name it'));
+    if (!onPage || !inGuide) bad++;
+  }
+  // the finger slot's boxes are labelled by the wall alone, under one group label
+  const slotOk = tplText.includes('Finger slot:') && g.includes('finger slot') &&
+    ['fingerF', 'fingerB', 'fingerL', 'fingerR'].every((id) => tpl.includes(`id="${id}"`));
+  console.log(`  ${'control: Finger slot (Front, Back, Left, Right)'.padEnd(56)}${slotOk ? 'ok' : 'WRONG — not on the page'}`);
+  if (!slotOk) bad++;
+
+  const num = (what, want, saysRe, got) => {
+    const ok = saysRe.test(g) && got;
+    console.log(`  ${what.padEnd(56)}${ok ? 'ok' : `WRONG — code says ${want}`}`);
+    if (!ok) bad++;
+  };
+  num(`divider plate is ${BIN_DEFAULTS.divT} mm by default`, BIN_DEFAULTS.divT,
+      /1\.6 mm thick by default/, BIN_DEFAULTS.divT === 1.6 && /id="divT"[^>]*value="1\.6"/.test(tpl));
+  num(`slot clearance is ${BIN_DEFAULTS.divClr} mm per side`, BIN_DEFAULTS.divClr,
+      /0\.25 mm per side/, BIN_DEFAULTS.divClr === 0.25 && /id="divClr"[^>]*value="0\.25"/.test(tpl));
+  num('the rattle fix the hint gives is 0.15 mm', 0.15, /tighten the clearance to 0\.15 mm/,
+      /tighten it to 0\.15 if your dividers rattle/.test(tpl));
+  num(`a finger slot is ${FINGER.top} mm across the top`, FINGER.top, /about 20 mm across at the top/, FINGER.top === 20);
+  num('a printed label shelf is suggested at 12 mm', 12, /12 mm\s+suits a printed label/,
+      /12 mm suits a printed label/.test(tpl));
+  num('a raised note gives a bin with no shelf one 12 mm deep', 12, /gets one 12 mm deep/,
+      /labelMode'\)\.value === '1' && !\(parseFloat\(\$\('label'\)\.value\) > 0\)\) \$\('label'\)\.value = 12/.test(ui));
+  num('a scoop is suggested at 8 mm', 8, /8 mm is a good place to start/, /try 8 mm/.test(tpl));
+  num('a note is 28 characters at most', 28, /up to 28 characters/, /id="note"[^>]*maxlength="28"/.test(tpl));
+  num('magnets are 6 × 2 mm to start', '6 × 2', /6 × 2 mm magnets/,
+      /id="magnetD"[^>]*value="6"/.test(tpl) && /id="magnetH"[^>]*value="2"/.test(tpl));
+  num(`a screw raises the floor to ${SCREW_FLOOR} mm`, SCREW_FLOOR, /floor grows to 1\.85 mm/,
+      SCREW_FLOOR === 1.85 && /The floor grows to 1\.85 mm/.test(tpl));
+  num('the shelf has a 45° underside', 45, /45° underside/, /45° underside/.test(tpl));
+  num('dividers are counts of walls: 1 makes 2 compartments', 2,
+      /one divider makes two compartments/, /1 divider makes 2 compartments/.test(tpl));
+
+  const wallOpts = [...tpl.matchAll(/id="edgeF">([\s\S]*?)<\/select>/g)].map((m) => m[1])[0] || '';
+  const wallNames = [...wallOpts.matchAll(/<option value="([\d.]+)">([^<]+)<\/option>/g)].map((m) => `${m[1]}=${m[2]}`);
+  const wantWalls = ['1=Full height', '0.66=Two thirds', '0.5=Half', '0.25=Low lip', '0=Open'];
+  const wallsOk = JSON.stringify(wallNames) === JSON.stringify(wantWalls) &&
+    /Full height, Two thirds, Half, Low lip or Open/.test(g);
+  console.log(`  ${'the five wall heights, in order'.padEnd(56)}${wallsOk ? 'ok' : `WRONG — page has ${wallNames.join(', ')}`}`);
+  if (!wallsOk) bad++;
+
+  /* "Make this a flat tray" is described as all four walls Open and finger slots off. */
+  const trayOk = /for \(const id of \['edgeF', 'edgeB', 'edgeL', 'edgeR'\]\) \$\(id\)\.value = '0'/.test(ui) &&
+    /for \(const id of \['fingerF', 'fingerB', 'fingerL', 'fingerR'\]\) \$\(id\)\.checked = false/.test(ui) &&
+    /sets all four walls to Open and switches off finger\s+slots/.test(g);
+  console.log(`  ${'the flat tray opens all four walls, slots off'.padEnd(56)}${trayOk ? 'ok' : 'WRONG — the button does something else now'}`);
+  if (!trayOk) bad++;
+}
+
+/* The comparison page says what Drawerforge itself does and does not do, and that is the
+   part of it this repository can check. What it says about the other tools comes from their
+   own sites and goes stale on their schedule, not this one's; that is why the page says when
+   it was read and a person re-reads it. What can be tested here is the half that is ours: when
+   Drawerforge gains STEP export, a second language or a cut-out tool, the page is wrong and
+   this says so, rather than the page going on telling readers it lacks one. */
+console.log('\nthe comparison page against Drawerforge itself');
+{
+  const html = read('guide/compare/index.html');
+  const g = text('guide/compare/index.html');
+  const srcFiles = [];
+  const walk = (d) => { for (const f of fs.readdirSync(path.join(ROOT, d), { withFileTypes: true })) {
+    const rel = path.join(d, f.name);
+    if (f.isDirectory()) walk(rel); else if (/\.(js|html)$/.test(f.name)) srcFiles.push(rel); } };
+  walk('src');
+  const mention = (re) => srcFiles.filter((f) => re.test(fs.readFileSync(path.join(ROOT, f), 'utf8')));
+  const verdict = (what, ok, detail) => {
+    console.log(`  ${what.padEnd(56)}${ok ? 'ok' : 'WRONG — ' + detail}`);
+    if (!ok) bad++;
+  };
+
+  // "no STEP": nothing in the sources writes one, and the guide says it does not
+  const step = mention(/ISO-10303|\.stp\b|\.step\b|application\/step/i);
+  verdict('Drawerforge exports no STEP, and the page says so', !step.length && /no STEP/.test(g),
+          step.length ? `${step.join(', ')} mention a STEP file: update the page` : 'the page no longer says it');
+
+  // "STL and 3MF": the README and llms.txt, which the page repeats, say the same
+  verdict('the formats it names are the ones the README names',
+          /STL, 3MF and a ZIP/.test(g) && /STL and 3MF/.test(read('README.md')) && /STL and 3MF/.test(read('llms.txt')),
+          'the page, the README and llms.txt disagree about what is exported');
+
+  // "English only": every page is lang=en and carries no other language's alternate
+  const others = ['index.html', 'bins/index.html', ...PAGES].flatMap((p) => {
+    const h = read(p);
+    return [...h.matchAll(/<link rel="alternate" hreflang="([^"]+)"/g)].map((m) => m[1])
+      .filter((l) => l !== 'en' && l !== 'x-default').concat(/<html lang="en">/.test(h) ? [] : [`${p} is not lang=en`]);
+  });
+  verdict('Drawerforge is English only, and the page says so', !others.length && /English only/.test(g),
+          others.join(', ') || 'the page no longer says it');
+
+  // "no cut-outs shaped like your tools": nothing here imports a shape to cut from
+  const cutout = mention(/\bcut-?outs?\b[^.\n]{0,40}\b(import|trace|scan)|\b(import|trace|scan)\b[^.\n]{0,40}\bcut-?outs?\b/i)
+    .filter((f) => !/guide\//.test(f));
+  verdict('Drawerforge has no tool-shaped cut-outs, and the page says so', !cutout.length && /Cut-outs shaped like your tools/.test(html),
+          cutout.length ? `${cutout.join(', ')} suggest one: update the page` : 'the page no longer says it');
+
+  // the joint types it lists are the ones the baseplate page offers
+  const J = require('../tools/joints.js');
+  verdict('the joints it names are the six the page draws',
+          J.KINDS.length === 6 && /dovetail and puzzle tabs, bowtie and puzzle keys, snap clips, H-clips/.test(g),
+          `the code has ${J.KINDS.join(', ')}`);
+
+  // the table is rectangular, so no cell has slipped under the wrong tool
+  const rows = [...html.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((m) => (m[1].match(/<t[hd]\b/g) || []).length);
+  verdict('every row of the table has a cell for each of the six tools', rows.length >= 8 && rows.every((n) => n === 7),
+          `cells per row: ${rows.join(', ')}`);
+
+  // when it was read, and where each column came from
+  verdict('it says when the other tools were read', /read in December 2026/.test(g) && /as of December 2026/.test(g),
+          'no date');
+  for (const tool of ['Gridfinity Layout Tool', 'gridfinitygenerator.com', 'Meshy', 'Perplexing Labs', 'GridFlock']) {
+    const sec = html.slice(html.indexOf('id="sources"'));
+    verdict(`its sources name ${tool}`, new RegExp('<strong>' + tool.replace(/\./g, '\\.') + '</strong>').test(sec), 'not named');
   }
 }
 

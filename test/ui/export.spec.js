@@ -296,6 +296,8 @@ for (const [name, rel, tool] of [
   ['guide', 'guide/index.html', false],
   ['guide/split', 'guide/split/index.html', false],
   ['guide/drawer-sizes', 'guide/drawer-sizes/index.html', false],
+  ['guide/bins', 'guide/bins/index.html', false],
+  ['guide/compare', 'guide/compare/index.html', false],
 ]) {
   test(`${name} stays legible and tappable at 375 px`, async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 800 });

@@ -169,6 +169,7 @@ for (const tool of TOOLS) {
    list it. It carries no dates on purpose — see tools/seo.js. */
 {
   const xml = seo.sitemap(TOOLS);
+  const listed = TOOLS.filter((t) => !t.unlisted).length;
   const smPath = path.join(ROOT, 'sitemap.xml');
   const current = fs.existsSync(smPath) ? fs.readFileSync(smPath, 'utf8') : '';
   if (checkOnly) {
@@ -176,11 +177,11 @@ for (const tool of TOOLS) {
       console.error('  STALE: sitemap.xml does not match the built pages — run `node build.js`');
       stale++;
     } else {
-      console.log(`  sitemap.xml up to date (${TOOLS.length} urls)`);
+      console.log(`  sitemap.xml up to date (${listed} urls)`);
     }
   } else if (current !== xml) {
     fs.writeFileSync(smPath, xml);
-    console.log(`  wrote sitemap.xml    ${TOOLS.length} urls`);
+    console.log(`  wrote sitemap.xml    ${listed} urls`);
   }
 }
 

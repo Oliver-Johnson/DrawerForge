@@ -38,6 +38,13 @@ const printers = require('./printers.js');
 const app = require('./app.js');
 
 module.exports = function generated(html, G, page) {
+  if (page.unlisted) {
+    /* The 404 page opens at an address of any depth, so a relative link to the icon would
+       ask for a file under that address, which does not exist. It gets the icon by its
+       path from the root, and no link-preview image, manifest or theme colour: it is not
+       shared, installed or indexed. */
+    return html.replace('<!--__SHARE__-->', '<link rel="icon" href="/favicon.svg" type="image/svg+xml">');
+  }
   html = seo.share(html, page.out);     // favicon and link-preview image, every page
   html = app.tags(html, page.out);      // web manifest and theme colour, beside the icons
   html = seo.inject(html);              // FAQ markup, from the page's own questions

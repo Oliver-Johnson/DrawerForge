@@ -109,7 +109,8 @@ const SITE = 'https://drawerforge.co.uk/';
 const urlFor = (out) => SITE + out.replace(/index\.html$/, '');
 
 function sitemap(pages) {
-  const rows = pages.map((p) => {
+  // an unlisted page (the 404 page) is not one a crawler should be sent to
+  const rows = pages.filter((p) => !p.unlisted).map((p) => {
     const loc = urlFor(p.out);
     return '  <url><loc>' + loc + '</loc>' +
       '<changefreq>' + p.changefreq + '</changefreq>' +

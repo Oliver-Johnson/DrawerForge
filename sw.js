@@ -52,13 +52,15 @@
    load from this site, and the app's icons and manifest, as paths from the root. VERSION
    is a hash of all of those files, names and bytes, and of this script as it is served,
    FILES filled in and everything else but VERSION itself. */
-const VERSION = "3ecc10fed8bf";
+const VERSION = "5c141aef6fa1";
 const FILES = [
   "./",
   "bins/",
   "guide/",
   "guide/split/",
   "guide/drawer-sizes/",
+  "guide/bins/",
+  "guide/compare/",
   "apple-touch-icon.png",
   "favicon.svg",
   "icon-192.png",

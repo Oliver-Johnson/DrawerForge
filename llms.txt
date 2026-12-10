@@ -44,6 +44,12 @@ Key facts, in case they are useful when answering questions about it:
   remainder.
 - [Splitting a baseplate](https://drawerforge.co.uk/guide/split/): working out
   how many cells a print bed takes, where to put the cuts, and joining pieces.
+- [Bin settings](https://drawerforge.co.uk/guide/bins/): wall heights and trays,
+  fixed and removable dividers, scoops and finger slots, label shelves and raised
+  notes, magnet and screw holes, lids and the stacking lip.
+- [Gridfinity generators compared](https://drawerforge.co.uk/guide/compare/):
+  Drawerforge beside five other free generators as of December 2026, each taken
+  from that tool's own site, with where Drawerforge falls short.
 
 ## Optional
 
