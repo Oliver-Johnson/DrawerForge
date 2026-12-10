@@ -133,11 +133,28 @@ test('typing a new width over the old keeps the cuts it still has room for', asy
   await arrive(page);
   const original = await design(page);
 
-  // 200 mm is still four columns: every cut fits, though "2" and "20" on the way leave none
-  await typeOver(page, '200');
-  expect(await page.inputValue('#drawerW')).toBe('200');
+  /* 420 mm is ten columns and every cut fits, though "4" and "42" on the way leave none. "42" is
+     the one that matters: a valid width of exactly one cell, which the page does not call "no
+     grid", so only the clamp waiting on typing keeps the cuts through it. */
+  await typeOver(page, '420');
+  expect(await page.inputValue('#drawerW')).toBe('420');
   expect(await cuts(page)).toEqual(CUT_ALL);
-  expect(await design(page)).toBe(original.replace('w=168', 'w=200'));
+  expect(await design(page)).toBe(original.replace('w=168', 'w=420'));
+});
+
+test('a Manual split chosen while the width is blank starts from what the page showed', async ({ page }) => {
+  await H.forgetSaved(page);
+  await H.openPlates(page, H.PLATES_URL + '#w=420&d=126');
+  expect(await cuts(page), 'Balanced splits ten columns in two').toEqual([[], [[5]]]);
+
+  await page.locator('#drawerW').fill('');
+  await page.locator('#drawerW').press('Tab');
+  await page.click('#splitSeg button[data-v="manual"]');
+  expect(await cuts(page), 'a one-column grid has nothing to cut').toEqual([[], [[]]]);
+  // nothing was stored to hold, so the Manual split is what was on screen, not the Balanced one after it
+  await typeOver(page, '420');
+  expect(await cuts(page)).toEqual([[], [[]]]);
+  expect(await design(page)).toContain('sp=manual&');
 });
 
 test('a width settled on a grid with less room drops the cuts that no longer fit', async ({ page }) => {

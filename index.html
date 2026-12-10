@@ -9788,9 +9788,12 @@ function recomputeLayout(ev) {
      asked for, and "30" typed for "300" is the same slip as a blank. The layout is
      computed from the stored cuts whatever they are (computeLayout drops the ones outside
      its grid), so holding them costs nothing on screen, and the link carries what the
-     layout shows (descriptor). */
-  if (state.splitMode === 'manual' && !(ev && ev.type === 'input') &&
-      !GRID_FIELDS.some((id) => fieldErrors.has(id)) && !noGridText()) {
+     layout shows (descriptor). With none stored yet — Manual picked from another split —
+     there is nothing to hold, and they are taken from the layout the page shows, as ever:
+     left null through a blank width, the Balanced fallback would be taken at the grid that
+     came back instead of what was on screen when Manual was picked. */
+  if (state.splitMode === 'manual' && (state.rowCuts == null ||
+      (!(ev && ev.type === 'input') && !GRID_FIELDS.some((id) => fieldErrors.has(id)) && !noGridText()))) {
     state.rowCuts = layout.rowCuts.slice();
     state.colCuts = layout.colCuts.map(c => c.slice());
   }
