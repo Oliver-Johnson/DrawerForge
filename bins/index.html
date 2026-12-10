@@ -1675,6 +1675,10 @@ body.binfocus.focuscarve .stagetop{grid-template-columns:auto minmax(340px,1fr)}
 <footer>
   <div><b>Drawerforge</b> is free and open. Gridfinity was created by <a href="https://www.youtube.com/c/ZackFreedman" rel="noopener">Zack Freedman</a> (Voidstar Lab) as an open standard — these bins follow the published spec, so they fit any spec baseplate.</div>
   <div style="margin-top:10px">Free software under the <a href="https://github.com/Oliver-Johnson/DrawerForge/blob/main/LICENSE" rel="noopener">AGPL</a>, and the models you make with it <a href="https://github.com/Oliver-Johnson/DrawerForge/blob/main/NOTICE" rel="noopener">are yours</a>. <a href="https://github.com/Oliver-Johnson/DrawerForge" rel="noopener">Source code</a>, <a href="https://github.com/Oliver-Johnson/DrawerForge/issues" rel="noopener">issues and feature requests</a> on GitHub. If it saved you time you can <a href="https://ko-fi.com/oliver_johnson" rel="noopener">buy me a coffee</a>.</div>
+  <!-- Two links to the one bug form, and the reporter picks what goes with it: chrome.js fills
+       the first one's layout and browser fields when it is used, and never touches the second,
+       which is the plain form even with no script. The sentence says what the first carries. -->
+  <div id="reportBox" style="margin-top:10px">Something wrong with this design? <a id="reportLink" href="https://github.com/Oliver-Johnson/DrawerForge/issues/new?template=bug_report.yml" rel="noopener noreferrer">Report with technical information</a> or <a id="reportPlain" href="https://github.com/Oliver-Johnson/DrawerForge/issues/new?template=bug_report.yml" rel="noopener noreferrer">report without technical information</a>. The technical information is this page's layout link, which holds your drawer size, your bins and any notes you typed on them, and what your browser says about itself: usually its name and version and your operating system, and in some phone apps your phone model and language. Following the first link sends those to GitHub as part of its address, before you press Submit there; the second sends nothing from this page. Either way you read the form, which shows what was filled in, and send it yourself.</div>
   <!-- The header's privacy line, word for word: after the first visit the header leaves it
        out, so this is where it stays said. -->
   <div class="mono privacy" style="margin-top:8px">Runs entirely in your browser — nothing is uploaded, no account, no tracking. Your layout is kept on this device so you can come back to it. All geometry is computed locally; STL output is mm scale.</div>
@@ -1928,6 +1932,128 @@ class BspNode {
    instrument, not a correctness one, and it was choosing the worse number. */
 const VTOL = 2e-3;
 
+/* The faces healCsgSeams fanned from their average, each on the triangles it fanned it
+   into (`fan`), so that a cut can be taken again on a solid with those faces whole
+   (unfanned). Every repair keeps it, for a retry that is wanted about once in a hundred
+   designs, so it has to cost next to nothing: a WeakMap beside the polygons made every
+   plate build about 10% slower, and a field on the triangle is within the noise
+   (docs/ENGINE.md). Nothing copies a polygon but by naming its verts and plane, so only
+   the triangles a repair handed back, as it handed them back, carry one.
+ *
+   Why a cut would want them whole. A face a couple of microns wide, left where a plane
+   crossed a facet just past VTOL from its corner, is fanned from its average, and every
+   spoke of the fan runs within a couple of microns of the face's sides. A later cut whose
+   plane crosses the fan near that average crosses two spokes about a micron apart, the
+   weld makes one point of the crossings and the face's corner beside them, and a triangle
+   of the fan turns over: a fold that every nudge in x and y leaves, since a horizontal
+   plane does not move with them (#95: a screw's counterbore flat 2.6 microns from a
+   boss's arc corner, under a wall key's recess ceiling at 45.3 mm; a puzzle key's lobe
+   3.1 microns from the socket's corner facet, under the rim's box (#83) at 39.13 mm).
+   Whole, the face is a strip the plane crosses on its two long sides, 2.6 or 3.1 microns
+   apart, and nothing is welded.
+ *
+   But a face put back whole is the face that was fanned because it has a straight run,
+   and the cut taken again leaves most of them untouched. A face the cut does not touch,
+   and a piece of one it splits, comes out of healCsgSeams as clean, whole, and
+   polysToTriangles fans it from its first corner, where the straight run makes triangles
+   with no area ("back to polygons" in healCsgSeams says why). float32 gives those a
+   direction, so the file a user downloads read back with folds where the mesh had none:
+   132, 73 and 95 at #89's 39.5 and 42.5 mm and #95's 45.3 mm, against none on main. So
+   each face put back whole gets a plane of its own, in WHOLE, and every split carries it
+   to the pieces (splitPolygon); healCsgSeams counts any face on such a plane as mended,
+   and lays it out as it lays out any other: an untouched face fanned from its average
+   again, the same triangles it had, and a piece of one fanned or laid out by the rules
+   there. */
+const WHOLE = new WeakSet();
+let wholeMade = false;   // nothing is in WHOLE yet: the weld need not ask (see healCsgSeams)
+// a solid with every face its repair fanned put back as the one face, where all its
+// triangles are still there as they were handed back, each on a plane of its own (WHOLE)
+function unfanned(polys) {
+  const have = new Map();
+  for (const p of polys) {
+    const f = p.fan;
+    if (f) have.set(f, (have.get(f) || 0) + 1);
+  }
+  if (!have.size) return polys;
+  const out = [], done = new Set();
+  for (const p of polys) {
+    const f = p.fan;
+    if (!f || have.get(f) !== f.n) out.push(p);
+    else if (!done.has(f)) {
+      done.add(f);
+      const plane = { n: f.plane.n, w: f.plane.w };
+      WHOLE.add(plane); wholeMade = true;
+      out.push({ verts: f.verts, plane });
+    }
+  }
+  return out;
+}
+/* A solid with every face whose corners stand further off its plane than the weld reaches
+   (VTOL) given the plane through its corners instead (Newell's normal, through their
+   average), where that plane is within a few degrees of the one it had. healCsgSeams lets
+   a mended face keep its parent's plane while the weld moves its corners (see BspNode),
+   and a later cut reads the two apart: it splits the face where its corners put it, and
+   clips its own walls where the face's plane says it is, so the seam between them can
+   open where they stand more than VTOL apart. For a last cut that comes out open (see
+   buildPiece's rim box). */
+function replaned(polys) {
+  let moved = false;
+  const out = polys.map((p) => {
+    const vs = p.verts, { n, w } = p.plane;
+    if (!vs.some((v) => Math.abs(V.dot(n, v) - w) > VTOL)) return p;
+    const m = [0, 0, 0], c = [0, 0, 0];
+    for (let i = 0; i < vs.length; i++) {
+      const a = vs[i], b = vs[(i + 1) % vs.length];
+      m[0] += (a[1] - b[1]) * (a[2] + b[2]); m[1] += (a[2] - b[2]) * (a[0] + b[0]); m[2] += (a[0] - b[0]) * (a[1] + b[1]);
+      c[0] += a[0] / vs.length; c[1] += a[1] / vs.length; c[2] += a[2] / vs.length;
+    }
+    const l = V.len(m);
+    if (l < 1e-9 || V.dot(m, n) < 0.99 * l) return p;
+    moved = true;
+    const u = V.scale(m, 1 / l);
+    return { verts: vs, plane: { n: u, w: V.dot(u, c) } };
+  });
+  return moved ? out : polys;
+}
+/* Coplanar folds, as test/orientation.js counts them: an edge, its ends to a thousandth,
+   used by exactly two triangles that lie back to back. For a last cut to ask of itself
+   whether the piece would keep one (see refold in buildPiece). With `written`, of the
+   triangles as stlBinary writes them, every corner in float32: what a slicer reads. */
+function foldsIn(polys, written) {
+  const key = (v) => Math.round(v[0] * 1000) + ',' + Math.round(v[1] * 1000) + ',' + Math.round(v[2] * 1000);
+  const f32 = (v) => [Math.fround(v[0]), Math.fround(v[1]), Math.fround(v[2])];
+  const at = new Map();
+  for (const p of polys) {
+    const vs = written ? p.verts.map(f32) : p.verts;
+    for (let i = 2; i < vs.length; i++) {
+      const t = [vs[0], vs[i - 1], vs[i]];
+      const x = V.cross(V.sub(t[1], t[0]), V.sub(t[2], t[0])), l = Math.sqrt(V.dot(x, x));
+      const u = l < 1e-12 ? null : V.scale(x, 1 / l);
+      for (let e = 0; e < 3; e++) {
+        const a = key(t[e]), b = key(t[(e + 1) % 3]), k = a < b ? a + '|' + b : b + '|' + a;
+        const l2 = at.get(k);
+        if (l2) l2.push(u); else at.set(k, [u]);
+      }
+    }
+  }
+  let n = 0;
+  for (const l of at.values()) if (l.length === 2 && l[0] && l[1] && V.dot(l[0], l[1]) < -0.999999) n++;
+  return n;
+}
+/* The triangles polysToTriangles makes with no area to speak of (healCsgSeams' sound
+   test, 1e-9): a face with a straight run fanned from a corner on it. "Back to polygons"
+   in healCsgSeams keeps them out of what it hands back; a last cut taken again (refold)
+   asks it of itself too. */
+function flatIn(polys) {
+  let n = 0;
+  for (const p of polys) {
+    const vs = p.verts;
+    for (let i = 2; i < vs.length; i++)
+      if (V.len(V.cross(V.sub(vs[i - 1], vs[0]), V.sub(vs[i], vs[0]))) < 1e-9) n++;
+  }
+  return n;
+}
+
 function healCsgSeams(polys, again) {
   if (!polys.length) return polys;
 
@@ -2015,7 +2141,7 @@ function healCsgSeams(polys, again) {
         if (a !== b) keep.push(a);
       }
       if (keep.length < 3 || retraced(keep)) continue;
-      nf.push(keep); np.push(planes[fi]); dirty.push(moved || keep.length !== f.length);
+      nf.push(keep); np.push(planes[fi]); dirty.push(moved || keep.length !== f.length || (wholeMade && WHOLE.has(planes[fi])));
     }
     faces = nf; planes = np;
   }
@@ -2322,6 +2448,39 @@ function healCsgSeams(polys, again) {
       }
     const c = [0, 0, 0];
     if (flat) for (const v of vs) { c[0] += v[0]/n; c[1] += v[1]/n; c[2] += v[2]/n; }
+    /* Nothing but a straight run to checkManifold, too: a face whose average lands in the
+       same thousandth as one of its corners, which is what a line face does and what the
+       rule above is for, though its corners stand a hair off one line. Fanned, the spoke to
+       that corner is an edge from a point to itself, and the spokes either side of it are
+       the face's own sides a second time. A wall bowtie put in from above at 37.5 mm with a
+       7.8 mm magnet (#89): where the socket's cone crosses the cup's wall, the weld left a
+       sliver of four corners within a micron of one line, its average 0.58 microns from
+       one of them, and the piece had two edges used four times and one wound the same way
+       twice. Fanned so, a face always leaves an edge from a point to itself in what this
+       repair hands back, so only a face that would have done that goes out as it is now
+       (a later cut could weld it away; the sweep in docs/ENGINE.md found none that did).
+         As it is, though, polysToTriangles fans it from its first corner, and where that
+       corner is on the straight run the fan has triangles with no area: nothing to the
+       mesh's counts, but float32 gives each a direction, and the file reads back folded. A
+       face like this is not a line, only near one, and its corners off the run have a fan
+       with area. A 6 x 2 magnet from beneath over a 3 mm hole with a 3.909 mm head 2.598
+       deep, at 42 mm with corner pockets (#95, its cutter unioned again; see
+       fastenerCutter): the counterbore's walls, 2 microns tall under the boss's top, each
+       came out a face of nine corners, seven on the top's line, and its file read back
+       with 45 folds. So the face goes out from the first corner whose fan is sound, as
+       "back to polygons" above says, with no diagonal between two corners in one
+       thousandth; from its first, as before, where none is. That design is the engine's
+       only: over corner pockets the page caps a head's depth at 2.4 (mountLimits). No
+       design the page takes is known to need this, but it keeps the rule above from
+       writing a triangle with no area unless no corner has a sound fan, and it costs
+       nothing where the rule does not fire (docs/ENGINE.md; the audit holds the engine's
+       design to it). */
+    let onCorner = false;
+    if (flat && !line) {
+      const x = Math.round(c[0] * 1000), y = Math.round(c[1] * 1000), z = Math.round(c[2] * 1000);
+      if (vs.some((v) => Math.round(v[0] * 1000) === x && Math.round(v[1] * 1000) === y &&
+                         Math.round(v[2] * 1000) === z)) line = onCorner = true;
+    }
     // does the plain fan lay a triangle back to back with the face?
     const folds = () => {
       const nn = planes[fi].n;
@@ -2359,12 +2518,25 @@ function healCsgSeams(polys, again) {
       turned++;
     } else if (dirty[fi] && (n === 3 ? folds() : twists())) turned++;
     if (!flat || line) {
-      out.push({ verts: vs, plane: planes[fi] });
-      if (dirty[fi]) mended.push({ ids: f, vs });
+      let k = 0;
+      if (onCorner) {   // the first corner with a sound fan (see the line rule above)
+        const key = (v) => Math.round(v[0] * 1000) + ',' + Math.round(v[1] * 1000) + ',' + Math.round(v[2] * 1000);
+        const apart = (t) => t.every((e) => key(vs[e[0]]) !== key(vs[e[2]]));
+        for (; k < n; k++) {
+          const t = [];
+          for (let i = 2; i < n; i++) t.push([k, (k + i - 1) % n, (k + i) % n]);
+          if (sound(f, vs, t, planes[fi].n) && apart(t)) break;
+        }
+        if (k === n) k = 0;
+      }
+      const g = k ? f.slice(k).concat(f.slice(0, k)) : f, ws = k ? vs.slice(k).concat(vs.slice(0, k)) : vs;
+      out.push({ verts: ws, plane: planes[fi] });
+      if (dirty[fi]) mended.push({ ids: g, vs: ws });
       continue;
     }
+    const whole = { verts: vs, plane: planes[fi], n };   // for unfanned
     for (let i = 0; i < n; i++) {
-      out.push({ verts: [c, vs[i], vs[(i + 1) % n]], plane: planes[fi] });
+      out.push({ verts: [c, vs[i], vs[(i + 1) % n]], plane: planes[fi], fan: whole });
       mended.push({ ids: [-1, f[i], f[(i + 1) % n]], vs: [c, vs[i], vs[(i + 1) % n]] });
     }
   }
@@ -2918,10 +3090,28 @@ const MOUNT_BORE = {
  *
  * Built at the origin so the caller can move one copy to all four corners of every cell
  * instead of unioning 252 times for a drawer-sized plate.
+ *
+ * The union is a cut like any other, and can come out open; then every pocket cut with it
+ * is open in the same place, and no retry of the cell's cut can close it (#95). Unioning
+ * the magnet's pocket with the counterbore and then the shank, the BSP carries each bore's
+ * flats across the pocket's roof as lines, and three can nearly meet there: a 6 x 2 magnet
+ * from beneath over a 3 mm hole with a 3.909 mm head 3 deep, at 42 mm, has a flat of the
+ * counterbore and two flats of the shank 120 degrees apart (which meet at r = 3, the
+ * hole's size, just inside the pocket's flat) crossing in a triangle 2.5 by 12 microns.
+ * The weld makes one point of two of its corners, 2.17 microns off the third line, just
+ * past VTOL, and a sliver of roof 40 microns long goes: 3 open edges a site, 12 a cell,
+ * with every try the cell's cut has. So a union that comes out open is taken again with
+ * the screw's two bores unioned first and then the magnet's pocket, the same solid by
+ * other trees, and kept if that comes out closed with nothing turned over (four of six other
+ * orders of the three bores close that one). A union that comes out closed is the one it always
+ * was, so every design whose cutters close builds as before. In dense scans round that
+ * design (heads every 0.001 mm under five holes, holes, magnets, depths) 1,871 cutters
+ * came out open, all with the counterbore past the pocket's roof, and all close so; 40,000
+ * random cutters had none open.
  */
 function fastenerCutter(cfg, magZ0, magZ1, shankTop) {
-  let cut = null;
-  const add = (c) => { cut = cut ? csgUnion(cut, c) : c; };
+  const parts = [];   // the bores, in the order they are unioned
+  const add = (c) => parts.push(c);
   // each bore as MOUNT_BORE shapes it
   const { magnet, head, hole } = MOUNT_BORE;
   const magnetR = magnet.r(cfg.magnetD);
@@ -2951,7 +3141,12 @@ function fastenerCutter(cfg, magZ0, magZ1, shankTop) {
     // on one of its flats (#74)
     add(turned(cylinder(0, 0, hole.r(cfg.screwHoleD), -0.5, shankTop, hole.sides), t));
   }
-  return cut;
+  const cut = parts.reduce((a, b) => csgUnion(a, b));
+  if (!cut.open || parts.length < 3) return cut;
+  // open: the screw's two bores first, then the magnet's pocket (see above)
+  let again;
+  try { again = csgUnion(parts[0], csgUnion(parts[1], parts[2])); } catch (e) { return cut; }
+  return again.open || again.turned ? cut : again;
 }
 /* Slide a cutter sideways. Unlike transformPolys, which is for export and leaves the
    plane alone because nothing downstream of it reads one, this has to carry the plane
@@ -5513,6 +5708,36 @@ function buildPiece(cfg, layout, piece, onStatus) {
     }
     return first;
   };
+  /* A shell's last cut that still has a face turned over after cutAgain, and would keep a
+     fold in the finished piece (laid out as unfoldFinished lays it, counted as
+     test/orientation.js counts it), taken once more as cutAgain takes it, on the solid
+     with the faces its own repair fanned from their average put back whole (unfanned,
+     beside healCsgSeams). Kept if that comes out closed with nothing turned over and no
+     fold, and if the file would be no worse for it: no more folds once its corners are
+     float32, as stlBinary writes them, and no more triangles with no area, than `r` has
+     (foldsIn, flatIn). Otherwise `r` stands. The mesh alone passed a retried cut that
+     left faces with a straight run whole, which read back from the file with up to 132
+     folds (see unfanned). The fan is what folds in the two #95 designs this is for:
+     a strip a couple of microns wide, crossed near its average by a horizontal plane of
+     the last cut, which none of cutAgain's tries moves. It is a different tree as well, so
+     it also redraws the lottery a cup put in from above draws in the socket's cone, where
+     the cell's own planes meet on the cup's wall (#89 at 39.5 and 42.5 mm, a puzzle key at
+     loose tolerance). Only on a last cut, the boss's joint, the rim's box and the housing
+     put in from above, since a fold in a shell that is cut again need not last; and only
+     where the fold would last, since a turned face that unfoldFinished lays out leaves the
+     finished piece as it was, and so its bytes. */
+  const refold = (solid, cut, r) => {
+    if (!r.turned) return r;
+    const was = unfoldFinished(clampZ(r, 0));
+    if (!foldsIn(was)) return r;
+    const whole = unfanned(solid);
+    if (whole === solid) return r;
+    let again;
+    try { again = cutAgain(whole, cut, csgSubtract(whole, cut)); } catch (e) { return r; }
+    if (again.open || again.turned) return r;
+    const now = unfoldFinished(clampZ(again, 0));
+    return foldsIn(now) || foldsIn(now, true) > foldsIn(was, true) || flatIn(now) > flatIn(was) ? r : again;
+  };
   /* Two cells' regions overlap by a BLOAT, and a joint's cutter on the line between them (a
    * key on a cell junction, say) is cut out of both. A batch's BSP splits each cutter's
    * faces along the other cutters' planes, the same way in both cells, so where a split
@@ -5953,7 +6178,9 @@ function buildPiece(cfg, layout, piece, onStatus) {
            49 were cut again for it, 47 came out other bytes, 4 that folded build closed
            (the 8.798 head MOUNT_BORE names among them), none came out worse, and building
            them all took 1.5% longer. Without screws nothing is cut again for it, and those
-           designs build main's bytes, as they did. */
+           designs build main's bytes, as they did. A cell these leave open is cut once
+           more, its pockets moved along the other diagonal, but only after the refans
+           below (see buildPiece's cell loop). */
         const folded = cfg.screws && !next.open && next.turned;
         if (next.open && next.open <= 24 || folded) {
           const n4 = cut.length / 4;   // fasteners() lays the four sites' cutters one after another
@@ -6049,6 +6276,26 @@ function buildPiece(cfg, layout, piece, onStatus) {
           region = again;
         else base = first;
       }
+      /* Still open: the pockets moved along the other diagonal. fastenerCut's two nudges
+         both go along (1, 1), and a plane that runs along that diagonal is not moved off by
+         either. A snap key in the floor at 35.52 mm with a 1 mm magnet (#95), its recess
+         cut before the pockets, has a side whose plane, carried across the cell, crosses a
+         pocket's wall 4.8 microns from its corner and runs within 2 degrees of the
+         diagonal. On the bottom face the pocket's corner came out 2.05 microns off the edge
+         it belongs in, just past VTOL, and 3 edges were open whichever way the cut was
+         taken; it is no fan spoke, so the refan above does not reach it either. Moved along
+         the other diagonal the pocket stands 2.4 microns nearer or further from that plane,
+         and closes. So a cell still open here is cut with its pockets moved so, as settle
+         moves them (pocketTries), one way and then the other, and kept if it comes out
+         closed with nothing turned over; the cell then keeps that move when it is cut
+         again. Only after the refans, so a cell they close is built as they build it, and
+         every design that builds closed builds the same bytes. */
+      if (region.open && cuts.fastener.length)
+        for (const k of [3, 4]) {   // pocketTries: (NUDGE, -NUDGE), then (-NUDGE, NUDGE)
+          let again = null;
+          try { again = cutCell(null, k); } catch (e) { continue; }
+          if (again && !again.open && !again.turned) { region = again; cell.pocket = k; break; }
+        }
       if (cuts.notch.length || cuts.key.length || cuts.puzzle.length) {
         const beside = jointCells.filter((c) => c.box[0] < x1 && x0 < c.box[2] &&
                                                 c.box[1] < y1 && y0 < c.box[3]);
@@ -6453,6 +6700,7 @@ function buildPiece(cfg, layout, piece, onStatus) {
               } catch (e) { continue; }   // the first cut stands
               if (!again.open && !again.turned) boss = again;
             }
+            boss = refold(solid, cut, boss);   // the cut as first taken, if it is still turned
           }
           return boss;
         }, ks, fastener));
@@ -6534,7 +6782,32 @@ function buildPiece(cfg, layout, piece, onStatus) {
           const y0 = cyr - sy*2*BLOAT, y1 = cyr - sy*(bossW - 2*BLOAT);
           return extrudePoly([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], -0.5, rimTop);
         }));
-        shells[k] = cutAgain(shells[k], cut, csgSubtract(shells[k], cut));
+        const solid = shells[k];
+        shells[k] = cutAgain(solid, cut, csgSubtract(solid, cut));
+        // the rim's last cut, unless a housing put in from above is cut from it next
+        if (keyKind === 'recess') shells[k] = refold(solid, cut, shells[k]);
+        /* Still open: the cut once more, on the cell with every face the weld moved off its
+           plane put back on one (replaned). The rim's wall along a cell's edge is one face
+           from a corner arc's last point to the next arc, leaning 0.15 degrees, and a wall
+           puzzle key's recess, cut from the cell before, carries its planes across the
+           cell to that corner, where the weld moved the wall's lower corner 3.2 microns
+           off the wall's plane. The face keeps its plane (see BspNode), so the box's side
+           at 12.4 mm was clipped where the plane put the wall, and the wall split where
+           its corners put it, 2.3 microns apart, just past VTOL: 4 open edges up the box's
+           side, from 0.7 to 2.25 mm, at 37.85 mm with screws (#95), with every try
+           cutAgain has, since they move the box and not the wall. On planes through their
+           corners the two meet. Kept if it comes out closed with nothing turned over, or
+           with a face turned over that the finished piece lays out with no fold (foldsIn,
+           as refold asks): under a counterbore 1 to 1.2 mm deep the box's top is lower, and
+           the cut closes with one face turned over, which unfoldFinished lays out. Only a
+           last cut that comes out open is taken again, so a rim that comes out closed is
+           built as before. */
+        if (keyKind === 'recess' && shells[k].open) {
+          const flat = replaned(solid);
+          let again = null;
+          if (flat !== solid) try { again = cutAgain(flat, cut, csgSubtract(flat, cut)); } catch (e) { /* the cut stands */ }
+          if (again && !again.open && (!again.turned || !foldsIn(unfoldFinished(clampZ(again, 0))))) shells[k] = again;
+        }
       }
     }
   }
@@ -6588,7 +6861,7 @@ function buildPiece(cfg, layout, piece, onStatus) {
       const own = [b[0], b[1], b[3], b[4]];
       const beside = cutCells.filter((c) => c.box[0] < own[2] && own[0] < c.box[2] &&
                                             c.box[1] < own[3] && own[1] < c.box[3]);
-      let solid = shells[i], r = cutAgain(solid, cut, csgSubtract(solid, cut));
+      let solid = shells[i], r = refold(solid, cut, cutAgain(solid, cut, csgSubtract(solid, cut)));
       /* A whole cell whose housing still comes out open after every way cutAgain takes it
          has its mounting pockets cut again, the ways settle cuts them again (pocketTries:
          moved 1.7 microns one way along a diagonal or the other, turned a 28th of a turn,
@@ -10157,12 +10430,12 @@ const BIN_DEFAULTS = {
  * own height — printable without support.
  */
 function scoopPrism(G, hwI, hdI, floorZ, r, segs) {
-  const y0 = -hdI, prof = [[y0, floorZ], [y0 + r, floorZ]];
+  const y0 = -hdI, prof = [[y0, floorZ], [y0 + r, floorZ]], from = pieceFrom(floorZ, floorZ - BLOAT);
   for (let k = 1; k <= segs; k++) {                 // arc from floor up to the wall
     const a = (k / segs) * Math.PI / 2;
     prof.push([y0 + r - r * Math.sin(a), floorZ + r - r * Math.cos(a)]);
   }
-  prof.push([y0 - BLOAT, floorZ + r], [y0 - BLOAT, floorZ - BLOAT], [y0, floorZ - BLOAT]);
+  prof.push([y0 - BLOAT, floorZ + r], [y0 - BLOAT, from], [y0, from]);
   return G.profilePrism(prof, -hwI - BLOAT, hwI + BLOAT, (u, v) => [v, u]);
 }
 /* The shelf with its top at `top`: H, or lower with a note raised on it (noteOnShelf).
@@ -10305,13 +10578,13 @@ function cavityRing(hwI, hdI, wall, n, grow = BLOAT) {
                    [[], [], [], []]);
 }
 function scoopRounded(G, hwI, hdI, wall, floorZ, r, segs, n) {
-  const y0 = -hdI, prof = [];
+  const y0 = -hdI, prof = [], from = pieceFrom(floorZ, floorZ - BLOAT / 2);
   for (let k = segs; k >= 0; k--) {                 // the same arc, from the wall down
     const a = (k / segs) * Math.PI / 2;
     prof.push([y0 + r - r * Math.sin(a), floorZ + r - r * Math.cos(a)]);
   }
   return bandSolid(G, cavityRing(hwI, hdI, wall, n), -Infinity, y0 + r,
-                   prof.map(([y]) => y), piecewise(prof), () => floorZ - BLOAT / 2);
+                   prof.map(([y]) => y), piecewise(prof), () => from);
 }
 /* `xs`, when given, is the piece [x0, x1] of a notched shelf, as labelPrism's, null at an
    end that runs into the side wall. Cut from the outline and thinned along the cuts as a
@@ -10470,19 +10743,35 @@ const lipHeight = (lipMin) => 2.6 + (1.90 - lipMin);   // 3.95 at the default
    it leaves 128 boundary edges. Only a floor thinner than 0.1 mm ever hits that clamp.
    The clamp keeps the slab's top clear of the feet, not what starts under the floor: a
    carved bin's wall panels start a BLOAT below it, which for any floor of 0.1 or less is
-   the feet's top, so they are held at WALLS_FROM like a rectangle's wall ring.
+   the feet's top, so they are held at WALLS_FROM like a rectangle's wall ring, and what
+   stands on a rectangle's floor is held over it (PIECES_FROM).
    A function of its own because the page quotes it: the inside depth shown beside the
    height field is measured from here, and a second copy of this sum in the UI would be
    a number that drifts from the bin the day the floor changes. The floor is the one the
    bin is built with, which screw holes in the feet raise: see builtFloorT. */
 const floorTop = (c) => SPEC.footH + Math.max(builtFloorT(c), 2 * BLOAT);
-/* The lowest a wall may start: 1.4 BLOAT over the top of the feet's profile at footH, which
-   is 0.02 mm over the caps their overlap ends in at footH + BLOAT, and 0.08 under the top of
-   the thinnest slab at footH + 3 BLOAT, so a wall starting here is still buried in it. A
-   wall that starts on the feet's top ring or on their caps lies face to face with them.
-   A rectangle's wall ring (zBase in buildBin) and a carved bin's panels (wallProfile in
-   carvedBody) both start no lower than this, so it is one number, not two copies. */
+/* The lowest a wall, or anything standing on a bin's floor, may start: 1.4 BLOAT over the
+   top of the feet's profile at footH, which is 0.02 mm over the caps their overlap ends in
+   at footH + BLOAT, and 0.08 under the top of the thinnest slab at footH + 3 BLOAT, so a
+   wall starting here is still buried in it. A wall that starts on the feet's top ring or on
+   their caps lies face to face with them. A rectangle's wall ring (zBase in buildBin) and a
+   carved bin's panels (wallProfile in carvedBody) both start no lower than this, so it is
+   one number, not two copies, and what stands on a rectangle's floor starts over it. */
 const WALLS_FROM = SPEC.footH + 1.4 * BLOAT;
+/* What stands on a rectangle's floor (its fixed dividers, a removable one's rails, the
+   scoop and the block of holes across the floor) starts a little under the floor, buried
+   in the slab: a BLOAT, or half of one for the scoop over the cavity's rounded outline.
+   Under a floor of 0.1 mm or less a BLOAT under it is the feet's caps, and those pieces lay
+   on them face to face. They also reach a BLOAT into the walls, where the wall ring starts
+   at WALLS_FROM, so they must keep off that plane too: half a BLOAT under such a floor is 5
+   microns over it, and a floor of 0.119 put the rest a micron under it. So under any floor
+   thinner than 0.12 none of them starts lower than this: 0.01 mm over the ring's start, and
+   0.02 under the thinnest floor, footH + 2 BLOAT, where an open wall's top and the foot of
+   the scoop's curve are, so still 0.07 into the thinnest slab. From 0.12 up they start where
+   they always did, never under WALLS_FROM (at exactly 0.12, a BLOAT under the floor is
+   WALLS_FROM itself, as it always was), and are built byte for byte as before. */
+const PIECES_FROM = SPEC.footH + 1.6 * BLOAT;
+const pieceFrom = (floorZ, z) => (floorZ - BLOAT < WALLS_FROM ? Math.max(z, PIECES_FROM) : z);
 /* A floor that reaches within 0.2 mm of the top leaves no cavity worth the name, so
    buildBin builds that bin as one block, the same as one asked to be solid. */
 const builtSolid = (c) => c.solid || floorTop(c) >= c.hUnits * SPEC.unitH - 0.2;
@@ -11999,8 +12288,8 @@ function tileLoops(tile, hole, cx, cy) {
   };
   return { outer: angs.map((a) => hit(tile, a)), inner: angs.map((a) => hit(hole, a)) };
 }
-/* The block, one tile per hole of a holeLayout, from a BLOAT under the floor slab's top
-   to the block's top, added to `polys` one by one: a big tray is hundreds of thousands
+/* The block, one tile per hole of a holeLayout, from under the floor (pieceFrom) to the
+   block's top, added to `polys` one by one: a big tray is hundreds of thousands
    of polygons, past what a spread into push() can pass as arguments (a 7 x 7 tray of AAA
    holes threw).
    Each tile reaches past halfway to its neighbours, and out past the cavity's outline,
@@ -12013,6 +12302,7 @@ function tileLoops(tile, hole, cx, cy) {
    the nearest is 0.02 mm off it. */
 function holeTiles(G, c, h, iw, id, polys) {
   const rc = Math.max(0.4, SPEC.r - c.wall), BL = [BLOAT, 0.6 * BLOAT];
+  const from = pieceFrom(floorTop(c), h.floor - 2 * BLOAT);
   // points on the corner arcs only: see the block comment for why not on the straights
   const cav = BL.map((b) => roundRect(iw + b, id + b, rc + b, c.arcSegs || 12, [[], [], [], []]));
   // a tile's span: halfway to the next centre and its overlap past it, the cavity at the ends
@@ -12027,7 +12317,7 @@ function holeTiles(G, c, h, iw, id, polys) {
     if (y0 !== null) tile = clipHalf(tile, 0, -1, -y0);
     if (y1 !== null) tile = clipHalf(tile, 0, 1, y1);
     const { outer, inner } = tileLoops(tile, h.shape.pts.map(([x, y]) => [x + cx, y + cy]), cx, cy);
-    for (const p of wallRing(G, outer, inner, h.floor - 2 * BLOAT, h.top)) polys.push(p);
+    for (const p of wallRing(G, outer, inner, from, h.top)) polys.push(p);
   }));
   return polys;
 }
@@ -13413,9 +13703,10 @@ function buildBin(G, cfg) {
        the one to go, and the side of the box along the line leant over by up to 1.6 µm.
        Only lines that cut count: the box's ends stand a little way past the outline it
        is cut from, and the outline's own corners are as near to those as this. */
+    const from = pieceFrom(floorZ, floorZ - BLOAT);     // a BLOAT under the floor: see PIECES_FROM
     const box = (pts, grow, onShelf) => {
       if (!onShelf && !pts.some(([x, y]) => outsideArc(hw, hd, x, y, n)))
-        return G.extrudePoly(pts, floorZ - BLOAT, H);
+        return G.extrudePoly(pts, from, H);
       const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
       const lines = [[0, Math.min(...xs)], [0, Math.max(...xs)], [1, Math.min(...ys)], [1, Math.max(...ys)]];
       let cut = cavityRing(iw, id, c.wall, n, grow);
@@ -13427,7 +13718,7 @@ function buildBin(G, cfg) {
       cut = cut.filter((p, i) => Math.hypot(p[0] - cut[(i + 1) % cut.length][0],
                                             p[1] - cut[(i + 1) % cut.length][1]) >= WELD);
       return cut.length >= 3 && Math.abs(G.polyArea2D(cut)) > 0.01
-        ? G.extrudePoly(cut, floorZ - BLOAT, H) : [];
+        ? G.extrudePoly(cut, from, H) : [];
     };
     /* Where the label shelf's front stands, for a fixed divider to meet it: the depth the
        shelf above was built to, floorPlan's, which is the depth noteOnShelf gave it when a
@@ -13435,9 +13726,46 @@ function buildBin(G, cfg) {
        millimetre shallower too, so a divider that came to the plain shelf's front would
        stop short of it, or flush with it. Nothing, when there is no shelf. */
     const front = !c.divRemovable && shelf ? id - shelf.depth : NaN;
+    /* Fixed dividers thick enough and close enough run into each other and fill the cavity
+       from side wall to side wall as one span. Its ends can come a BLOAT into each wall,
+       where the scoop, the label shelf and the other direction's dividers all end: a
+       0.5x0.5 with a 5.9 mm wall and 2 each way does, and so does a 3 mm wall with 9. Or
+       they can stop flush with the wall's inner face, where the square scoop has an edge
+       a BLOAT under the floor (scoopPrism): a 1x0.5 with a 4.1 mm wall and 5 along it.
+       The divider fields and the link reader hold the counts to maxDividers, short of all
+       of these, but Apply to all bins, Split this bin to fit the bed and Fill the rest copy
+       a bin's counts onto smaller bins as they are, so the page built and exported them.
+       Built plain, the block a BLOAT in shared its bottom front edge with the scoop and its
+       top back edge with the shelf, and with the same count both ways the two blocks were
+       one box built twice: 18 edges used four times. The flush block's bottom front edge
+       was that edge of the scoop. So the end of a plain one within ten times WELD of
+       either plane, either side of it, as at the shelf (dividerSpans), runs on to 2 BLOAT
+       into the wall, where nothing else ends: a little more divider inside the wall, and
+       the same cavity, but for a gap of up to 20 µm a flush block left at the wall. Where
+       that would stand out through the rounded corner, and so be cut to the corner
+       instead, it stops half a BLOAT into the wall: still plain, and still in the wall. A
+       flush end on a wall of about 1.12 to 1.14 mm stands out there too, and is left where
+       it is: the scoop and the shelf beside it are already cut to the corner (poke), the
+       block was clean there, and cut to the corner too it was not always clean at a 10 µm
+       weld. One that is already cut to the corner (box) ends on its own outline, not on
+       either plane, and is left as it is. */
+    const wallEnds = (list, inner, corner) => {
+      if (c.divRemovable) return list;
+      const plain = (a, b) =>
+        !outsideArc(hw, hd, ...corner(a), n) && !outsideArc(hw, hd, ...corner(b), n);
+      const near = (v, plane) => Math.abs(Math.abs(v) - plane) < 10 * WELD;
+      const on = (v) => near(v, inner + BLOAT) || near(v, inner);
+      return list.map(([a, b]) => {
+        if (!(on(a) || on(b)) || !plain(a, b)) return [a, b];
+        const to = (d) => [a, b].map((v) => (on(v) ? Math.sign(v) * (inner + d) : v));
+        for (const d of [2 * BLOAT, BLOAT / 2]) if (plain(...to(d))) return to(d);
+        return [a, b];
+      });
+    };
     /* Removable ones no more than fit, however many are asked for, and none with holes
        across the floor, which are what divides it: built, at the top. */
-    const xs = spans(built.divX, iw), ys = spans(built.divY, id, front);
+    const xs = wallEnds(spans(built.divX, iw), iw, (x) => [x, id + BLOAT]);
+    const ys = wallEnds(spans(built.divY, id, front), id, (y) => [iw + BLOAT, y]);
     /* Removable both ways, the rails of one direction end in the cavity beside those of
        the other. Where the end spacing on both axes is a rail and its reach (half a
        plate, twice the clearance and 2.4 mm), the tip of the end divY rail came to the
@@ -20498,6 +20826,15 @@ $('navGuide').addEventListener('click', (e) => {
   e.preventDefault();
   leave(() => '../guide/#' + descString());
 });
+/* The footer's "Report with technical information" link (chrome.js) puts the address into the bug form, and the
+   address is written a moment after a change, not at once. A change still waiting is saved
+   first, as leaving the page does (leave), or the report would carry the design from before
+   it: a width typed and the link pressed at once went to GitHub with the old one. Not a
+   press still held on the map: that waits for its release, as the timed save does, and the
+   link carries the design as it was saved. These listeners are added before chrome.js adds
+   its own to the link, so they run first. */
+for (const type of ['focus', 'pointerdown', 'contextmenu', 'click', 'auxclick'])
+  $('reportLink').addEventListener(type, () => { if (drag) return; landEdit(); if (hashReady) saveNow(); });
 $('shareBtn').addEventListener('click', () => {
   const link = shareLink();
   navigator.clipboard.writeText(link).then(
@@ -21154,6 +21491,57 @@ addEventListener('resize', closeMenu);
       e.preventDefault();
       location.href = a.getAttribute('href').split('#')[0] + location.hash;
     });
+
+  /* "Report a problem with this design", in the footer of each tool: two links to the
+     repository's bug form, and the reporter chooses what comes with it.
+
+     "Without technical information" (#reportPlain) is the form and nothing else. Its markup
+     is the whole of it, so it works with no script and this file never touches it.
+
+     "With technical information" (#reportLink) fills in two of the form's fields, because a
+     report is hard to act on without them: the layout link, since the whole design lives in
+     the address and cannot be reproduced without it, and the browser, as the browser itself
+     says what it is (its user-agent string: usually its name and version and the system it
+     runs on, and in some phone apps more, such as the phone's model and language). The
+     form asks for the browser and the system. The footer says what each carries. Nothing is requested here: the visitor goes to GitHub only by
+     following a link, and presses Submit there, with both fields in front of them. The
+     markup's own href is the bare form, which is what the link stays for a visitor with no
+     script.
+
+     The layout address given is the site's own (the page's canonical link) plus the page's
+     fragment, not location.href: a copy opened from a folder or served from a fork would
+     otherwise put a file path or a private address in a public issue, and a link to either
+     is no use to the person reading the report.
+
+     It is aimed when it is about to be used, not when the address changes. Both tools write
+     their address with replaceState, which fires no hashchange, so a listener on that would
+     point at the design as it was when the page opened. The events are the ways a link is
+     reached: the pointer arriving or pressing, focus by keyboard, the context menu's "copy
+     link address", and the click itself, which runs before the browser follows the link.
+
+     A layout that would make the address longer than 7000 characters is left out and the
+     browser kept: the link is percent-encoded, so a large layout (a bin with long notes)
+     grows several times over, and a very long address is refused by GitHub with an error
+     instead of a form. The form then asks for the layout link itself. 7000 is our own
+     cautious figure; GitHub does not state one. */
+  var report = document.getElementById('reportLink');
+  if (report) {
+    var form = report.getAttribute('href');
+    var canonical = document.querySelector('link[rel="canonical"]');
+    var aim = function () {
+      var href = form;
+      // cut short, in case a browser's account of itself runs on; the form's field is one line
+      if (navigator.userAgent) href += '&browser=' + encodeURIComponent(navigator.userAgent.slice(0, 300));
+      if (canonical && canonical.href && location.hash.length >= 3) {
+        var filled = href + '&layout=' + encodeURIComponent(canonical.href + location.hash);
+        if (filled.length <= 7000) href = filled;
+      }
+      report.setAttribute('href', href);
+    };
+    ['mouseover', 'focus', 'pointerdown', 'contextmenu', 'click', 'auxclick']
+      .forEach(function (type) { report.addEventListener(type, aim); });
+    aim();
+  }
 
   /* Skip links move focus and leave the address alone. Followed the ordinary way, one
      put #stage in the address bar where the tools keep the layout, and a hash change
