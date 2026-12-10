@@ -166,9 +166,8 @@ test.describe('everything the tools do runs inside it', () => {
     await platesReady(page);
     await quiet(seen, 'load');
 
-    await page.fill('#drawerW', '300');
-    await page.dispatchEvent('#drawerW', 'change');
-    await platesReady(page);
+    // the helper waits for the build this edit starts, not for the "ready" of the one before it
+    await H.setField(page, 'drawerW', '300');
     const names = await downloadEveryKind(page);
     expect(names.length).toBeGreaterThan(2);
     await quiet(seen, 'edit and downloads');
