@@ -3747,15 +3747,18 @@ console.log('\nplates without half cells build the same bytes:');
  * of this file are: each piece is held to the open edges, edges used four times, folds and
  * edges wound the same way twice that it has on file, and fails past any of them; and a
  * design that comes out with none of them fails too, as fixed, to be taken off this list
- * (and its issue closed). Their geometry is not attempted here: each is a near-coincidence
- * of its own, the kind #85, #91 and #92 took a pull request each to fix.
+ * (and its issue closed). Each was a near-coincidence of its own, the kind #85, #91 and #92
+ * took a pull request each to fix, and all eight have been (#89, #95): they follow the
+ * list, held to building closed and unfolded. The list is empty, and stays here for the
+ * next one.
  *
  * And for the ones the page now warns about, the advice it gives: one of the rim cutoff, the
  * pitch, or a pocket size that is on, 0.01 mm smaller, has to build every piece with no open
  * edge, as a size the page takes (in its range, and for a pocket under mountLimits' cap and
  * out of its gaps, at the pitch) and with the same cells. A size the page refuses is no
  * advice: on the 35.52 mm design the magnet is held at exactly 1 mm, and at a pitch a
- * hundredth smaller there is no room for one at all. */
+ * hundredth smaller there is no room for one at all. With no design on the list open, it is
+ * asked of none; it held on the three #95 left open, while they were. */
 console.log('\nopen edges, as the page counts them after a build, and the designs still open or folded:');
 {
   // the reference count: edges keyed as checkManifold keys them, as strings
@@ -3772,8 +3775,26 @@ console.log('\nopen edges, as the page counts them after a build, and the design
     for (const c of uses.values()) if (c % 2) open++; else if (c !== 2) four++;
     return { open, four };
   };
+  /* The file as stlBinary writes it, read back: every corner in float32, as a slicer has
+     it. A triangle with no area has no direction in the mesh, and the fold test leaves it
+     out; in float32 it takes one, and can read back as a fold where the mesh has none
+     (see refold in buildPiece, and π/252 in docs/ENGINE.md). */
+  const readBack = (polys) => {
+    const dv = new DataView(G.stlBinary(polys, 'p')), tris = [];
+    for (let i = 0, n = dv.getUint32(80, true); i < n; i++) {
+      const at = (k) => [0, 4, 8].map((o) => dv.getFloat32(84 + i * 50 + 12 + k * 12 + o, true));
+      tris.push({ verts: [at(0), at(1), at(2)] });
+    }
+    return tris;
+  };
+  // the triangles polysToTriangles makes with no area to speak of (healCsgSeams' sound test)
+  const flatTris = (polys) => G.polysToTriangles(polys).filter(([a, b, c]) => {
+    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    return Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) < 1e-9;
+  }).length;
   let disagree = 0;
-  // every piece of a design, each with its open edges as the page counts them and as checked
+  /* every piece of a design, each with its open edges as the page counts them and as checked,
+     and the same counts on its file read back */
   const measure = (over) => {
     const r = buildAll(over);
     return r.L.pieces.map((pc, i) => {
@@ -3782,7 +3803,10 @@ console.log('\nopen edges, as the page counts them after a build, and the design
         disagree++;
         console.log(`    ${pc.id}: openEdges says ${open}, the edges counted as strings ${u.open}   FAIL`);
       }
-      return { id: pc.id, open: u.open, four: u.four, folds: o.folds, wind: o.wind, inverted: o.inverted.length };
+      const back = readBack(r.pieces[i]), fu = edgeUses(back), fo = checkOrientation(back);
+      return { id: pc.id, open: u.open, four: u.four, folds: o.folds, wind: o.wind, inverted: o.inverted.length,
+        file: { open: fu.open, four: fu.four, folds: fo.folds, wind: fo.wind, inverted: fo.inverted.length },
+        flat: flatTris(r.pieces[i]) };
     });
   };
   const box = (x0) => G.extrudePoly([[x0, 0], [x0 + 1, 0], [x0 + 1, 1], [x0, 1]], 0, 1);
@@ -3813,36 +3837,7 @@ console.log('\nopen edges, as the page counts them after a build, and the design
 
   /* [issue: what, the link as settings, { piece: [open, used four times, folds, wound twice] }].
      Pieces not named have none of them. */
-  const KNOWN = [
-    ['#89: 37.5 mm, wall bowtie from above, 7.8 mm magnet', { pitch: 37.5, drawerW: 150, drawerD: 75, bedW: 90,
-      bedD: 400, connector: 'bowtie', keyMount: 'wall', keyInsert: 'top', magnets: true, magnetD: 7.8,
-      tolerance: 'tight' }, { B1: [0, 2, 0, 1] }],
-    ['#89: 39.5 mm, wall puzzle key from above, 11.2 mm magnet', { pitch: 39.5, drawerW: 158, drawerD: 79, bedW: 95,
-      bedD: 400, connector: 'puzzlekey', keyMount: 'wall', keyInsert: 'top', magnets: true, magnetD: 11.2,
-      tolerance: 'loose' }, { B1: [0, 0, 2, 0] }],
-    ['#89: 42.5 mm, wall puzzle key from above, 5.8 mm magnet', { pitch: 42.5, drawerW: 170, drawerD: 85, bedW: 100,
-      bedD: 400, connector: 'puzzlekey', keyMount: 'wall', keyInsert: 'top', magnets: true, magnetD: 5.8,
-      tolerance: 'loose' }, { A1: [0, 0, 2, 0] }],
-    // the 6 x 2 magnet's pocket roof, 2 mm up, where the 3 mm deep counterbore runs past it
-    ['#95: 42 mm, 6 x 2 magnet, 3 mm hole under a 3.909 head', { pitch: 42, drawerW: 42, drawerD: 42, bedW: 400,
-      bedD: 400, connector: 'none', magnets: true, screws: true, screwHoleD: 3, screwHeadD: 3.909,
-      screwHeadDepth: 3 }, { A1: [12, 0, 0, 0] }],
-    // B1's bottom face, at a pocket corner
-    ['#95: 35.52 mm, snap, 1 mm magnet, corner pockets', { pitch: 35.52, drawerW: 216.21, drawerD: 108.15,
-      mLeft: 1.19, mRight: 1.9, mFront: 0.66, mBack: 0.93, bedW: 172.09, bedD: 72.06, connector: 'snap',
-      baseMode: 'bosses', magnets: true, magnetD: 1, outerRadius: 0 }, { B1: [3, 0, 0, 0] }],
-    // A1's vertical edge at x = 12.4, from 0.7 to 2.25 mm up
-    ['#95: 37.85 mm, wall puzzle keys, screws, corner pockets', { pitch: 37.85, drawerW: 75.7, drawerD: 75.7,
-      bedW: 53.85, bedD: 400, marginMode: 'auto', connector: 'puzzlekey', keyMount: 'wall', baseMode: 'bosses',
-      screws: true, screwHoleD: 2, screwHeadD: 7.9 }, { A1: [4, 22, 0, 0], B1: [0, 22, 0, 0] }],
-    ['#95: 45.3 mm, wall bowtie, screws, corner pockets', { pitch: 45.3, drawerW: 90.6, drawerD: 90.6, bedW: 61.3,
-      bedD: 400, marginMode: 'auto', connector: 'bowtie', keyMount: 'wall', baseMode: 'bosses', screws: true,
-      screwHoleD: 2, screwHeadD: 3 }, { A1: [0, 24, 0, 0], B1: [0, 5, 2, 0] }],
-    ['#95: 39.13 mm, wall puzzle key, 8.2 mm magnet above', { pitch: 39.13, drawerW: 128.59, drawerD: 197.5,
-      bedW: 50.07, bedD: 104.52, marginMode: 'auto', connector: 'puzzlekey', keyMount: 'wall', tolerance: 'tight',
-      baseMode: 'bosses', magnets: true, magnetD: 8.2, magnetH: 2.4, magnetSide: 'top', outerRadius: 0.89,
-      topCutoff: 0.67 }, { A1: [0, 13, 0, 0], C1: [0, 13, 0, 0], A2: [0, 13, 3, 0], C2: [0, 13, 0, 0] }],
-  ];
+  const KNOWN = [];
   const FIELDS = ['open', 'four', 'folds', 'wind'];
   for (const [name, over, onFile] of KNOWN) {
     const ps = measure(over);
@@ -3878,6 +3873,97 @@ console.log('\nopen edges, as the page counts them after a build, and the design
     const closes = said.some((t) => / CLOSES$/.test(t));
     console.log(`  ${''.padEnd(58)} 0.01 mm smaller: ${said.join(', ')}${closes ? '' : '   FAIL: the warning\'s advice does not hold'}`);
     if (!closes) bad++;
+  }
+  /* Eight that were on that list, now closed and unfolded (#89, #95), held to it: each piece
+     with no open edge, no fold and no edge wound the same way twice, and no edge used four
+     times but, with corner pockets, the bosses abutting (as many as on file, no more). A
+     wall bowtie put in from above at 37.5 mm left a face within a micron of one line fanned
+     from an average in the same thousandth as a corner (healCsgSeams treats it as the line
+     it is now). The next four kept a face turned over after every try of a shell's last cut,
+     which is now taken once more on the shell with the faces its last repair fanned put
+     back whole (refold in buildPiece): a puzzle key put in from above where the socket's
+     cone crosses its cup, at 39.5 and 42.5 mm; and under corner pockets a strip a couple of
+     microns wide, fanned, crossed near its middle by a wall key's recess ceiling in a boss
+     at 45.3 mm, and by the rim's box (#83) at 39.13 mm. The last three were open. At 42 mm
+     the cutter itself was: three flats of the counterbore and the shank, carried across
+     the magnet pocket's roof by the union, nearly met there, and a sliver of roof went
+     (fastenerCutter now unions an open cutter again, the screw's two bores first). At
+     37.85 mm the rim's box met a wall face the weld had moved 3 microns off its plane,
+     and was clipped where the plane said and not where the face is (replaned). At
+     35.52 mm, a solid floor with a snap key in it, the key's side crossed a pocket's wall
+     4.8 microns from its corner, running along the diagonal the cell's nudges move it on
+     (it is moved along the other one now). Their own neighbourhoods were swept on main and
+     here; see docs/ENGINE.md.
+       And the same of the file read back (readBack above), with no triangle that has no
+     area: the retry once put faces with a straight run back whole, and its pieces passed
+     the mesh's counts while their files read back with 73 to 132 folds. Where main's own
+     faces leave such a triangle in a piece, its file's folds and those triangles are on
+     file, as [folds read back, triangles with no area] (39.13 mm: one each in A1, A2 and C2,
+     a face whose first corner is in line with two others, in pieces the retry does not
+     reach but A2; A2 read back with 5 folds on main). A row that passes says so, and names
+     any such allowance it used.
+       Two more rows hold the 37.85 mm design under a 1 mm counterbore, where the rim's box
+     taken again (replaned) comes out with a face turned over that leaves no fold in the
+     piece, and is kept for it (4 open edges in A1 on main, and if it were not kept); and
+     a design the page does not build. That one is the engine's own: corner pockets cap a
+     head's depth at 2.4 mm (mountLimits), and the page refuses this one's 2.598. It is
+     the only design known where a face the line rule keeps whole has its first corner on
+     the straight run, so the face goes out from a corner whose fan has area; from its
+     first corner the file read back with 45 folds and 40 triangles with no area. No
+     design the page takes has been found to need that, in about 5,300 swept for it (see
+     docs/ENGINE.md), but it is what keeps the line rule from making a file worse. */
+  const FIXED = [
+    ['#89: 37.5 mm, wall bowtie from above, 7.8 mm magnet', { pitch: 37.5, drawerW: 150, drawerD: 75, bedW: 90,
+      bedD: 400, connector: 'bowtie', keyMount: 'wall', keyInsert: 'top', magnets: true, magnetD: 7.8,
+      tolerance: 'tight' }, {}],
+    ['#89: 39.5 mm, wall puzzle key from above, 11.2 mm magnet', { pitch: 39.5, drawerW: 158, drawerD: 79, bedW: 95,
+      bedD: 400, connector: 'puzzlekey', keyMount: 'wall', keyInsert: 'top', magnets: true, magnetD: 11.2,
+      tolerance: 'loose' }, {}],
+    ['#89: 42.5 mm, wall puzzle key from above, 5.8 mm magnet', { pitch: 42.5, drawerW: 170, drawerD: 85, bedW: 100,
+      bedD: 400, connector: 'puzzlekey', keyMount: 'wall', keyInsert: 'top', magnets: true, magnetD: 5.8,
+      tolerance: 'loose' }, {}],
+    ['#95: 45.3 mm, wall bowtie, screws, corner pockets', { pitch: 45.3, drawerW: 90.6, drawerD: 90.6, bedW: 61.3,
+      bedD: 400, marginMode: 'auto', connector: 'bowtie', keyMount: 'wall', baseMode: 'bosses', screws: true,
+      screwHoleD: 2, screwHeadD: 3 }, { A1: 24, B1: 5 }],
+    ['#95: 39.13 mm, wall puzzle key, 8.2 mm magnet above', { pitch: 39.13, drawerW: 128.59, drawerD: 197.5,
+      bedW: 50.07, bedD: 104.52, marginMode: 'auto', connector: 'puzzlekey', keyMount: 'wall', tolerance: 'tight',
+      baseMode: 'bosses', magnets: true, magnetD: 8.2, magnetH: 2.4, magnetSide: 'top', outerRadius: 0.89,
+      topCutoff: 0.67 }, { A1: 13, C1: 13, A2: 13, C2: 13 }, { A1: [2, 1], A2: [2, 1], C2: [2, 1] }],
+    ['#95: 42 mm, 6 x 2 magnet, 3 mm hole under a 3.909 head', { pitch: 42, drawerW: 42, drawerD: 42, bedW: 400,
+      bedD: 400, connector: 'none', magnets: true, screws: true, screwHoleD: 3, screwHeadD: 3.909,
+      screwHeadDepth: 3 }, {}],
+    ['#95: 37.85 mm, wall puzzle keys, screws, corner pockets', { pitch: 37.85, drawerW: 75.7, drawerD: 75.7,
+      bedW: 53.85, bedD: 400, marginMode: 'auto', connector: 'puzzlekey', keyMount: 'wall', baseMode: 'bosses',
+      screws: true, screwHoleD: 2, screwHeadD: 7.9 }, { A1: 22, B1: 22 }],
+    ['#95: 35.52 mm, snap, 1 mm magnet, corner pockets', { pitch: 35.52, drawerW: 216.21, drawerD: 108.15,
+      mLeft: 1.19, mRight: 1.9, mFront: 0.66, mBack: 0.93, bedW: 172.09, bedD: 72.06, connector: 'snap',
+      baseMode: 'bosses', magnets: true, magnetD: 1, outerRadius: 0 }, {}],
+    ['#95: 37.85 mm, the same under a 1 mm counterbore', { pitch: 37.85, drawerW: 75.7, drawerD: 75.7,
+      bedW: 53.85, bedD: 400, marginMode: 'auto', connector: 'puzzlekey', keyMount: 'wall', baseMode: 'bosses',
+      screws: true, screwHoleD: 2, screwHeadD: 7.9, screwHeadDepth: 1 }, { A1: 15, B1: 15 }],
+    ['engine only (the page caps the depth at 2.4): 42 mm, 6 x 2 magnet, 3.909 head 2.598 deep, corner pockets',
+      { pitch: 42, drawerW: 42, drawerD: 42, bedW: 400, bedD: 400, connector: 'none', baseMode: 'bosses',
+        magnets: true, magnetD: 6, magnetH: 2, screws: true, screwHoleD: 3, screwHeadD: 3.909, screwHeadDepth: 2.598 }, {}],
+  ];
+  for (const [name, over, fours, written = {}] of FIXED) {
+    const ps = measure(over);
+    const off = ps.filter((p) => {
+      const [folds, flat] = written[p.id] || [0, 0], f = p.file;
+      return p.open || p.folds || p.wind || p.inverted || p.four > (fours[p.id] || 0) ||
+        f.open || f.folds > folds || f.wind || f.inverted || f.four > (fours[p.id] || 0) || p.flat > flat;
+    });
+    // a passing row that used what is on file for it says what: its folds read back, its triangles with no area
+    const what = (p) => [p.file.folds && `${p.file.folds} folds read back`,
+                         p.flat && `${p.flat} triangle${p.flat > 1 ? 's' : ''} with no area`].filter(Boolean).join(' and ');
+    const used = new Map();
+    for (const p of ps) if (what(p)) used.set(what(p), (used.get(what(p)) || []).concat(p.id));
+    const pass = used.size ? `closed and unfolded; ${[...used].map(([t, ids]) =>
+      `${ids.join(', ')} ${ids.length > 1 ? 'each ' : ''}with ${t}`).join('; ')}, as on file` : 'closed, unfolded, and so read back';
+    console.log(`  ${name.length > 58 ? `${name}\n  ${''.padEnd(58)}` : name.padEnd(58)} ${off.length ? `${off.map((p) =>
+      `${p.id} ${p.open} open, ${p.four} used four times, ${p.folds} folds, ${p.wind} wound twice; read back ` +
+      `${p.file.open} open, ${p.file.folds} folds, ${p.file.wind} wound twice; ${p.flat} with no area`).join('; ')}   FAIL` :
+      pass}`);
+    if (off.length) bad++;
   }
   console.log(`  openEdges against the edges counted as strings, every piece above: ${disagree ? `${disagree} DISAGREE` : 'the same'}`);
   if (disagree) bad++;
