@@ -726,7 +726,10 @@ test('a size the selected bin refused does not become the size of new bins', asy
   await page.keyboard.type('2', { delay: 250 });
   await settle(page);
   await H.clickCell(page, 4, 4);
-  expect(await page.evaluate(() => [state.u, $('fillSize').textContent])).toEqual([1.5, '1.5×1']);
+  /* The press drew a half-size bin there and selected it, and Fill the rest fills with the
+     selected bin's size, so the button says that one; what was typed for the 1.5 x 1 did not
+     become the size of new bins, which is what state.u says. */
+  expect(await page.evaluate(() => [state.u, $('fillSize').textContent])).toEqual([1.5, '0.5×0.5']);
 });
 
 /* On a wider window the Steps switch is on the map card's heading row (placeSteps). It
@@ -798,8 +801,10 @@ test('a size typed a moment before a press elsewhere still goes to the bin it wa
     await settle(page);
     const r = await page.evaluate(() => ({ u: state.u, fill: $('fillSize').textContent,
       twoWide: B().filter((b) => b.u === 2 && b.v === 1).length }));
+    /* Fill took the selection away, so its button names the new bins' size; a press on the map
+       drew a half-size bin and selected it, so the button names that one. */
     expect(r, `pressed on ${press === 'fill' ? 'Fill the rest' : 'the map'}`)
-      .toEqual({ u: 1.5, fill: '1.5×1', twoWide: 0 });
+      .toEqual({ u: 1.5, fill: press === 'fill' ? '1.5×1' : '0.5×0.5', twoWide: 0 });
   }
 });
 

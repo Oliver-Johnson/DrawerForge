@@ -89,10 +89,18 @@ try {
   <button type="button" id="putBack" style="display:none">Put my layout back</button>
   <button type="button" id="tryAnyway" style="display:none">Try it anyway</button>
 </div>
+<!-- Shown when another tab saved into the drawer open here: what this tab did about it
+     (src/shared-ui/drawers.js, tell). A row of its own, so it never sits on top of the
+     banner above. -->
+<div id="drawerNews" class="restored news" role="status" hidden>
+  <span id="drawerNewsMsg"></span>
+  <button type="button" id="drawerNewsShow" hidden>Show both</button>
+  <button type="button" id="drawerNewsOk">OK</button>
+</div>
 <!-- Right-click menu for a bin, on the map and in the preview. Built fresh each time
      it opens, because half its entries depend on the bin under the cursor — which layer
      it can move to, and whether it is already marked printed. -->
-<div id="ctxmenu" class="ctxmenu" role="menu" hidden></div>
+<div id="ctxmenu" class="ctxmenu" role="menu" aria-label="Bin actions" hidden></div>
 <!-- On a phone the page is one long column: the panels, then the map, the preview, the
      tables and the download, and getting from the settings to the map and back was a long
      scroll each way. This bar comes down at the top of the screen there once the header
@@ -273,12 +281,12 @@ try {
          The length takes any step: it shows the height built to the hundredth, and a
          step of 0.5 made most of those figures ones the browser called invalid, and had
          the arrow keys snap to the next half instead of stepping from what is there.
-         The menu is "Entered as", not "in": beside "Inside depth (in)" that read as the
-         inch unit. -->
+         The menu is "Height unit", not "in" or "Entered as": beside "Inside depth (in)" "in"
+         read as the inch unit, and "Entered as" did not say what it chose between. -->
     <div class="row">
       <label class="f" id="hUnitsRow"><b>Height (7 mm units)</b><input id="hUnits" type="number" step="1" min="1" max="285" value="3"></label>
       <label class="f" id="hMmRow" style="display:none"><b id="hMmLabel">Height overall (mm)</b><input id="hMm" type="number" step="any" min="0" max="2000"></label>
-      <label class="f"><b>Entered as</b><select id="hMode" aria-label="Height entered as">
+      <label class="f"><b>Height unit</b><select id="hMode" aria-label="Height unit">
         <option value="units">7 mm units</option>
         <option value="overall">overall mm</option>
         <option value="inside">inside depth</option>
@@ -296,10 +304,16 @@ try {
       <label class="f"><b>Floor thickness (mm)</b><input id="floorT" type="number" step="0.1" min="0" value="1.2"></label>
     </div>
     <div class="row" id="divRow">
-      <label class="f"><b>Dividers across</b><input id="divX" type="number" step="1" min="0" value="0"></label>
-      <label class="f"><b>Dividers along</b><input id="divY" type="number" step="1" min="0" value="0"></label>
+      <!-- Counted the way a person walks the bin: divX is how many dividers you cross going from the
+           left of the bin to its right (each stands at one place along the width), divY from the
+           front to the back. "Across" and "along" did not say which way a divider ran. -->
+      <label class="f"><b>Dividers (left to right)</b><input id="divX" type="number" step="1" min="0" value="0"></label>
+      <label class="f"><b>Dividers (front to back)</b><input id="divY" type="number" step="1" min="0" value="0"></label>
     </div>
-    <div class="hint" id="divHint">Dividers are counts of walls, not compartments — 1 divider makes 2 compartments.</div>
+    <!-- The two names the rest of the page uses for these counts (Checks, the plates' names)
+         are "across" for the first and "along" for the second, so they are said once here,
+         where the fields are. -->
+    <div class="hint" id="divHint">Dividers are counts of walls, not compartments — 1 divider makes 2 compartments. <button type="button" class="more" aria-expanded="false">more</button><span class="moretext" hidden>Each count is how many you cross going that way; Checks and the plate names call the left-to-right ones <b>across</b> and the front-to-back ones <b>along</b>.</span></div>
     <!-- Holes across the floor, built into the bin, for things that stand up in it. The
          depth shows only once there are holes to be that deep; blank is the automatic
          depth. The hint under them says what is built and is written by the page, as
@@ -484,7 +498,7 @@ try {
        there it has about 150 px above the fold to spare, and a row of its own took 50 of
        them. -->
   <div class="maptools" style="padding:10px 14px 0">
-    <div class="seg" id="layerTabs"></div>
+    <div class="seg" id="layerTabs" role="group" aria-label="Layers"></div>
     <div class="steps">
       <span class="hint" id="stepsLabel">Steps</span>
       <div class="seg" role="group" aria-labelledby="stepsLabel">
@@ -496,7 +510,24 @@ try {
   <!-- The map and the preview both start with a label describing an empty drawer;
        drawMap and showScene rewrite it from the real state on every draw, so it says
        what is actually there rather than what the markup guessed. -->
-  <div id="fillwrap"><svg id="fillmap" role="img" aria-label="Drawer layout map, loading"></svg></div>
+  <!-- One tab stop with a cursor cell inside it (the map from the keyboard, in ui.js), so an
+       application, not a picture: a role="img" that carries every interaction tells a screen
+       reader there is nothing to operate. Its label is rewritten on every draw, and what the
+       cursor is on is said in #mapKeySay. -->
+  <div id="fillwrap"><svg id="fillmap" role="application" tabindex="0" aria-describedby="mapKeys" aria-label="Drawer layout map, loading"></svg>
+    <!-- Laid over an empty map (drawMapPrompt). It takes no press at all: every one goes to
+         the map, and the map hands a plain tap on the button's words to the button's job
+         (askForDrawerSize). The button is there for the keyboard and a screen reader. -->
+    <div id="mapPrompt" class="mapprompt" hidden>
+      <p>Drag across the grid to place a bin</p>
+      <button type="button" id="mapPromptSize" class="more">Set your real drawer size under 01 Drawer &amp; grid</button>
+    </div>
+  </div>
+  <!-- What the keyboard's cursor on the drawer map is on, and what a key did there: a cursor
+       drawn in SVG is nowhere a screen reader can look. With the map, not with the focus
+       bar: that is display:none outside the focus view, and a region nobody can render is one
+       nobody hears. -->
+  <p id="mapKeySay" class="offscreen" role="status"></p>
   <!-- The map has a front and a back and said so nowhere but the last sentence of a
        paragraph of help below it. The cut map on the baseplates page has carried this
        marker from the start; the two maps share the convention, so they share the
@@ -545,6 +576,7 @@ try {
       <button class="ghost" id="delLayer">Remove this layer</button>
     </div>
     <div class="hint haskeys">Keys: <b>Del</b> removes the selected bin, <b>arrows</b> nudge it, <b>shift+arrows</b> resize it, <b>Ctrl+D</b> duplicates, <b>Ctrl+Z</b> / <b>Ctrl+Shift+Z</b> undo and redo.</div>
+    <div class="hint haskeys" id="mapKeys">On the map from the keyboard: <b>Tab</b> to it, then the <b>arrows</b> move a cursor over the cells. <b>Enter</b> places a bin at the cursor, or picks up the bin that is there so the keys above move, resize and delete it, and <b>Enter</b> or <b>Esc</b> puts it down. <b>Shift+F10</b> opens its menu.</div>
   </div>
 </div>
 
@@ -612,6 +644,10 @@ try {
 <footer>
   <div><b>Drawerforge</b> is free and open. Gridfinity was created by <a href="https://www.youtube.com/c/ZackFreedman" rel="noopener">Zack Freedman</a> (Voidstar Lab) as an open standard — these bins follow the published spec, so they fit any spec baseplate.</div>
   <div style="margin-top:10px">Free software under the <a href="https://github.com/Oliver-Johnson/DrawerForge/blob/main/LICENSE" rel="noopener">AGPL</a>, and the models you make with it <a href="https://github.com/Oliver-Johnson/DrawerForge/blob/main/NOTICE" rel="noopener">are yours</a>. <a href="https://github.com/Oliver-Johnson/DrawerForge" rel="noopener">Source code</a>, <a href="https://github.com/Oliver-Johnson/DrawerForge/issues" rel="noopener">issues and feature requests</a> on GitHub. If it saved you time you can <a href="https://ko-fi.com/oliver_johnson" rel="noopener">buy me a coffee</a>.</div>
+  <!-- Two links to the one bug form, and the reporter picks what goes with it: chrome.js fills
+       the first one's layout and browser fields when it is used, and never touches the second,
+       which is the plain form even with no script. The sentence says what the first carries. -->
+  <div id="reportBox" style="margin-top:10px">Something wrong with this design? <a id="reportLink" href="https://github.com/Oliver-Johnson/DrawerForge/issues/new?template=bug_report.yml" rel="noopener noreferrer">Report with technical information</a> or <a id="reportPlain" href="https://github.com/Oliver-Johnson/DrawerForge/issues/new?template=bug_report.yml" rel="noopener noreferrer">report without technical information</a>. The technical information is this page's layout link, which holds your drawer size, your bins and any notes you typed on them, and what your browser says about itself: usually its name and version and your operating system, and in some phone apps your phone model and language. Following the first link sends those to GitHub as part of its address, before you press Submit there; the second sends nothing from this page. Either way you read the form, which shows what was filled in, and send it yourself.</div>
   <!-- The header's privacy line, word for word: after the first visit the header leaves it
        out, so this is where it stays said. -->
   <div class="mono privacy" style="margin-top:8px">Runs entirely in your browser — nothing is uploaded, no account, no tracking. Your layout is kept on this device so you can come back to it. All geometry is computed locally; STL output is mm scale.</div>
