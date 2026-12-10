@@ -137,12 +137,14 @@ files it caches and the icons are among them:
 node tools/app-icons.js && node build.js
 ```
 
-The build refuses to emit output unless three checks pass, each of which has caught a
+The build refuses to emit output unless four checks pass, each of which has caught a
 shipped bug: `node --check` on every source; an **id audit** (every `$('id')` must exist in
-its template); and a **display-reachability audit** (anything hidden with `display:none`
-must be un-hidden somewhere, or it is dead UI).
+its template); a **display-reachability audit** (anything hidden with `display:none` must be
+un-hidden somewhere, or it is dead UI); and a **third-party audit** (no page may load a
+script, stylesheet, image or frame from another site, because every page says nothing leaves
+your browser).
 
-Geometry is verified headlessly:
+Geometry is verified headlessly, and the two checks to start with are:
 
 ```bash
 node test/bin-audit.js
@@ -151,6 +153,10 @@ node test/bin-audit.js
 ```bash
 node test/fit-check.js
 ```
+
+The rest of `test/` (the baseplate audit, the stacking and URL round-trip checks, the saved
+drawer file, structured data, the install manifest, and the browser tests) is listed in
+[CONTRIBUTING.md](CONTRIBUTING.md), with what each one proves and how long the whole set takes.
 
 **Read [docs/ENGINE.md](docs/ENGINE.md) before touching geometry.** The CSG is fragile in
 specific, documented ways, and the failure mode is silently broken output rather than a

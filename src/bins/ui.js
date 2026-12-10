@@ -6038,6 +6038,15 @@ $('navGuide').addEventListener('click', (e) => {
   e.preventDefault();
   leave(() => '../guide/#' + descString());
 });
+/* The footer's "Report with technical information" link (chrome.js) puts the address into the bug form, and the
+   address is written a moment after a change, not at once. A change still waiting is saved
+   first, as leaving the page does (leave), or the report would carry the design from before
+   it: a width typed and the link pressed at once went to GitHub with the old one. Not a
+   press still held on the map: that waits for its release, as the timed save does, and the
+   link carries the design as it was saved. These listeners are added before chrome.js adds
+   its own to the link, so they run first. */
+for (const type of ['focus', 'pointerdown', 'contextmenu', 'click', 'auxclick'])
+  $('reportLink').addEventListener(type, () => { if (drag) return; landEdit(); if (hashReady) saveNow(); });
 $('shareBtn').addEventListener('click', () => {
   const link = shareLink();
   navigator.clipboard.writeText(link).then(
