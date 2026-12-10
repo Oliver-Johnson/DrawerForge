@@ -410,7 +410,7 @@ console.log('\nthe bins guide against the Bins page');
   const CONTROLS = [
     'Front wall', 'Back wall', 'Left wall', 'Right wall',
     'Full height', 'Two thirds', 'Half', 'Low lip', 'Open',
-    'Make this a flat tray', 'Dividers across', 'Dividers along',
+    'Make this a flat tray', 'Dividers (left to right)', 'Dividers (front to back)',
     'Removable dividers — print them loose', 'Download your bins',
     'Front scoop (mm)', 'Label shelf (mm)', 'What goes in it (optional)', 'On the shelf',
     'The note, raised', 'Magnet holes', 'Screw holes', 'Magnet Ø', 'Thickness',
