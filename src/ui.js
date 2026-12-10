@@ -555,14 +555,24 @@ function splitHint() {
 }
 
 // ---------- layout & validation ----------
+// the fields the grid is read from: one of them out of range holds the cuts as they were
+const GRID_FIELDS = ['drawerW', 'drawerD', 'pitch', 'mLeft', 'mRight', 'mFront', 'mBack'];
 /* `ev` is the input or change event when a field called this directly — the undo
    history uses it to tell typing apart from a discrete edit. Every other caller passes
    nothing, and each of those is a discrete edit. */
 function recomputeLayout(ev) {
   readControls();
   layout = mountLayout || computeLayout(state);   // the one the sizes were read against, if any
-  // clamp stored manual cuts to the current grid
-  if (state.splitMode === 'manual') {
+  /* Stored manual cuts are clamped to the grid, once the grid is settled. Two moments are
+     not that: a size field that is blank or out of range is read as its limit (a blank
+     width as 1 mm, a grid of one cell), and a size being typed passes through figures that
+     are only on the way to the one meant. Clamping on either threw away the cuts for good,
+     so blanking the drawer width in Manual, or typing 200 over 168, left no cuts when the
+     figure came back. The layout is computed from the stored cuts whatever they are
+     (computeLayout drops the ones outside its grid), so holding them costs nothing on
+     screen, and the link carries what the layout shows (descriptor). */
+  if (state.splitMode === 'manual' && !(ev && ev.type === 'input') &&
+      !GRID_FIELDS.some((id) => fieldErrors.has(id))) {
     state.rowCuts = layout.rowCuts.slice();
     state.colCuts = layout.colCuts.map(c => c.slice());
   }
@@ -2485,6 +2495,17 @@ const OWNED = new Set(['w','d','mm','ax','ay','ml','mr','mf','mb','bw','bd','bh'
   'rc','cc','cn','cl','to','mg','md','mh','ms','sc','sh','sd','se','pi','or','bp','tc','bm','pc',
   'r1','r2','r3','r4','v','ph','ps','if']);
 
+/* The cuts the link carries: the layout's own, for a Manual split, which is what the page
+   shows and what a reader of the link will rebuild. The stored ones can hold cuts that fall
+   outside a grid that is blank or being typed over (recomputeLayout), and they stay out of
+   the link, so a design reads the same on the way through as it does once the field has
+   settled — Undo sees no change where there is none. Before the first layout, and in any
+   other split, the stored ones as they have always been. */
+function cutsField() {
+  if (state.splitMode === 'manual' && layout)
+    return { rc: layout.rowCuts, cc: layout.colCuts.map(c => c.join('.')).join('_') };
+  return { rc: state.rowCuts || '', cc: state.colCuts ? state.colCuts.map(c => c.join('.')).join('_') : '' };
+}
 function descriptor() {
   const o = {
     w: state.drawerW, d: state.drawerD, mm: $('marginMode').value,
@@ -2495,7 +2516,7 @@ function descriptor() {
        that reopened on whichever came first in the list would name a printer the sender
        never picked. The bed numbers stay the authority — see FIELDS.presetFor. */
     pr: $('bedPreset').value,
-    rc: state.rowCuts || '', cc: state.colCuts ? state.colCuts.map(c => c.join('.')).join('_') : '',
+    ...cutsField(),
     cn: state.connector, cl: state.tab.clr, to: state.tolerance,
     mg: state.magnets ? 1 : 0, md: state.magnetD, mh: state.magnetH, ms: state.magnetSide,
     sc: state.screws ? 1 : 0, sh: state.screwHoleD, sd: state.screwHeadD, se: state.screwHeadDepth,
