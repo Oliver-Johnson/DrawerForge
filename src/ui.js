@@ -2972,7 +2972,12 @@ function loadFromHash(src) {
     state.splitMode = q.sp; setSplitSeg(q.sp);
     if (q.sp === 'manual') {
       state.rowCuts = cutList(q.rc, ',');
-      state.colCuts = q.cc ? q.cc.split('_').slice(0, MAX_PIECES).map((s) => cutList(s, '.')) : [];
+      /* A cc that is there but empty is a band with no column cuts, which is how a one-band
+         split with every cut taken out is written ("cc="). Only a link with no cc at all
+         leaves the columns to the balanced split: reading "" as "no cuts known" opened
+         that link with the cuts back and made the Undo step to it look as if nothing had
+         happened. */
+      state.colCuts = q.cc !== undefined ? q.cc.split('_').slice(0, MAX_PIECES).map((s) => cutList(s, '.')) : [];
     }
   }
   /* The list follows the bed, not the other way round. It did not follow it at all: a
