@@ -88,6 +88,68 @@ test.describe('nonsense in the size fields', () => {
   });
 });
 
+/* While a drawer size is invalid — a field blank half way through retyping it, "0." on the
+   way to 0.5, a size under one cell, or custom margins that leave no room for one — the
+   page holds a clamped size nobody asked for. It laid a grid in it all the same: "Grid: 1 × 9
+   cells (42 × 378 mm) · margins L -20.5 / R -20.5", hit lines to click cuts on, and a count
+   of pieces of a drawer that does not exist. A negative margin is never a thing to print. */
+test.describe('an invalid drawer draws no grid', () => {
+  const read = (page) => page.evaluate(() => ({
+    summary: document.getElementById('gridSummary').textContent,
+    tail: document.getElementById('mapTail').textContent,
+    hits: document.querySelectorAll('#cutmap .hitline').length,
+    label: document.getElementById('cutmap').getAttribute('aria-label'),
+    drawn: document.getElementById('cutmap').textContent,
+  }));
+  const cases = [
+    ['a blank width', 'drawerW', ''], ['a zero width', 'drawerW', '0'], ['a negative width', 'drawerW', '-3'],
+    ['a width past the limit', 'drawerW', '99999'], ['a blank depth', 'drawerD', ''],
+    ['a width under one cell', 'drawerW', '30'], ['a depth under one cell', 'drawerD', '10'],
+  ];
+  for (const [what, id, value] of cases) {
+    test(`${what}`, async ({ page }) => {
+      const errors = await H.openPlates(page);
+      await H.setField(page, id, value);
+      const s = await read(page);
+      expect(s.summary, 'a negative margin was printed').not.toMatch(/-\d/);
+      expect(s.summary).toBe('Grid: enter a valid drawer size first.');
+      expect(s.hits, 'cut lines were drawn for a drawer nobody asked for').toBe(0);
+      expect(s.tail, 'pieces were counted for it').not.toMatch(/piece/);
+      expect(s.label, 'the map still described a grid').not.toMatch(/by \d+ cell grid/);
+      expect(s.drawn, 'the map labelled a drawer size nobody asked for').not.toMatch(/\d+ mm/);
+      // and the grid comes back with a good size
+      await H.setField(page, id, '306');
+      const back = await read(page);
+      expect(back.summary).toMatch(/^Grid: \d+ × \d+ cells/);
+      expect(back.hits).toBeGreaterThan(0);
+      expect(errors).toEqual([]);
+    });
+  }
+
+  test('inches: 0.5 in is under a cell', async ({ page }) => {
+    const errors = await H.openPlates(page);
+    await page.locator('#unitIn').click();
+    await H.setField(page, 'drawerW', '0.5');
+    const s = await read(page);
+    expect(s.summary).toBe('Grid: enter a valid drawer size first.');
+    expect(s.hits).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('custom margins that leave no room for a cell', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(String(e)));
+    // this design never reaches "ready": the checks refuse it, which is the point
+    await page.goto(H.PLATES_URL + '#w=306&d=306&mm=custom&ml=200&mr=200');
+    await page.waitForFunction(() => /not building/.test(document.getElementById('pieceTail').textContent));
+    const s = await read(page);
+    expect(s.summary).not.toMatch(/-\d/);
+    expect(s.summary).toBe('Grid: the margins leave no room for a cell.');
+    expect(s.hits).toBe(0);
+    expect(errors).toEqual([]);
+  });
+});
+
 /* No ceiling at all: 9999 × 9999 gave a 238 × 238 grid and 1600 pieces, and started
    building them one real CSG at a time. */
 test('an absurd drawer is capped rather than attempted', async ({ page }) => {
@@ -311,6 +373,90 @@ test('the leftover warning names only the axis that has leftover, and links on',
      leftover it does not have — at its worst, "(-92 × 40 mm)". */
   expect(text, 'the tight axis was reported as leftover too').not.toContain('across the depth');
   await expect(w.locator('a')).toHaveAttribute('href', 'guide/drawer-sizes/#leftover');
+});
+
+/* A joint that adds a solid floor roughly doubles the filament (a 450 × 500 drawer: 313 g
+   with Dovetail tabs, 722 g with Puzzle tabs, 735 g with the default keyed joints), and
+   nothing said so before the choice was made. The warning that came after gave advice,
+   "pick a keyed joint and set Key housing to Inside the walls", that cannot be followed
+   from Puzzle tabs: the Key housing control is not there, and the joint has no
+   wall-housed form at all. */
+test.describe('the joints that add a floor say so', () => {
+  const warns = (page) => page.$$eval('#warnings .w', (els) => els.map((e) => e.textContent));
+  const floorWarn = async (page) => (await warns(page)).find((t) => /solid floor/.test(t));
+
+  test('the menu says which joints add a solid floor, and what that costs', async ({ page }) => {
+    await H.openPlates(page);
+    const label = (v) => page.locator(`#connector option[value="${v}"]`).textContent();
+    for (const v of ['puzzle', 'bowtie', 'puzzlekey', 'snap'])
+      expect(await label(v), v).toMatch(/solid floor.*double the filament/);
+    // and not the ones that add none
+    for (const v of ['dovetail', 'hclip', 'none'])
+      expect(await label(v), v).not.toMatch(/solid floor|double/);
+  });
+
+  test('Puzzle tabs: the warning says what it costs and gives a way out that exists', async ({ page }) => {
+    await H.openPlates(page, H.PLATES_URL + '#w=450&d=500&cn=puzzle');
+    const t = await floorWarn(page);
+    expect(t, 'fixture: a puzzle plate in several pieces warns about its floor').toBeTruthy();
+    expect(t).toContain('2.6 mm solid floor');
+    expect(t, 'it does not say what the floor costs').toMatch(/roughly doubles the filament/);
+    // the control it used to send you to is not on screen for this joint
+    expect(await page.locator('#keyMountRow').isVisible()).toBe(false);
+    expect(t, 'it sent the reader to a control that is not there for this joint')
+      .not.toContain('Pick a keyed joint');
+    expect(t).toContain('Dovetail tabs');
+  });
+
+  /* The floor the joint adds is the larger of its own and the one asked for, so with a 6 mm
+     floor already wanted the joint adds nothing, and "doubles the filament" would be false. */
+  test('Puzzle tabs over a floor that is thicker already do not claim to double anything', async ({ page }) => {
+    await H.openPlates(page, H.PLATES_URL + '#w=450&d=500&cn=puzzle&bp=6');
+    const t = await floorWarn(page);
+    expect(t).toBeTruthy();
+    expect(t).not.toMatch(/doubles/);
+  });
+
+  /* Magnets on a solid base already give the plate a floor (2.8 mm), so Puzzle tabs add
+     nothing: 742 g with Dovetail tabs, 744 g with Puzzle tabs, and the warning read that
+     the joint "adds a 2.6 mm solid floor ... which roughly doubles the filament". */
+  test('Puzzle tabs over a floor the magnets already give do not claim to add one', async ({ page }) => {
+    await H.openPlates(page, H.PLATES_URL + '#w=450&d=500&cn=puzzle&mg=1&bm=solid');
+    const t = await floorWarn(page);
+    expect(t, 'fixture: the warning is still shown').toBeTruthy();
+    expect(t).not.toMatch(/doubles|adds a/);
+    expect(t).toMatch(/already has a 2\.8 mm solid floor/);
+    expect(t).toContain('adds no filament');
+  });
+
+  /* Only a plate with no floor at all has its filament about doubled by the joint's. With a
+     thinner floor of its own it is thickened (2.5 mm to 2.6 mm is 714 g to 722 g, 1% more,
+     and the warning said it "roughly doubles the filament"); with corner pockets on open
+     bosses the whole underside is closed (505 g to 741 g). */
+  test('Puzzle tabs over a thinner floor say it is thickened, not doubled', async ({ page }) => {
+    await H.openPlates(page, H.PLATES_URL + '#w=450&d=500&cn=puzzle&bp=2.5');
+    const t = await floorWarn(page);
+    expect(t, 'fixture: the warning is still shown').toBeTruthy();
+    expect(t).not.toMatch(/doubles/);
+    expect(t).toMatch(/thickens the plate's 2\.5 mm solid floor to 2\.6 mm/);
+    expect(t, 'its way out is still named').toContain('Dovetail tabs');
+  });
+
+  test('Puzzle tabs over corner pockets say the floor closes the underside, not that it doubles', async ({ page }) => {
+    await H.openPlates(page, H.PLATES_URL + '#w=450&d=500&cn=puzzle&mg=1&bm=bosses');
+    const t = await floorWarn(page);
+    expect(t, 'fixture: the warning is still shown').toBeTruthy();
+    expect(t).not.toMatch(/doubles/);
+    expect(t).toMatch(/2\.8 mm solid floor under the whole plate, where the corner pockets stood on open bosses/);
+  });
+
+  // unchanged, and its advice can be followed: the control it names is right there
+  test('a keyed joint keeps its warning, with the Key housing control on screen', async ({ page }) => {
+    await H.openPlates(page, H.PLATES_URL + '#w=450&d=500&cn=bowtie');
+    const t = await floorWarn(page);
+    expect(t).toContain('Prefer no floor? Pick a keyed joint and set Key housing to "Inside the walls".');
+    expect(await page.locator('#keyMountRow').isVisible()).toBe(true);
+  });
 });
 
 /* ---- the working surfaces, to something that cannot see them -------------- */

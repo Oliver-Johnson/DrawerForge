@@ -57,6 +57,11 @@
      background, and a select's dropdown opens white in the middle of the tool. */
   color-scheme:dark;
   --bg:#171c22; --panel:#1f262e; --panel2:#242c35; --line:#2c353f;
+  /* The outline of a field. --line is a divider, 1.14:1 against the field and 1.2:1 against
+     the panel it sits on, and a text box outlined in it has no edge a low-vision visitor can
+     find. This is 3.1:1 against the field and 3.4:1 against the panel, the 3:1 WCAG asks of
+     the edge of a control. */
+  --field-edge:#697887;
   --ink:#e9eef4; --dim:#8b98a5; --cyan:#4fc3e8; --amber:#e8b34f; --red:#e87b6a;
   --mono:ui-monospace,'SF Mono','Cascadia Code',Consolas,Menlo,monospace;
   --sans:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
@@ -134,7 +139,10 @@ a{color:var(--cyan)}
   box-shadow:0 12px 32px rgba(0,0,0,.5)}
 .ctxmenu button{display:block;width:100%;text-align:left;padding:7px 11px;border:0;
   border-radius:6px;background:none;color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
-.ctxmenu button:hover,.ctxmenu button:focus{background:var(--bg);outline:none}
+.ctxmenu button:hover{background:var(--bg)}
+/* The page's background colour against the menu's is 1.12:1, which shows nothing to
+   someone who cannot see a faint change; the outline is what says which item is on. */
+.ctxmenu button:focus{background:var(--bg);outline:2px solid var(--cyan);outline-offset:-2px}
 .ctxmenu button[disabled]{color:var(--dim);cursor:default}
 .ctxmenu button[disabled]:hover{background:none}
 .ctxmenu .sep{height:1px;margin:5px 7px;background:var(--line)}
@@ -329,7 +337,7 @@ label.f b{font-weight:500}
 /* toggles under one name, which reads as a field's does: the bins page's finger slots */
 .togs{display:grid;gap:6px}
 .togs>b{font-size:12px;font-weight:500;color:var(--dim)}
-input,select{background:var(--panel2);border:1px solid var(--line);color:var(--ink);
+input,select{background:var(--panel2);border:1px solid var(--field-edge);color:var(--ink);
   border-radius:5px;padding:7px 8px;font-family:var(--mono);font-size:13px;width:100%}
 input:focus,select:focus{outline:1px solid var(--cyan);border-color:var(--cyan)}
 select{font-family:var(--sans)}
@@ -397,11 +405,26 @@ a.ghost{display:inline-flex;align-items:center;justify-content:center;text-decor
 #cutmap .cutline{stroke:var(--cyan);stroke-width:2.5}
 #cutmap .hitline{stroke:transparent;stroke-width:11;cursor:pointer}
 #cutmap .hitline:hover{stroke:rgba(79,195,232,.28)}
+/* A touch leaves :hover on the line it touched, so the tint stays off there. The taps
+   themselves are given to the nearest line by ui.js (onMapTap). */
+@media(pointer:coarse){#cutmap .hitline:hover{stroke:transparent}}
 #cutmap text{font-family:var(--mono);fill:var(--dim)}
 #cutmap .dim{stroke:var(--dim);stroke-width:1}
 #cutmap .plabel{fill:var(--ink);font-size:13px;font-weight:600}
 #cutmap .psub{fill:var(--dim);font-size:10px}
 #cutmap .bad{fill:var(--red)}
+/* The cut map's list of cuts, for a keyboard (see drawCutChecks): one folded row in the Split
+   panel, its tick boxes in a wrapped run per band. */
+.cutdetails{margin-top:6px}
+.cutdetails summary{cursor:pointer;padding:8px 0;font-size:12.5px;color:var(--cyan)}
+.cutdetails summary:focus-visible{outline:2px solid var(--cyan);outline-offset:2px;border-radius:4px}
+.cutdetails .hint{margin:0 0 6px}
+#cutChecksBody fieldset{border:0;margin:8px 0 0;padding:0;min-width:0}
+#cutChecksBody legend{font-size:11.5px;color:var(--dim);padding:0 0 4px}
+.cutchecks{display:flex;flex-wrap:wrap;gap:6px 16px}
+.cutchecks .tog{min-height:28px}
+/* Text for a screen reader only: in the page and in the accessibility tree, taking no room */
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 #threewrap{position:relative;height:380px}
 
 /* Expanded preview. The canvas only gives up touch-action while expanded: inline it
@@ -442,14 +465,36 @@ table.pieces button{padding:5px 10px;font-size:12px}
 #warnings .w:last-child{border-bottom:none}
 #warnings .w::before{content:"⚠";color:var(--amber)}
 #warnings .w.err::before{content:"✕";color:var(--red)}
+/* Something to know rather than something wrong (an empty drawer), so not the warning sign;
+   the variation selector keeps the glyph a plain mark and not a coloured emoji. */
+#warnings .w.info::before{content:"\2139\FE0E";color:var(--dim)}
 footer{padding:18px 26px 30px;border-top:1px solid var(--line);color:var(--dim);font-size:12px;line-height:1.6}
 footer .mono{font-family:var(--mono);font-size:11px}
 .klabel{font-family:var(--mono);color:var(--cyan)}
 
 /* ---- bins: drawer fill map ---- */
-#fillwrap{padding:10px 14px 14px;overflow-x:auto}
+#fillwrap{position:relative;padding:10px 14px 14px;overflow-x:auto}
 #fillmap{display:block;margin:0 auto;max-width:100%;touch-action:none;cursor:crosshair}
-#fillmap .cell{fill:var(--panel2);stroke:var(--line);stroke-width:1}
+/* The map is one tab stop, and its ring and the cursor inside it are drawn only while the
+   keyboard has it (class kb, kept by the page: :focus-visible would match after a click that
+   focused it by script, when the keys are not the cursor's), so nothing changes for a pointer. */
+#fillmap:focus{outline:none}
+#fillmap.kb:focus{outline:2px solid var(--cyan);outline-offset:3px}
+#fillmap .kcursor{display:none;fill:rgba(232,179,79,.16);stroke:var(--amber);stroke-width:3;pointer-events:none}
+#fillmap.kb .kcursor{display:block}
+/* What an empty map says (drawMapPrompt). It lies over the map and takes no press: a button
+   that did would stand on a row of cells at 1366 x 768 and on a phone, and the first click
+   or drag there would open a panel instead. The button is for the keyboard; a plain tap on
+   its words is handed to it by the map. [hidden] is restated, as for the tip jar below. */
+.mapprompt{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:8px;padding:0 28px;text-align:center;pointer-events:none}
+.mapprompt[hidden]{display:none}
+.mapprompt p{margin:0;padding:8px 14px;border-radius:8px;background:rgba(23,28,34,.88);
+  color:var(--ink);font-size:14px;font-weight:600}
+.mapprompt button{pointer-events:none;padding:6px 12px;border-radius:8px;border:1px solid var(--line);
+  background:var(--panel);color:var(--cyan);font:inherit;font-size:12.5px}
+.mapprompt button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+#fillmap .cell{fill:var(--panel2);stroke:var(--field-edge);stroke-width:1}
 #fillmap .cell.free:hover{fill:rgba(79,195,232,.14)}
 #fillmap .bin{stroke:var(--cyan);stroke-width:2;fill:rgba(79,195,232,.20);cursor:pointer}
 #fillmap .bin.sel{fill:rgba(79,195,232,.42);stroke-width:3}
@@ -811,6 +856,35 @@ dialog.sheet::backdrop{background:rgba(8,11,15,.72)}
   /* the toggle switch itself stays 36×20 — the whole .tog label is the target, and
      it is the label that had to grow */
   .tog input{min-height:20px}
+}
+
+/* ---- the baseplates pieces table, on a phone --------------------------------------
+   Six columns need about 330 px even with the Grid column left out (it only repeats the
+   Size), and a phone gives the table 278 to 348, so the last two scrolled off: the heading
+   of Material cut in half, and each piece's STL button out of sight with nothing to say it
+   was there. Each piece is a short card instead: its name, size and fit, then its joints,
+   material and the button. The heading row stays for a screen reader. Only the baseplates
+   table, by its id: the bins page has a pieces table of its own. */
+@media(max-width:560px){
+  #pieceTable{position:relative}
+  #pieceTable thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  /* the heading of the column whose cells are hidden below goes with them, or each value
+     would be read under the heading of the column before it */
+  #pieceTable th:nth-child(2){display:none}
+  #pieceTable,#pieceTable tbody{display:block}
+  #pieceRows tr{display:grid;grid-template-columns:4.6em 1fr auto auto;align-items:center;gap:4px 10px;
+    grid-template-areas:"piece size size fit" "joints joints mat stl";
+    padding:9px 12px;border-bottom:1px solid var(--line)}
+  #pieceRows td{display:block;padding:0;border:0}
+  #pieceRows td:nth-child(1){grid-area:piece}
+  #pieceRows td:nth-child(2){display:none}
+  #pieceRows td:nth-child(3){grid-area:size}
+  #pieceRows td:nth-child(3)::after{content:" mm";color:var(--dim)}
+  #pieceRows td:nth-child(4){grid-area:joints}
+  #pieceRows td:nth-child(5){grid-area:fit}
+  #pieceRows td:nth-child(6){grid-area:mat}
+  #pieceRows td:nth-child(7){grid-area:stl}
+  #pieceRows td[colspan]{grid-area:auto;grid-column:1/-1}
 }
 
 /* ---- the phone's section bar ----------------------------------------------

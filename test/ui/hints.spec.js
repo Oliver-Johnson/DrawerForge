@@ -179,3 +179,28 @@ test('a joint hint switched in by the joint picked has a working "more"', async 
   await expect(pkey.locator('.moretext')).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+/* The hint under the split buttons described Staggered, always, with Balanced selected as
+   it is on arrival; Balanced was explained nowhere on the page. It follows the pick now,
+   as the plate style hint does: the mode that is picked leads, the rest are behind "more". */
+test('baseplates: the split hint describes the mode that is picked', async ({ page }) => {
+  const errors = await H.openPlates(page);
+  // arrival: Balanced is selected, and it is Balanced that is explained
+  await expect(page.locator('#splitHintLead')).toHaveText(/^Balanced makes the pieces about equal in size/,
+                                                          { timeout: 5000 });
+  for (const [v, re] of [['staggered', /^Staggered offsets joints/], ['plates', /^Fewest plates searches/],
+                         ['manual', /^Manual keeps the cuts/], ['balanced', /^Balanced makes the pieces/]]) {
+    await page.locator(`#splitSeg button[data-v="${v}"]`).click();
+    await expect(page.locator('#splitHintLead')).toHaveText(re);
+  }
+  // the others are still said, behind "more", and so is the way into Manual
+  const all = await page.locator('#splitHint').evaluate((e) => e.textContent);
+  for (const re of [/Staggered offsets/, /Fewest plates searches/, /that switches to Manual/])
+    expect(all).toMatch(re);
+  // and from Manual, the three that are not it
+  await page.locator('#splitSeg button[data-v="manual"]').click();
+  const fromManual = await page.locator('#splitHint').evaluate((e) => e.textContent);
+  for (const re of [/Balanced makes/, /Staggered offsets/, /Fewest plates searches/])
+    expect(fromManual).toMatch(re);
+  expect(errors).toEqual([]);
+});
