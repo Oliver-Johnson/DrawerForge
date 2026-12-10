@@ -2468,8 +2468,9 @@ function healCsgSeams(polys, again) {
        thousandth; from its first, as before, where none is. That design is the engine's
        only: over corner pockets the page caps a head's depth at 2.4 (mountLimits). No
        design the page takes is known to need this, but it keeps the rule above from
-       writing a triangle with no area, and it costs nothing where the rule does not fire
-       (docs/ENGINE.md; the audit holds the engine's design to it). */
+       writing a triangle with no area unless no corner has a sound fan, and it costs
+       nothing where the rule does not fire (docs/ENGINE.md; the audit holds the engine's
+       design to it). */
     let onCorner = false;
     if (flat && !line) {
       const x = Math.round(c[0] * 1000), y = Math.round(c[1] * 1000), z = Math.round(c[2] * 1000);

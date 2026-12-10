@@ -1323,10 +1323,11 @@ currently installed):
   back, in 4,093 page designs a review built, 524 more round this one, and 667 of mine
   where a counterbore's top stands within microns of a pocket's roof or a wall key is put
   in from above near the bowtie. It stays all the same. The line rule sends out whole a
-  face that is only near a line, and this is what keeps that from ever writing a
-  triangle with no area into the file, at no cost where the rule does not fire (it looks
-  for a corner only where it does). The audit holds the engine's design to it, labelled
-  as one the page refuses; from its first corner it fails there.
+  face that is only near a line, and this is what keeps that from writing a triangle
+  with no area into the file, unless no corner has a sound fan, at no cost where the
+  rule does not fire (it looks for a corner only where it does). The audit holds the
+  engine's design to it, labelled as one the page refuses; from its first corner it
+  fails there.
 - **A last cut can fold the fan the cut before it left.** One cut can cross a facet just
   past `VTOL` from its corner, and leave a strip a couple of microns wide that the repair
   mends and fans from its average. That is clean as it stands. Every spoke of that fan
@@ -1476,10 +1477,10 @@ currently installed):
   3,581 to 3,547; read back from the file, open edges 7,708 to 0, folds 14 to 11, wound
   twice 17 to 0, and designs with any of them 549 to 7: the six above, and one more of
   the 403 whose file read back with the 1 fold it had on main, beside its 12 open edges.
-  A review's 4,093
-  designs of its own, all of them the page's, agree: no design that builds clean on main
-  changes a byte, and none is worse in any count of the mesh or the file but one triangle
-  with no area more, in three designs whose files read back clean.
+  A review's own 3,577 designs, all of them the page's, agree: no design that builds clean
+  on main changes a byte, and none is worse in any count of the mesh or the file but one
+  triangle with no area more, in three designs whose files read back clean. Its rebuild
+  of 516 of the roof designs above found the same six worse in the file.
 - **A face can keep a plane its corners have left.** `healCsgSeams` lets a mended face keep
   its parent's plane while the weld moves its corners (see `BspNode`), and a later cut
   reads the two apart: it splits the face where its corners put it, and clips its own
