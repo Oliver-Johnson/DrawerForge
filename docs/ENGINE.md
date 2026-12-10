@@ -1627,7 +1627,11 @@ currently installed):
   follow it (a wall bowtie at 45.09 mm with screws under corner pockets, beside #95's
   45.3 mm row; A1 read back with 2 folds). Then a layout is taken whose triangles have
   area and face the face's side, each within 60 degrees of its own direction once its
-  corners are in float32, with the rest asked as before. The fold test is what keeps that
+  corners are in float32, with the rest asked as before, and no two of its own triangles
+  back to back across a diagonal of the layout: each may stand almost square to the
+  plane, so two on one diagonal can fold where two within 60 degrees of it cannot (a
+  review made thin faces take this path and found 3 folds in 1,974 without that asked,
+  none in 200,000 with it). The fold test across the face's edges is what keeps the rest
   from folding: 19 designs in the sweep below have a face where every such layout but
   the plain fan folds (wall puzzle keys put in from above, on the cup's wall where the
   socket's cone crosses it), and laid out without it they fold 2 to 6 times a piece;
@@ -1637,12 +1641,18 @@ currently installed):
   pinched face; a piece with neither is handed back as it came, the same array. A
   triangle that float32 only tilts is not one: a long sliver of real area whose normal
   float32 turns 90 to 96 degrees off its face folds nothing, and asked after as well, it
-  changed three page designs whose files read back clean. Where it has something to lay
+  changed three page designs whose files read back clean. Float32 can turn such a sliver
+  right over, though, and then it folds, on main as here: a 42 mm dovetail with screws
+  under a 2.755 mm head (84 × 126 mm drawer, solid floor) has one on A1's floor, 14 mm
+  long and half a nanometre high, and reads back with 3 folds. Nothing here looks at it.
+  Where it has something to lay
   out it tables the edges of the polygons with a corner near those alone, one pass over
   the piece's corners each time. Where it has nothing, it is a scan of the polygons: on
   the largest piece the page builds (576 cells with corner pockets, magnets and screws,
   1.6 million triangles) 95 to 100 ms of 7.1 to 7.4 s, and 11 ms of 740 on a 306 × 380 mm
-  drawer of 4 pieces; the 4 × 4 roof plate above, with 32 faces to lay out, 54 ms.
+  drawer of 4 pieces; the 4 × 4 roof plate above, with 32 faces to lay out, 54 ms. Where
+  every cell has a roof to lay out it is about a tenth of the build: a review measured
+  1.9 s of 16 s on that roof at 576 cells.
 
   Swept against #115's head (cbea59b), every piece built on both in one process and
   compared to the bit, and counted in the mesh, in the STL read back, and in the 3MF as
@@ -1659,3 +1669,15 @@ currently installed):
   3MF. The 3MF has folds of its own still: it writes every corner to a thousandth, and a
   sliver thinner than that turns over there; 1,769 over the 3,608 on #115's head, 1,550
   here.
+
+  Not every file reads back clean, though that sweep's did. A review's own 2,118 page
+  designs read back with 676 folds on #115's head and 6 here, in two designs: the
+  dovetail above, and #117's own 42 mm roof (4 × 2 cells, the head 3.267 deep). On one
+  magnet pocket's roof there a line lies across a polygon that is itself a sliver
+  (|cross| 2.4e-6); with the line's corner in it, the only layout of that polygon with
+  area has a triangle float32 turns right over, so the line stays as it was, and A1
+  reads back with its 3 folds (9 on #115's head) and its one triangle with no area. Both
+  are slivers thinner than float32 can hold where they lie. A fix would treat a polygon
+  whose triangles float32 turns over or flattens as a line, and fold it into the polygon
+  beside it; that is not this. The audit holds the roof at its 3 folds, so that fix shows
+  there.

@@ -6920,7 +6920,8 @@ function unfoldFinished(polys) {
  * lies within 60 degrees of the plane, in float64 and in float32 alike; no diagonal is an
  * edge the piece already has or runs between two corners in one thousandth; and no
  * triangle lies back to back with the one across its edge. (A face whose corners leave
- * its plane more steeply than that is laid out to follow them; see below.) A line goes
+ * its plane more steeply than that is laid out to follow them, and then no two of its
+ * own triangles may lie back to back either; see below.) A line goes
  * into its polygon, and a pinched polygon is split, only if what comes of it is laid out
  * soundly; otherwise each stays as it was, and so does every other polygon, to the byte:
  * a piece with none of these kinds is handed back as it came. An edge stays an edge and a
@@ -7034,7 +7035,7 @@ function layFinished(polys) {
 
   // the first sound layout of corners `vs` on plane normal `nn`: triangles, or null
   const sound = (ts, vs, nn, steep) => {
-    const n = vs.length, at = new Map(vs.map((v, i) => [v, i]));
+    const n = vs.length, at = new Map(vs.map((v, i) => [v, i])), own = new Map();
     for (const t of ts) {
       const x = V.cross(V.sub(t[1], t[0]), V.sub(t[2], t[0])), l = Math.sqrt(V.dot(x, x));
       if (l < 1e-9 || V.dot(x, nn) < (steep ? 1e-12 : 0.5) * l) return false;
@@ -7047,6 +7048,11 @@ function layFinished(polys) {
           // folds across its edge (a triangle there with no area has no direction to fold by)
           if (l2.length === 1 && l2[0].u && (back(u, l2[0].u) || back(w, l2[0].w))) return false;
         } else if (key(a) === key(b) || l2.length) return false;                          // a diagonal already there
+        else if (steep) {   // its own diagonal: the two triangles on it, standing off, not back to back
+          const k = ek(a, b), o = own.get(k);
+          if (o && (back(u, o.u) || back(w, o.w))) return false;
+          own.set(k, { u, w });
+        }
       }
     }
     return true;
@@ -7113,9 +7119,11 @@ function layFinished(polys) {
      Where none is, a face's corners can leave its plane more steeply than 60 degrees: a
      wall's foot kinked 2 microns across itself, which every triangle on that kink stands
      off the wall to follow. Then a layout is taken whose triangles have area and face the
-     face's side, each as written within 60 degrees of its own direction, with nothing else
-     asked differently: a triangle that stands off where the face does, in place of one
-     with no direction at all. */
+     face's side, each as written within 60 degrees of its own direction, and no two of
+     them back to back across a diagonal of its own (each may stand almost square to the
+     plane, so two on one diagonal can fold where two within 60 degrees of it cannot):
+     a triangle that stands off where the face does, in place of one with no direction at
+     all. */
   const area = (t) => V.len(V.cross(V.sub(t[1], t[0]), V.sub(t[2], t[0])));
   const isLine = (vs) => fan(vs).every((t) => area(t) < 1e-9);
   for (const i of todo) {

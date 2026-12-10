@@ -3928,7 +3928,10 @@ console.log('\nopen edges, as the page counts them after a build, and the design
      but its own would fold, a face is left as it was: a wall puzzle key from above at
      36.77 mm keeps 2 triangles with no area in A1 (on file, and the row's only allowance),
      on the cup's wall where the socket's cone crosses it, and reads back clean; laid out
-     the steep way without asking for folds, A1 had 4. */
+     the steep way without asking for folds, A1 had 4. The two after it, found in review,
+     hold the test that every triangle laid out has area: a floor puzzle key at 44.51 mm
+     whose pieces gain triangles with no area without it, and a wall puzzle key at 41.2 mm
+     whose A2 reads back with 2 folds with neither that test nor its float32 twin. */
   const FIXED = [
     ['#89: 37.5 mm, wall bowtie from above, 7.8 mm magnet', { pitch: 37.5, drawerW: 150, drawerD: 75, bedW: 90,
       bedD: 400, connector: 'bowtie', keyMount: 'wall', keyInsert: 'top', magnets: true, magnetD: 7.8,
@@ -3974,6 +3977,15 @@ console.log('\nopen edges, as the page counts them after a build, and the design
     ['#117: 36.77 mm, wall puzzle key from above, 7.06 mm magnet', { pitch: 36.77, drawerW: 73.54,
       drawerD: 147.08, bedW: 51.48, bedD: 400, connector: 'puzzlekey', keyMount: 'wall', keyInsert: 'top',
       tolerance: 'loose', magnets: true, magnetD: 7.06 }, {}, { A1: 2 }],
+    ['44.51 mm, floor puzzle key, corner pockets, 2.766 magnet, 12.83 head (the area test)', { pitch: 44.51,
+      drawerW: 133.53, drawerD: 133.53, bedW: 146.88, bedD: 102.37, marginMode: 'auto', connector: 'puzzlekey',
+      keyMount: 'floor', keyInsert: 'bottom', tolerance: 'loose', baseMode: 'bosses', outerRadius: 2.73, magnets: true,
+      magnetD: 2.766, magnetH: 1, screws: true, screwHoleD: 2, screwHeadD: 12.83, screwHeadDepth: 2.095 }, {}],
+    ['41.2 mm, wall puzzle key, 6.048 magnet above, screws (the area test, as written)', { pitch: 41.2, drawerW: 164.8,
+      drawerD: 123.6, bedW: 61.8, bedD: 107.12, mLeft: 1.13, mRight: 1.42, mFront: 0.71, mBack: 0.3,
+      connector: 'puzzlekey', keyMount: 'wall', keyInsert: 'bottom', tolerance: 'tight', outerRadius: 2.25,
+      topCutoff: 0.41, magnets: true, magnetSide: 'top', magnetD: 6.048, magnetH: 1, screws: true, screwHoleD: 3.661,
+      screwHeadD: 7.317, screwHeadDepth: 1.037 }, {}],
   ];
   for (const [name, over, fours, flats = {}] of FIXED) {
     const ps = measure(over);
@@ -3982,12 +3994,14 @@ console.log('\nopen edges, as the page counts them after a build, and the design
       return p.open || p.folds || p.wind || p.inverted || p.four > (fours[p.id] || 0) ||
         f.open || f.folds || f.wind || f.inverted || f.four > (fours[p.id] || 0) || p.flat > (flats[p.id] || 0);
     });
-    // a passing row that kept triangles with no area on file says so
+    // a passing row that kept triangles with no area on file says so, and says when it kept fewer
     const kept = ps.filter((p) => p.flat).map((p) => `${p.id} with ${p.flat} triangle${p.flat > 1 ? 's' : ''} with no area`);
+    const fewer = Object.keys(flats).filter((id) => (ps.find((p) => p.id === id) || { flat: 0 }).flat < flats[id]);
     console.log(`  ${name.length > 58 ? `${name}\n  ${''.padEnd(58)}` : name.padEnd(58)} ${off.length ? `${off.map((p) =>
       `${p.id} ${p.open} open, ${p.four} used four times, ${p.folds} folds, ${p.wind} wound twice; read back ` +
       `${p.file.open} open, ${p.file.folds} folds, ${p.file.wind} wound twice; ${p.flat} with no area`).join('; ')}   FAIL` :
-      `closed, unfolded, and so read back${kept.length ? `; ${kept.join(', ')}, as on file` : ''}`}`);
+      `closed, unfolded, and so read back${kept.length ? `; ${kept.join(', ')}, as on file` : ''}` +
+      `${fewer.length ? `   (fewer with no area than on file: lower ${fewer.map((id) => `${id}'s ${flats[id]}`).join(', ')})` : ''}`}`);
     if (off.length) bad++;
   }
   /* A line turned over (#117). A wall snap at 34.96 mm with screws under corner pockets
@@ -4009,6 +4023,25 @@ console.log('\nopen edges, as the page counts them after a build, and the design
       `${p.id} ${p.open} open, ${p.folds} folds, ${p.wind} wound twice; read back ${p.file.folds} folds, ` +
       `${p.file.wind} wound twice; ${p.flat} with no area`).join('; ') + '   FAIL' : ps.map((p) =>
       `${p.id} ${p.wind} wound twice, ${p.file.folds} folds read back`).join('; ')}`);
+    if (off.length) bad++;
+  }
+  /* A line kept (#117's own 42 mm family, its head 3.267 deep, 4 x 2 cells). On a magnet
+     pocket's roof in A1 a three-corner line lies across a polygon that is itself a sliver,
+     |cross| 2.4e-6: with the line's corner in it, the only layout of that polygon with
+     area has a triangle float32 turns right over. So the line stays as it was, and A1
+     reads back with 3 folds (9 on #115's head), the line's own. Held to no open edge and
+     no more than those 3 folds: it is what keeps a line whose polygon cannot take its
+     corners (dropped all the same, A1 has 3 open edges). The next fix shows here. */
+  {
+    const ps = measure({ pitch: 42, drawerW: 168, drawerD: 84, bedW: 400, bedD: 400, connector: 'none',
+      magnets: true, screws: true, screwHoleD: 3, screwHeadD: 3.909, screwHeadDepth: 3.267 });
+    const off = ps.filter((p) => p.open || p.folds || p.wind || p.inverted || p.four || p.file.open ||
+      p.file.folds > (p.id === 'A1' ? 3 : 0) || p.file.wind || p.file.inverted || p.file.four);
+    const a1 = ps.find((p) => p.id === 'A1');
+    console.log(`  ${'#117: 42 mm, 4 x 2, head 3.267 deep, a line kept'.padEnd(58)} ${off.length ? off.map((p) =>
+      `${p.id} ${p.open} open, ${p.folds} folds; read back ${p.file.open} open, ${p.file.folds} folds`).join('; ') +
+      '   FAIL' : ps.map((p) => `${p.id} ${p.file.folds} folds read back`).join('; ') +
+      (a1 && a1.file.folds < 3 ? '   (fewer than on file: lower the 3)' : '')}`);
     if (off.length) bad++;
   }
   console.log(`  openEdges against the edges counted as strings, every piece above: ${disagree ? `${disagree} DISAGREE` : 'the same'}`);
