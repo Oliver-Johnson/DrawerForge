@@ -7,7 +7,8 @@
  * Every layout here has a wall of 5 or 10 mm, where the limit is small enough to reach.
  * The numbers are worked by hand from the rule (one wall thick per divider, across the
  * inside of the bin): with a 5 mm wall a bin 0.5 wide takes 1, one cell 5, two cells 13,
- * three 22; with a 10 mm wall one cell takes 1, four cells 13, eight 30.
+ * three 22; with a 10 mm wall one cell takes 1, four cells 13, eight 30; with a 1.2 mm wall
+ * one cell takes 31.
  */
 'use strict';
 const { test, expect } = require('@playwright/test');
@@ -55,7 +56,7 @@ test('Apply to all holds each bin to the dividers that fit across it', async ({ 
 });
 
 test('Apply to all in a wall too thick for a half bin to hold any divider gives it none', async ({ page }) => {
-  // 5.9 mm: a half cell is 20.5 mm inside the wall, which holds none
+  // 5.9 mm: a half bin is 20.5 mm across, 8.7 mm inside its walls, short of the 11.8 mm one divider needs
   await openAt(page, 'bl=' + BINS(5.9, [2, 2], [0, 0], [0, 0], [0, 0]));
   await H.clickCell(page, 0, 0);
   await page.locator('#applyAll').click();
@@ -71,6 +72,46 @@ test('Apply to all does not touch counts that already fit, nor a plain design\'s
   await page.locator('#applyAll').click();
   expect(await counts(page)).toEqual([[3, 3, 3, 2], [1, 1, 3, 2], [0.5, 0.5, 3, 2], [2, 1, 3, 2]]);
   expect(await bl(page)).toBe(want);
+});
+
+test('Apply to all holds a bin to the limit of the wall it is given, not the wall it had', async ({ page }) => {
+  // the 1 x 1 starts at 1.2 mm, where 31 fit; it is given 5 mm, where 5 fit
+  await openAt(page, 'bl=0-0-3-3-3-5-1.2-8-8_3-0-1-1-3-1.2-1.2-0-0');
+  await H.clickCell(page, 0, 0);
+  await page.locator('#applyAll').click();
+  expect(await page.evaluate(() => B().map((b) => [b.u, b.v, b.wall, b.divX, b.divY])))
+    .toEqual([[3, 3, 5, 8, 8], [1, 1, 5, 5, 5]]);
+});
+
+test('Apply to all from a bin already over its own limit gives every bin the same count', async ({ page }) => {
+  await openAt(page, '');
+  // a 1 x 1 holding a 2 x 2's 13 at 5 mm (a resize cut short can leave one), either side of a 2 x 2
+  const run = (sourceFirst) => page.evaluate((sourceFirst) => {
+    const mk = (x, u) => Object.assign(binFromState(x, 0, u, u), { wall: 5, divX: 0, divY: 0 });
+    const src = Object.assign(mk(0, 1), { divX: 13, divY: 13 }), big = mk(3, 2);
+    layers = [{ bins: sourceFirst ? [src, big] : [big, src] }]; cur = 0; clearSel();
+    selected = sourceFirst ? 0 : 1;
+    $('applyAll').click();
+    return B().map((b) => `${b.u}x${b.v}:${b.divX}/${b.divY}`).sort();
+  }, sourceFirst);
+  expect(await run(true), 'source first').toEqual(['1x1:5/5', '2x2:5/5']);
+  expect(await run(false), 'source last').toEqual(['1x1:5/5', '2x2:5/5']);
+});
+
+test('Apply to all onto removable dividers holds the count to what fits across, not to the rails', async ({ page }) => {
+  // a fixed 3 x 3 with 40 both ways, a removable 1 x 1 (31 fit across, its rails hold 10), 1.2 mm walls
+  await openAt(page, 'bl=0-0-3-3-3-1.2-1.2-40-40_3-0-1-1-3-1.2-1.2-0-0-0-1-1-1-1-0-0-0-0-1');
+  await H.clickCell(page, 0, 0);
+  await page.locator('#applyAll').click();
+  const one = () => page.evaluate(() => { const b = B()[1], d = builtDivs(b);
+    return [b.divX, b.divY, d.divX, d.divY]; });
+  expect(await one(), 'asks for 31, built with 10').toEqual([31, 31, 10, 10]);
+  expect(await page.evaluate(() => binIssues(B()[1], cur).some((x) =>
+    x.note && /built with 10 removable dividers across and 10 along, not the 31 and 31 it asks for/.test(x.t)))).toBe(true);
+  const link = await bl(page);
+  await H.clickCell(page, 3, 0);
+  expect(await one(), 'selecting it changes nothing').toEqual([31, 31, 10, 10]);
+  expect(await bl(page)).toBe(link);
 });
 
 test('Split to fit holds each piece to the dividers that fit across it', async ({ page }) => {
@@ -91,6 +132,15 @@ test('Split to fit leaves counts that fit as they were', async ({ page }) => {
   await expect(page.locator('#splitFit')).toHaveText(/4×1 \+ 4×1/);
   await page.locator('#splitFit').click();
   expect(await counts(page)).toEqual([[4, 1, 3, 2], [4, 1, 3, 2]]);
+});
+
+test('Split to fit holds each piece along its depth too', async ({ page }) => {
+  // 1 x 8 with 10 mm walls takes 30 along, a 1 x 4 only 13
+  await openAt(page, 'w=100&d=400&bl=0-0-1-8-3-10-1.2-1-25');
+  await H.clickCell(page, 0, 0);
+  await expect(page.locator('#splitFit')).toHaveText(/1×4 \+ 1×4/);
+  await page.locator('#splitFit').click();
+  expect(await counts(page)).toEqual([[1, 4, 1, 13], [1, 4, 1, 13]]);
 });
 
 test('Fill the rest holds the bins it adds to the dividers that fit across them', async ({ page }) => {
