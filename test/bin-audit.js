@@ -1609,6 +1609,56 @@ const weldBad = (polys, step, off = 0) => {
   if (some.length < 3 || !flush || fails.length) bad++;
 }
 
+console.log('\nfixed dividers that fill the cavity from wall to wall');
+/* Fixed dividers a wall thick and close enough run into each other and fill the cavity
+   from side wall to side wall, one block. The page's fields and links stop well short of
+   that many, but the engine builds what it is given. Where the block's ends came a BLOAT
+   into the walls, which is where the scoop, the label shelf and the other direction's
+   dividers end, it shared their edges: 18 used four times on a 0.5x0.5 with a 5.9 mm wall
+   and 2 each way, 2 with a scoop and a shelf. Which counts do that is arithmetic, worked
+   out here as the bin is meant to be: n dividers evenly spaced and one wall thick, the
+   outermost face at -inner + 2 inner / (n + 1) - wall / 2. So every wall from 0.4 to 10 mm,
+   in tenths, is tried on four sizes with every count up to 60. Each count whose block ends
+   within a micron of a BLOAT into the walls is built both ways, and each way alone with a
+   scoop and a shelf; the count of those is printed and must not be zero. Those from a
+   micron to 20 µm off it are welded at 5 and 10 µm, as a slicer may weld, and must still
+   have every edge used twice. Only on walls of 1.2 mm and up: a thinner wall has its boxes
+   cut to the cavity's rounded corner (see "divider boxes cut to the cavity's rounded
+   corner"), where the two directions' cuts stand 10 µm apart by design, and a 10 µm weld
+   joins those whether the dividers fill the cavity or not. */
+{
+  const BLOAT = 0.05;
+  const rows = [], near = [];
+  for (const s of [0.5, 1, 1.5, 2])
+    for (let w = 4; w <= 100; w++) {
+      const wall = w / 10, inner = (s - 1) * SPEC.pitch / 2 + 20.75 - wall;
+      for (let n = 1; n <= 60; n++) {
+        const off = Math.abs(-inner + 2 * inner / (n + 1) - wall / 2 + inner + BLOAT);
+        const name = `${s} cells, wall ${wall}, ${n}`;
+        if (off < 0.001)
+          rows.push([`${name} both ways`, { u: s, v: s, hUnits: 3, wall, divX: n, divY: n }],
+                    [`${name} across, scoop, shelf`, { u: s, v: 1, hUnits: 3, wall, divX: n, scoop: 5, label: 8 }],
+                    [`${name} along, scoop, shelf`, { u: 1, v: s, hUnits: 3, wall, divY: n, scoop: 5, label: 8 }]);
+        else if (off < 0.02 && wall >= 1.2)
+          near.push([`${name} both ways, scoop, shelf`, { u: s, v: s, hUnits: 3, wall, divX: n, divY: n, scoop: 5, label: 8 }]);
+      }
+    }
+  const fails = rows.map(([name, cfg]) => { const f = cleanBuild(cfg); return f ? `${name}: ${f}` : ''; })
+    .filter(Boolean);
+  console.log(`  ${`${rows.length / 3} counts on it`.padEnd(34)} ` + (!rows.length ? 'NONE FOUND to build'
+    : fails.length ? `FAILED ${fails.length} of ${rows.length}, among them ${fails.slice(0, 3).join('; ')}`
+    : `${rows.length} builds, all clean`));
+  const welded = [];
+  for (const [name, cfg] of near) {
+    const polys = buildBin(G, cfg).polys, b5 = weldBad(polys, 0.005), b10 = weldBad(polys, 0.01);
+    if (b5 || b10) welded.push(`${name}: ${b5} edges at 5 µm, ${b10} at 10 µm`);
+  }
+  console.log(`  ${`${near.length} just off it`.padEnd(34)} ` + (!near.length ? 'NONE FOUND to build'
+    : welded.length ? `FAILED ${welded.length} welded, among them ${welded.slice(0, 3).join('; ')}`
+    : 'welded at 5 and 10 µm, all clean'));
+  if (!rows.length || fails.length || !near.length || welded.length) bad++;
+}
+
 console.log('\nremovable dividers both ways, at every count up to the most that fit');
 /* Removable both ways, the end rails of the two directions end beside each other, each a
    rail's depth and the clearance out from its wall. Where the end spacing on both axes was

@@ -3390,9 +3390,35 @@ function buildBin(G, cfg) {
        millimetre shallower too, so a divider that came to the plain shelf's front would
        stop short of it, or flush with it. Nothing, when there is no shelf. */
     const front = !c.divRemovable && shelf ? id - shelf.depth : NaN;
+    /* Fixed dividers thick enough and close enough run into each other and fill the cavity
+       from side wall to side wall as one span, whose ends can come a BLOAT into each wall,
+       where the scoop, the label shelf and the other direction's dividers all end: a
+       0.5x0.5 with a 5.9 mm wall and 2 each way does, and so does a 3 mm wall with 9. The
+       page's fields and links stop well short of that many dividers (maxDividers: 0 and
+       3 there), but this builds what it is given. Built plain, the block shared its bottom front edge
+       with the scoop and its top back edge with the shelf, and with the same count both
+       ways the two blocks were one box built twice: 18 edges used four times. So the end
+       of a plain one within ten times WELD of that plane, either side, as at the shelf
+       (dividerSpans), runs a BLOAT on into the wall, where nothing else ends: a little
+       more divider inside the wall, and the same cavity. Where that would stand out
+       through the rounded corner, and so be cut to the corner instead, it stops half a
+       BLOAT short of the plane: still plain, and still in the wall. One that is already
+       cut to the corner (box) ends on its own outline, not on that plane, and is left as
+       it is. */
+    const wallEnds = (list, inner, corner) => {
+      if (c.divRemovable) return list;
+      const plain = (a, b) => !outsideArc(hw, hd, ...corner(a), n) && !outsideArc(hw, hd, ...corner(b), n);
+      const on = (v) => Math.abs(Math.abs(v) - inner - BLOAT) < 10 * WELD;
+      return list.map(([a, b]) => {
+        if (!(on(a) || on(b)) || !plain(a, b)) return [a, b];
+        const to = (d) => [a, b].map((v) => (on(v) ? Math.sign(v) * (inner + d) : v));
+        return plain(...to(2 * BLOAT)) ? to(2 * BLOAT) : to(BLOAT / 2);
+      });
+    };
     /* Removable ones no more than fit, however many are asked for, and none with holes
        across the floor, which are what divides it: built, at the top. */
-    const xs = spans(built.divX, iw), ys = spans(built.divY, id, front);
+    const xs = wallEnds(spans(built.divX, iw), iw, (x) => [x, id + BLOAT]);
+    const ys = wallEnds(spans(built.divY, id, front), id, (y) => [iw + BLOAT, y]);
     /* Removable both ways, the rails of one direction end in the cavity beside those of
        the other. Where the end spacing on both axes is a rail and its reach (half a
        plate, twice the clearance and 2.4 mm), the tip of the end divY rail came to the

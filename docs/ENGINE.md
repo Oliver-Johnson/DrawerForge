@@ -360,6 +360,18 @@ construction plus overlapping shells, so none of §2 is reachable. Keep it that 
   what happens when two mating profiles disagree about it.
 - All rings in one bin must share a vertex count so the skins stitch. `SSEG` is a
   constant, not a parameter, for exactly this reason.
+- **A block of fixed dividers does not end where the scoop and the shelf end.** The scoop,
+  the label shelf and every divider run a BLOAT into the walls they meet, so their ends
+  share one plane at each wall. Fixed dividers thick and many enough merge into one block
+  that fills the cavity from side wall to side wall (`dividerSpans`), and its ends can land
+  on that plane too: a 0.5x0.5 with a 5.9 mm wall and 2 each way put them exactly there,
+  and the block shared an edge with the scoop and one with the shelf, or every edge with
+  the block the other way. The page's fields and links never ask for that many dividers,
+  but `buildBin` builds what it is given. So a plain block's end within ten times WELD of
+  that plane runs a BLOAT further into the wall (`wallEnds`), or stops half a BLOAT short
+  of it where going further would take it through the rounded corner, and a block already
+  cut to the corner is left as it is. Only bins with such a block change; the audit builds
+  every count that ends on the plane, and welds those just off it.
 
 ## 5. Verifying a change
 
