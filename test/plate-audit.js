@@ -3485,6 +3485,10 @@ console.log('\nFewest plates stays quick, and keeps its plans:');
      [[6, 12, 18], [6, 12, 18], [6, 12, 18], [6, 12, 18]]],
     [{ drawerW: 600, drawerD: 450, bedW: 256, bedD: 256, connector: 'none', pitch: 30 }, [8],
      [[8, 16], [8, 16]]],
+    /* Four bands where five would have split it differently: the limit that decides it. Letting
+       the first look use five changes this plan, and 19 of the 309 others a random sweep found. */
+    [{ drawerW: 1035, drawerD: 859, bedW: 350, bedD: 256, connector: 'none' }, [5, 11, 16],
+     [[8, 16], [8, 16], [8, 16], [8, 16]]],
   ];
   let same = 0;
   for (const [o, rows, cols] of PLANS) {
@@ -3496,6 +3500,116 @@ console.log('\nFewest plates stays quick, and keeps its plans:');
   }
   console.log(`  ${same}/${PLANS.length} reference drawers split exactly as before`);
   if (same !== PLANS.length) bad++;
+
+  /* The drawers it used to give up on. Past four bands an axis (or four exactly, with the
+     margins tipping the even split over the bed) the first look finds no pattern, the
+     search returned nothing and the page used the balanced split — the same plates as
+     picking Balanced, several more than needed. The second look is held to a work budget
+     and keeps its answer only when it beats the balanced split, so each of these is
+     pinned at the plates it finds now. A search that gets better lowers a pin: take the
+     new number deliberately, as the pins on the splits above are. What each one costs is
+     time the page spends on every keystroke, so it is held to two seconds as the drawers
+     above are; the slowest takes about 0.1 s. */
+  const platesFor = (cfg) => {
+    const L = G.computeLayout(cfg);
+    const extra = cfg.connector === 'dovetail' ? 2.5 : 0;
+    return G.packPlates(L.pieces.map((pc) => ({
+      id: pc.id, w: pc.mL + pc.nx * cfg.pitch + pc.mR + extra, d: pc.mF + pc.ny * cfg.pitch + pc.mB + extra,
+      h: 4.25, qty: 1, stackable: false })), cfg.bedW, cfg.bedD, 4, {}).length;
+  };
+  const LONG = [
+    [{ drawerW: 300, drawerD: 900, bedW: 220, bedD: 220 }, 7],
+    [{ drawerW: 600, drawerD: 1000, bedW: 256, bedD: 256 }, 11],
+    [{ drawerW: 1000, drawerD: 600, bedW: 256, bedD: 256 }, 11],
+    [{ drawerW: 400, drawerD: 1100, bedW: 256, bedD: 256 }, 9],
+    [{ drawerW: 500, drawerD: 1260, bedW: 180, bedD: 180 }, 24],
+    [{ drawerW: 300, drawerD: 700, bedW: 180, bedD: 180 }, 8],
+    [{ drawerW: 1100, drawerD: 300, bedW: 180, bedD: 180 }, 12],
+    [{ drawerW: 300, drawerD: 900, bedW: 220, bedD: 220, connector: 'none' }, 7],
+  ];
+  let found = 0;
+  for (const [o, want] of LONG) {
+    const cfg = Object.assign({}, G.DEFAULTS, o);
+    const t = time(o);
+    const fewest = t.err ? null : platesFor(Object.assign({}, cfg, { splitMode: 'manual', rowCuts: t.L.rowCuts, colCuts: t.L.colCuts }));
+    const balanced = platesFor(Object.assign({}, cfg, { splitMode: 'balanced' }));
+    const direct = G.optimizeForPlates(Object.assign({}, cfg, { splitMode: 'balanced' }));
+    const ok = !t.err && direct && direct.plates <= want && fewest <= want && fewest < balanced && t.ms < 2000;
+    if (ok) found++;
+    else console.log(`  ${o.drawerW} × ${o.drawerD} on a ${o.bedW} mm bed: ` +
+      `${t.err ? 'THREW ' + t.err : `search ${direct ? direct.plates + ' plates' : 'FOUND NOTHING'}, ` +
+      `${fewest} plates split, balanced ${balanced}, ${t.ms} ms`}   FAIL`);
+  }
+  console.log(`  ${found}/${LONG.length} long drawers get fewer plates than the balanced split`);
+  if (found !== LONG.length) bad++;
+
+  /* A design that built keeps building. The second look is told what the page will not take
+     — more pieces than it builds (60), keys that meet, less room for a magnet or a screw
+     than the balanced split leaves — and a split that crosses one of those is held back
+     where the balanced one did not. Each of these gave a split the page refuses when the
+     search ranked by plates alone: 62 pieces where the balanced one has 60; two keys too
+     close at 13.5 mm; and a magnet ceiling of 1.4 mm where the balanced split's was 6.8, or
+     7.6 where it was 7.8, the size asked for. Where a split that builds has fewer plates
+     they still get it. */
+  const KEPT = [
+    [{ drawerW: 420, drawerD: 980, bedW: 100, bedD: 100 }, 'balanced'],
+    [{ drawerW: 420, drawerD: 1020, bedW: 100, bedD: 100, pitch: 30 }, 'fewer'],
+    [{ drawerW: 200, drawerD: 700, bedW: 150, bedD: 150, pitch: 13.5, connector: 'bowtie' }, 'fewer'],
+    [{ drawerW: 200, drawerD: 400, bedW: 70, bedD: 70, pitch: 35, connector: 'bowtie', magnets: true, screws: true }, 'balanced'],
+    [{ drawerW: 200, drawerD: 1000, bedW: 256, bedD: 256, connector: 'bowtie', magnets: true, magnetD: 7.8 }, 'balanced'],
+  ];
+  let kept = 0;
+  for (const [o, want] of KEPT) {
+    const cfg = Object.assign({}, G.DEFAULTS, o);
+    const bal = G.computeLayout(Object.assign({}, cfg, { splitMode: 'balanced' }));
+    const L = G.computeLayout(Object.assign({}, cfg, { splitMode: 'plates' }));
+    const room = cfg.magnets ? [G.mountLimits(cfg, bal), G.mountLimits(cfg, L)] : null;
+    const ok = L.pieces.length <= Math.max(G.PLATE_MAX_PIECES, bal.pieces.length) &&
+               G.keysMeet(cfg, L).length === 0 &&
+               (!room || room[1].magnetD >= Math.min(room[0].magnetD, cfg.magnetD) - 1e-9) &&
+               (want === 'balanced' ? JSON.stringify(L.rowCuts) === JSON.stringify(bal.rowCuts) &&
+                                      JSON.stringify(L.colCuts) === JSON.stringify(bal.colCuts)
+                                    : platesFor(Object.assign({}, cfg, { splitMode: 'manual', rowCuts: L.rowCuts, colCuts: L.colCuts })) <
+                                      platesFor(Object.assign({}, cfg, { splitMode: 'balanced' })));
+    if (ok) kept++;
+    else console.log(`  ${JSON.stringify(o)}: ${L.pieces.length} pieces (balanced ${bal.pieces.length}), ` +
+                     `${G.keysMeet(cfg, L).length} pieces with keys that meet${room ? `, a ${room[1].magnetD} mm magnet ceiling against ${room[0].magnetD}` : ''}   FAIL`);
+  }
+  console.log(`  ${kept}/${KEPT.length} designs near the page's limits still build`);
+  if (kept !== KEPT.length) bad++;
+
+  /* Those checks cost time too, and a split they turn away leaves the search nothing kept
+     to stop at: every trial asked again, each asked at about 2 ms a piece. They are charged
+     to the work budget like a trial, so a narrow bed at a small pitch with a key joint — the
+     pitch field passes 13.5 and 14 on the way to a value typed — is quick, not 3 to 9 s. */
+  const ASKED = [
+    { drawerW: 120, drawerD: 848, bedW: 55, bedD: 150, pitch: 14, connector: 'puzzlekey', magnets: true, screws: true },
+    { drawerW: 78.4, drawerD: 2528.4, bedW: 40, bedD: 500, pitch: 14, connector: 'snap', magnets: true, screws: true },
+  ];
+  const asked = ASKED.map((o) => time(Object.assign({}, o, { splitMode: 'plates' })));
+  const askedOk = asked.every((t) => !t.err && t.ms < 2000);
+  console.log(`  keys and magnets asked about at a small pitch on a narrow bed: ` +
+              asked.map((t) => t.err ? 'THREW ' + t.err : `${t.ms} ms`).join(', ') + (askedOk ? '' : '   FAIL'));
+  if (!askedOk) bad++;
+
+  /* It also never makes a drawer worse, or only different. Where the wider look can do no
+     better than the balanced split — a 200 × 700 mm drawer on a 100 mm bed is 16 pieces and
+     16 plates whichever way it is cut — the design stays on the balanced split. */
+  const TIE = Object.assign({}, G.DEFAULTS, { drawerW: 200, drawerD: 700, bedW: 100, bedD: 100, connector: 'none' });
+  const tie = G.optimizeForPlates(Object.assign({}, TIE, { splitMode: 'balanced' }));
+  const tieBal = G.computeLayout(Object.assign({}, TIE, { splitMode: 'balanced' }));
+  const tieLay = G.computeLayout(Object.assign({}, TIE, { splitMode: 'plates' }));
+  const tieOk = tie === null && JSON.stringify([tieLay.rowCuts, tieLay.colCuts]) === JSON.stringify([tieBal.rowCuts, tieBal.colCuts]);
+  console.log(`  a drawer the search can only tie stays on the balanced split` + (tieOk ? '' : '   FAIL'));
+  if (!tieOk) bad++;
+
+  /* And one of hundreds of pieces on a 55 mm bed gets its handful of trials, quickly. */
+  const TINY = Object.assign({}, G.DEFAULTS, { drawerW: 500, drawerD: 700, pitch: 20, bedW: 55, bedD: 55 });
+  const tiny = G.optimizeForPlates(Object.assign({}, TINY, { splitMode: 'balanced' }));
+  const tinyT = time({ drawerW: 500, drawerD: 700, pitch: 20, bedW: 55, bedD: 55, splitMode: 'plates' });
+  const tinyOk = tiny === null && !tinyT.err && tinyT.ms < 2000;
+  console.log(`  a drawer of hundreds of pieces on a 55 mm bed stays balanced, in ${tinyT.ms} ms` + (tinyOk ? '' : '   FAIL'));
+  if (!tinyOk) bad++;
 }
 
 /* Piece names past Z. The ids were String.fromCharCode(65 + column), which runs on into
@@ -3599,6 +3713,174 @@ console.log('\nplates without half cells build the same bytes:');
   console.log('  ' + (moved.length ? 'CHANGED: ' + moved.join('; ')
     : `${OLD.length} designs, each the same STLs to the byte`));
   if (moved.length) bad++;
+}
+
+/* What the page warns about after it builds a piece, and the designs it warns on.
+ *
+ * The page never looked at a finished piece's mesh: buildPiece returned it, and Download
+ * stayed on whatever it held. Eight designs found by the sweeps for #85, #91 and #92 (#89,
+ * #95) build with open or folded faces, and every one of them downloaded with nothing said.
+ * So each piece the page builds is now counted for open edges, those an odd number of its
+ * triangles use (openEdges in core.js), and Checks names a piece that has any. Not every
+ * bad edge: an edge used four times is two closed shells touching, which is what corner
+ * pockets have by design wherever neighbouring bosses abut (quarantined at the head of this
+ * file), and a warning on those would be on every such plate.
+ *
+ * First the count itself, on meshes made for it: a closed box has no open edge; the same
+ * box with one face left out has four, which checkManifold counts too; and two boxes that
+ * share a face have none, where checkManifold counts that face's four edges as bad. Then on
+ * every piece of every design below, openEdges has to give the same number as the edges
+ * counted the way checkManifold keys them, as strings to a thousandth, since the page's
+ * figure and this file's have to be the same figure.
+ *
+ * #94 builds closed on main since 6d514da (its parent still left them): a corner-pocket
+ * plate at 32.52 mm with a 4.3 x 1 mm magnet, which left 3 open edges where two bosses meet
+ * on the back edge. It has no row, so it is pinned here: no open edge, no fold, and no more
+ * than the 37 edges used four times on the boss lines that it has today.
+ *
+ * Then the designs still open or folded, each as its issue links it: the settings here, put
+ * to the page, build the same STL bytes as the link does there. Built here in Node they are
+ * not the page's meshes to the byte: most pieces differ in the last bits of a coordinate,
+ * and a few by up to about a micron, or a flat face split along its other diagonal. Every
+ * count below is the same in both, measured in the page as here, on every piece of every
+ * design. They are a quarantine, as the cases at the head
+ * of this file are: each piece is held to the open edges, edges used four times, folds and
+ * edges wound the same way twice that it has on file, and fails past any of them; and a
+ * design that comes out with none of them fails too, as fixed, to be taken off this list
+ * (and its issue closed). Their geometry is not attempted here: each is a near-coincidence
+ * of its own, the kind #85, #91 and #92 took a pull request each to fix.
+ *
+ * And for the ones the page now warns about, the advice it gives: one of the rim cutoff, the
+ * pitch, or a pocket size that is on, 0.01 mm smaller, has to build every piece with no open
+ * edge, as a size the page takes (in its range, and for a pocket under mountLimits' cap and
+ * out of its gaps, at the pitch) and with the same cells. A size the page refuses is no
+ * advice: on the 35.52 mm design the magnet is held at exactly 1 mm, and at a pitch a
+ * hundredth smaller there is no room for one at all. */
+console.log('\nopen edges, as the page counts them after a build, and the designs still open or folded:');
+{
+  // the reference count: edges keyed as checkManifold keys them, as strings
+  const edgeUses = (polys) => {
+    const key = (v) => v.map((x) => Math.round(x * 1000) / 1000).join(',');
+    const uses = new Map();
+    for (const t of G.polysToTriangles(polys))
+      for (let i = 0; i < 3; i++) {
+        const a = key(t[i]), b = key(t[(i + 1) % 3]);
+        const k = a < b ? a + '|' + b : b + '|' + a;
+        uses.set(k, (uses.get(k) || 0) + 1);
+      }
+    let open = 0, four = 0;
+    for (const c of uses.values()) if (c % 2) open++; else if (c !== 2) four++;
+    return { open, four };
+  };
+  let disagree = 0;
+  // every piece of a design, each with its open edges as the page counts them and as checked
+  const measure = (over) => {
+    const r = buildAll(over);
+    return r.L.pieces.map((pc, i) => {
+      const u = edgeUses(r.pieces[i]), o = checkOrientation(r.pieces[i]), open = G.openEdges(r.pieces[i]);
+      if (open !== u.open) {
+        disagree++;
+        console.log(`    ${pc.id}: openEdges says ${open}, the edges counted as strings ${u.open}   FAIL`);
+      }
+      return { id: pc.id, open: u.open, four: u.four, folds: o.folds, wind: o.wind, inverted: o.inverted.length };
+    });
+  };
+  const box = (x0) => G.extrudePoly([[x0, 0], [x0 + 1, 0], [x0 + 1, 1], [x0, 1]], 0, 1);
+  const shapes = [
+    ['a closed box', box(0), 0, 0],
+    ['the box, one face left out', box(0).slice(1), 4, 4],
+    ['two boxes sharing a face', box(0).concat(box(1)), 0, 4],
+  ];
+  for (const [name, polys, open, man] of shapes) {
+    const got = G.openEdges(polys), all = G.checkManifold(polys).bad;
+    const good = got === open && all === man;
+    console.log(`  ${name.padEnd(46)} ${got} open, ${all} bad to checkManifold${good ? '' : `   FAIL: wants ${open} and ${man}`}`);
+    if (!good) bad++;
+  }
+
+  const P94 = { pitch: 32.52, drawerW: 66.462, drawerD: 66.698, mLeft: 0.802, mRight: 0.62, mFront: 1.658, mBack: 0,
+    bedW: 400, bedD: 400, connector: 'none', baseMode: 'bosses', magnets: true, magnetD: 4.3, magnetH: 1,
+    tolerance: 'tight', topCutoff: 0.7, outerRadius: 3 };
+  {
+    const ps = measure(P94);
+    const good = ps.length === 1 && !ps[0].open && !ps[0].folds && !ps[0].wind && !ps[0].inverted && ps[0].four <= 37;
+    console.log(`  ${'#94: 32.52 mm, 4.3 x 1 magnet, corner pockets'.padEnd(46)} ${ps.map((p) =>
+      `${p.id}: ${p.open} open, ${p.four} used four times, ${p.folds} folds`).join('; ')}` +
+      `${good ? '' : '   FAIL: has to be closed, unfolded, and no more than 37 used four times'}` +
+      `${good && ps[0].four < 37 ? '   (fewer used four times than on file: lower the 37)' : ''}`);
+    if (!good) bad++;
+  }
+
+  /* [issue: what, the link as settings, { piece: [open, used four times, folds, wound twice] }].
+     Pieces not named have none of them. */
+  const KNOWN = [
+    ['#89: 37.5 mm, wall bowtie from above, 7.8 mm magnet', { pitch: 37.5, drawerW: 150, drawerD: 75, bedW: 90,
+      bedD: 400, connector: 'bowtie', keyMount: 'wall', keyInsert: 'top', magnets: true, magnetD: 7.8,
+      tolerance: 'tight' }, { B1: [0, 2, 0, 1] }],
+    ['#89: 39.5 mm, wall puzzle key from above, 11.2 mm magnet', { pitch: 39.5, drawerW: 158, drawerD: 79, bedW: 95,
+      bedD: 400, connector: 'puzzlekey', keyMount: 'wall', keyInsert: 'top', magnets: true, magnetD: 11.2,
+      tolerance: 'loose' }, { B1: [0, 0, 2, 0] }],
+    ['#89: 42.5 mm, wall puzzle key from above, 5.8 mm magnet', { pitch: 42.5, drawerW: 170, drawerD: 85, bedW: 100,
+      bedD: 400, connector: 'puzzlekey', keyMount: 'wall', keyInsert: 'top', magnets: true, magnetD: 5.8,
+      tolerance: 'loose' }, { A1: [0, 0, 2, 0] }],
+    // the 6 x 2 magnet's pocket roof, 2 mm up, where the 3 mm deep counterbore runs past it
+    ['#95: 42 mm, 6 x 2 magnet, 3 mm hole under a 3.909 head', { pitch: 42, drawerW: 42, drawerD: 42, bedW: 400,
+      bedD: 400, connector: 'none', magnets: true, screws: true, screwHoleD: 3, screwHeadD: 3.909,
+      screwHeadDepth: 3 }, { A1: [12, 0, 0, 0] }],
+    // B1's bottom face, at a pocket corner
+    ['#95: 35.52 mm, snap, 1 mm magnet, corner pockets', { pitch: 35.52, drawerW: 216.21, drawerD: 108.15,
+      mLeft: 1.19, mRight: 1.9, mFront: 0.66, mBack: 0.93, bedW: 172.09, bedD: 72.06, connector: 'snap',
+      baseMode: 'bosses', magnets: true, magnetD: 1, outerRadius: 0 }, { B1: [3, 0, 0, 0] }],
+    // A1's vertical edge at x = 12.4, from 0.7 to 2.25 mm up
+    ['#95: 37.85 mm, wall puzzle keys, screws, corner pockets', { pitch: 37.85, drawerW: 75.7, drawerD: 75.7,
+      bedW: 53.85, bedD: 400, marginMode: 'auto', connector: 'puzzlekey', keyMount: 'wall', baseMode: 'bosses',
+      screws: true, screwHoleD: 2, screwHeadD: 7.9 }, { A1: [4, 22, 0, 0], B1: [0, 22, 0, 0] }],
+    ['#95: 45.3 mm, wall bowtie, screws, corner pockets', { pitch: 45.3, drawerW: 90.6, drawerD: 90.6, bedW: 61.3,
+      bedD: 400, marginMode: 'auto', connector: 'bowtie', keyMount: 'wall', baseMode: 'bosses', screws: true,
+      screwHoleD: 2, screwHeadD: 3 }, { A1: [0, 24, 0, 0], B1: [0, 5, 2, 0] }],
+    ['#95: 39.13 mm, wall puzzle key, 8.2 mm magnet above', { pitch: 39.13, drawerW: 128.59, drawerD: 197.5,
+      bedW: 50.07, bedD: 104.52, marginMode: 'auto', connector: 'puzzlekey', keyMount: 'wall', tolerance: 'tight',
+      baseMode: 'bosses', magnets: true, magnetD: 8.2, magnetH: 2.4, magnetSide: 'top', outerRadius: 0.89,
+      topCutoff: 0.67 }, { A1: [0, 13, 0, 0], C1: [0, 13, 0, 0], A2: [0, 13, 3, 0], C2: [0, 13, 0, 0] }],
+  ];
+  const FIELDS = ['open', 'four', 'folds', 'wind'];
+  for (const [name, over, onFile] of KNOWN) {
+    const ps = measure(over);
+    const past = ps.filter((p) => p.inverted ||
+      FIELDS.some((f, k) => p[f] > (onFile[p.id] || [0, 0, 0, 0])[k]));
+    // with corner pockets, edges used four times are the bosses abutting, there when it is fixed
+    const clean = ps.every((p) => !p.open && !p.folds && !p.wind && (over.baseMode === 'bosses' || !p.four));
+    const now = ps.filter((p) => p.open || p.four || p.folds || p.wind)
+      .map((p) => `${p.id} ${[p.open && `${p.open} open`, p.four && `${p.four} used four times`,
+                              p.folds && `${p.folds} folds`, p.wind && `${p.wind} wound twice`].filter(Boolean).join(', ')}`);
+    console.log(`  ${name.padEnd(58)} ${now.join('; ') || 'clean'}` +
+      (past.length ? `   WORSE than on file: ${past.map((p) => p.id).join(', ')}`
+        : clean ? '   NOW CLEAN — take it off this list, and see whether its issue can close' : '   known'));
+    if (past.length || clean) bad++;
+    if (!ps.some((p) => p.open)) continue;
+    // the warning's advice, as the page would take it
+    const R = G.PLATE_RANGES, L0 = G.computeLayout(designCfg(over));
+    const takes = (cfg) => {
+      const L = G.computeLayout(cfg), lim = G.mountLimits(cfg, L);
+      const inRange = (f) => cfg[f] >= R[f].min - 1e-9 && !(cfg[f] > R[f].max + 1e-9);
+      const pockets = (cfg.magnets ? ['magnetD'] : []).concat(cfg.screws ? ['screwHoleD', 'screwHeadD'] : []);
+      return L.nx === L0.nx && L.ny === L0.ny && L.pieces.length === L0.pieces.length &&
+        ['pitch', 'topCutoff'].every(inRange) && pockets.every((f) => inRange(f) && cfg[f] <= lim[f] + 1e-9 &&
+          !lim.gaps[f].some(([a, b]) => cfg[f] >= a - 1e-9 && cfg[f] <= b + 1e-9));
+    };
+    const tries = [['rim cutoff', 'topCutoff'], ['pitch', 'pitch'], ...(over.magnets ? [['magnet', 'magnetD']] : []),
+                   ...(over.screws ? [['screw head', 'screwHeadD'], ['screw hole', 'screwHoleD']] : [])];
+    const said = tries.map(([n, f]) => {
+      const v = (over[f] !== undefined ? over[f] : G.DEFAULTS[f]) - 0.01;
+      const at = { ...over, [f]: Math.round(v * 1000) / 1000 };
+      return !takes(designCfg(at)) ? `${n} refused` : measure(at).every((p) => !p.open) ? `${n} CLOSES` : `${n} open`;
+    });
+    const closes = said.some((t) => / CLOSES$/.test(t));
+    console.log(`  ${''.padEnd(58)} 0.01 mm smaller: ${said.join(', ')}${closes ? '' : '   FAIL: the warning\'s advice does not hold'}`);
+    if (!closes) bad++;
+  }
+  console.log(`  openEdges against the edges counted as strings, every piece above: ${disagree ? `${disagree} DISAGREE` : 'the same'}`);
+  if (disagree) bad++;
 }
 
 /* Every parameter in DEFAULTS is read by somebody.

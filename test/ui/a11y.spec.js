@@ -208,9 +208,6 @@ test('the baseplates preview is labelled, and the label follows the design',
   async ({ page }) => {
     await H.openPlates(page);
     const label = () => page.locator('#three').getAttribute('aria-label');
-    const ready = () => page.waitForFunction(
-      () => /ready/.test(document.getElementById('pieceTail').textContent),
-      null, { timeout: 40000 });
 
     expect(await page.locator('#three').getAttribute('role')).toBe('img');
 
@@ -222,15 +219,13 @@ test('the baseplates preview is labelled, and the label follows the design',
     expect(first, 'fixture: the default joint is dovetail tabs').toMatch(/dovetail tabs/);
 
     // the joint moves, and the label with it
-    await H.setField(page, 'connector', 'hclip');
-    await ready();
+    await H.setFields(page, { connector: 'hclip' });
     const joint = await label();
     expect(joint, 'the label ignored the joint changing').not.toBe(first);
     expect(joint).toMatch(/H-clips/);
 
     // and so does the grid
-    await H.setField(page, 'drawerW', 500);
-    await ready();
+    await H.setFields(page, { drawerW: 500 });
     const bigger = await label();
     const m2 = await page.evaluate(() => [layout.nx, layout.ny]);
     expect(m2[0], 'fixture: the drawer must really have gained cells')
@@ -381,4 +376,329 @@ test('reduced motion reaches every transition, not just the scrollbar', async ({
     return out;
   });
   expect(moving, 'these still animate under prefers-reduced-motion').toEqual([]);
+});
+
+/* ---- the baseplates page: the split, the cut map and the checks, for a keyboard and a
+   screen reader. The first thing each of these found is that the page was silent or
+   unreachable there, so each is written to fail on the page as it was. ---------------- */
+
+/* The four split buttons said which mode was picked by a CSS class alone, so a screen
+   reader read "Balanced, button" four times, and a click on the map that moved the split to
+   Manual changed nothing it could say. aria-pressed is checked on every button, not only on
+   the picked one: three that say "false" are three a reader can tell are off. */
+test('baseplates: the split buttons say which is picked, and a click on the map moves it to Manual',
+  async ({ page }) => {
+    await H.openPlates(page);
+    const pressed = () => page.$$eval('#splitSeg button',
+      (bs) => bs.map((b) => [b.dataset.v, b.getAttribute('aria-pressed')]));
+    const onlyThis = async (v) => {
+      const all = await pressed();
+      expect(all.map(([, p]) => p).sort(), `every button says whether it is pressed: ${JSON.stringify(all)}`)
+        .toEqual(['false', 'false', 'false', 'true']);
+      expect(all.filter(([, p]) => p === 'true').map(([k]) => k)).toEqual([v]);
+    };
+    await expect(page.getByRole('group', { name: 'Split mode' })).toBeVisible();
+    await onlyThis('balanced');
+    await expect(page.getByRole('button', { name: 'Balanced', pressed: true })).toBeVisible();
+
+    await page.click('#splitSeg button[data-v="plates"]');
+    await onlyThis('plates');
+    await expect(page.getByRole('button', { name: 'Fewest plates', pressed: true })).toBeVisible();
+
+    // the stray click on a grid line, which is what makes a split manual
+    await page.evaluate(() => document.querySelector('#cutmap .hitline')
+      .dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    await onlyThis('manual');
+    await expect(page.getByRole('button', { name: 'Manual', pressed: true })).toBeVisible();
+  });
+
+/* Manual split is the only way to fix a piece that is too big for the bed, and its only
+   input was a click on a 11 px line in an image: no keyboard could reach it. The same lines
+   are a list of tick boxes now. This walks it as a keyboard user would — Tab to the box,
+   Space to tick it — and checks what a cut is: the split goes to Manual, there is one piece
+   more, the box keeps focus through the redraw, the map and the list agree, and Undo takes
+   it back. */
+test('baseplates: a cut can be made, unmade and undone from the keyboard, through the list of cuts',
+  async ({ page }) => {
+    await H.openPlates(page);
+    const model = () => page.evaluate(() => ({
+      mode: state.splitMode, pieces: layout.pieces.length,
+      rows: layout.rowCuts.slice(), cols: layout.colCuts.map((c) => c.slice()),
+    }));
+    const before = await model();
+    expect(before.mode, 'fixture: starts on an automatic split').not.toBe('manual');
+
+    // closed, it costs the page nothing
+    expect(await page.locator('#cutChecksBody input').count()).toBe(0);
+
+    await expect(page.locator('#cutDetails summary'), 'no list of cuts on the page').toHaveCount(1);
+    await page.focus('#cutDetails summary');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#cutDetails')).toHaveAttribute('open', '');
+    // the toggle event draws the list a moment after the fold opens
+    await page.waitForFunction(() => document.getElementById('cutChecksBody').children.length > 0);
+    expect(await page.locator('#cutChecksBody input[data-cut]').count(),
+      'a box for every grid line the map has a target for').toBe(
+      await page.locator('#cutmap .hitline').count());
+
+    // the list shows the cuts the layout has, each as ticked and nothing else
+    const agrees = () => page.evaluate(() => {
+      const bad = [];
+      document.querySelectorAll('#cutChecksBody input[data-row]').forEach((el) => {
+        if (el.checked !== layout.rowCuts.includes(+el.dataset.row)) bad.push(el.dataset.cut);
+      });
+      document.querySelectorAll('#cutChecksBody input[data-band]').forEach((el) => {
+        if (el.checked !== layout.colCuts[+el.dataset.band].includes(+el.dataset.col)) bad.push(el.dataset.cut);
+      });
+      return bad;
+    });
+    expect(await agrees(), 'ticked where the layout cuts').toEqual([]);
+
+    // Tab from the summary to a box that is not ticked: the second column of the front band
+    const target = 'c0-2';
+    let reached = false;
+    for (let i = 0; i < 40 && !reached; i++) {
+      await page.keyboard.press('Tab');
+      reached = await page.evaluate((t) => document.activeElement.dataset.cut === t, target);
+    }
+    expect(reached, 'Tab never reached the tick box').toBe(true);
+    expect(await page.evaluate(() => document.activeElement.checked)).toBe(false);
+
+    await page.keyboard.press('Space');
+    const cut = await model();
+    expect(cut.mode, 'a cut from the list is a manual split, as a click on the map is').toBe('manual');
+    expect(cut.pieces).toBe(before.pieces + 1);
+    expect(cut.cols[0]).toContain(2);
+    expect(await page.evaluate(() => document.activeElement.dataset.cut),
+      'the redraw dropped focus off the box').toBe(target);
+    expect(await page.evaluate(() => document.activeElement.checked)).toBe(true);
+    expect(await agrees()).toEqual([]);
+    await expect(page.getByRole('button', { name: 'Manual', pressed: true })).toBeVisible();
+    // and it is a cut on the map too, not only in the list
+    expect(await page.locator('#cutmap .cutline').count()).toBeGreaterThan(
+      before.rows.length + before.cols.reduce((n, c) => n + c.length, 0));
+
+    // Space again takes it away
+    await page.keyboard.press('Space');
+    const gone = await model();
+    expect(gone.pieces).toBe(before.pieces);
+    expect(gone.cols[0]).not.toContain(2);
+
+    // a row cut, across the whole plate: the first row line
+    await page.focus('#cutChecksBody input[data-cut="r1"]');
+    await page.keyboard.press('Space');
+    const rowed = await model();
+    expect(rowed.rows).toContain(1);
+    expect(rowed.pieces).toBeGreaterThan(before.pieces);
+    expect(await agrees()).toEqual([]);
+
+    /* A column in a band that is not the first, now that the row cut has made three: its
+       box names its own band, so the other two are left alone, and the focus that comes
+       back is on it and not on the same column of the first band. Every band starts with the
+       same cuts, so a box that cut the wrong band would show only here. */
+    await page.focus('#cutChecksBody input[data-cut="c1-3"]');
+    await page.keyboard.press('Space');
+    const later = await model();
+    expect(later.cols.length, 'fixture: the row cut made three bands').toBe(3);
+    expect(later.cols[1]).toContain(3);
+    expect(later.cols[0]).not.toContain(3);
+    expect(later.cols[2]).not.toContain(3);
+    expect(await page.evaluate(() => document.activeElement.dataset.cut)).toBe('c1-3');
+    expect(await agrees()).toEqual([]);
+
+    // Undo is the page's own, and one step is one cut: the column, then the row
+    await expect(page.locator('#undoBtn')).toBeEnabled();
+    await page.click('#undoBtn');
+    const undone = await model();
+    expect(undone.cols[1]).not.toContain(3);
+    expect(undone.rows).toContain(1);
+    expect(await agrees()).toEqual([]);
+    await page.click('#undoBtn');
+    expect((await model()).rows).not.toContain(1);
+    expect(await agrees()).toEqual([]);
+  });
+
+/* A split into more than the 60 pieces the page allows is an error to fix, not a grid too big
+   to cut: the boxes stay, so the cut that went over can be unticked from the keyboard. They
+   were swapped for "the grid is larger than this tool will build", with nothing left to
+   work, and focus went to the page. */
+test('baseplates: past 60 pieces the list of cuts stays, to take a cut away', async ({ page }) => {
+  await page.goto(H.PLATES_URL + '#w=1260&d=1260&sp=manual&rc=&cc=');
+  await page.waitForFunction(() => typeof layout !== 'undefined' && layout && layout.nx > 20);
+  await page.focus('#cutDetails summary');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#cutChecksBody input').first()).toBeVisible();
+  const pieces = () => page.evaluate(() => layout.pieces.length);
+  expect(await pieces(), 'fixture: a drawer of many cells, under the limit').toBeLessThan(60);
+  // cut across the whole plate until it is over the limit
+  for (let j = 1; j < 30 && await pieces() <= 60; j++)
+    await page.evaluate((j) => document.querySelector(`#cutChecksBody input[data-cut="r${j}"]`).click(), j);
+  const over = await pieces();
+  expect(over, 'fixture: over the limit').toBeGreaterThan(60);
+  await expect(page.locator('#cutChecksBody')).not.toContainText('larger than this tool');
+  expect(await page.locator('#cutChecksBody input[data-row]:checked').count()).toBeGreaterThan(0);
+  // and a keyboard can take the last cut away again
+  const last = await page.evaluate(() => [...document.querySelectorAll('#cutChecksBody input[data-row]:checked')]
+    .pop().dataset.cut);
+  await page.focus(`#cutChecksBody input[data-cut="${last}"]`);
+  await page.keyboard.press('Space');
+  expect(await pieces()).toBeLessThan(over);
+  expect(await page.evaluate(() => document.activeElement.dataset.cut), 'focus left the list').toBe(last);
+});
+
+/* With no grid to lay (#100: a blank, out-of-range or under-one-cell size, or margins with
+   no room for a cell) the map says "no grid" and draws no cut lines, so the list of cuts must
+   not offer boxes for the clamped drawer behind it: ticking one would edit a plate nobody can
+   see and flip the split to Manual. It says what the map says, and the boxes return with a
+   good size. */
+test.describe('baseplates: the list of cuts offers nothing to tick while there is no grid', () => {
+  const list = (page) => page.evaluate(() => ({
+    boxes: document.querySelectorAll('#cutChecksBody input').length,
+    text: document.getElementById('cutChecksBody').textContent,
+    summary: document.getElementById('gridSummary').textContent,
+    mode: state.splitMode,
+  }));
+  const openList = async (page) => {
+    await page.focus('#cutDetails summary');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#cutDetails')).toHaveAttribute('open', '');
+    // the toggle event draws the list a moment after the fold opens
+    await page.waitForFunction(() => document.getElementById('cutChecksBody').children.length > 0);
+  };
+  const cases = [
+    ['a blank width', 'drawerW', ''], ['a zero width', 'drawerW', '0'],
+    ['a width past the limit', 'drawerW', '99999'], ['a width under one cell', 'drawerW', '30'],
+    ['a blank depth', 'drawerD', ''],
+  ];
+  for (const [what, id, value] of cases) {
+    test(what, async ({ page }) => {
+      const errors = await H.openPlates(page);
+      await openList(page);
+      await expect(page.locator('#cutChecksBody input').first(), 'fixture: boxes while the size is good').toBeAttached();
+      await H.setField(page, id, value);
+      const s = await list(page);
+      expect(s.summary).toMatch(/^Grid: (enter a valid drawer size first|the margins)/);
+      expect(s.boxes, 'tick boxes for a drawer the map does not show').toBe(0);
+      expect(s.text, 'the list does not say what the map says').toContain(s.summary);
+      expect(s.mode, 'nothing was ticked').not.toBe('manual');
+      await H.setField(page, id, '306');
+      const back = await list(page);
+      expect(back.boxes, 'the list did not come back with a good size').toBeGreaterThan(0);
+      expect(back.boxes).toBe(await page.locator('#cutmap .hitline').count());
+      expect(errors).toEqual([]);
+    });
+  }
+
+  test('margins that leave no room for a cell', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(String(e)));
+    await page.goto(H.PLATES_URL + '#w=306&d=306&mm=custom&ml=200&mr=200');
+    await page.waitForFunction(() => /not building/.test(document.getElementById('pieceTail').textContent));
+    await openList(page);
+    const s = await list(page);
+    expect(s.summary).toBe('Grid: the margins leave no room for a cell.');
+    expect(s.boxes, 'tick boxes for a drawer the map does not show').toBe(0);
+    expect(s.text).toContain(s.summary);
+    expect(errors).toEqual([]);
+  });
+});
+
+/* A screen reader says what is written into a live region, and says it again for a write
+   that put the same words back. drawWarnings runs a dozen times for one change, so the
+   rows are left alone when they would read the same. The pieces line is read once a build
+   settles — "6 ready" — and not for the "building 3/6" count that ticks up through it. */
+test('baseplates: the checks and the pieces line are live regions that speak once',
+  async ({ page }) => {
+    await H.openPlates(page);
+    expect(await page.getAttribute('#warnings', 'role')).toBe('status');
+    expect(await page.getAttribute('#pieceLive', 'role')).toBe('status');
+
+    // a design that has a check on it: a joint that brings its own floor
+    await H.setField(page, 'connector', 'puzzle');
+    const same = await page.evaluate(() => {
+      const row = document.querySelector('#warnings .w');
+      if (!row) return null;
+      drawWarnings(); drawWarnings();
+      return row === document.querySelector('#warnings .w');
+    });
+    expect(same, 'fixture: the design has a check to show').not.toBeNull();
+    expect(same, 'the same checks were written into the live region again').toBe(true);
+    // ...and a check that changes is written
+    await H.setField(page, 'connector', 'dovetail');
+    expect(await page.locator('#warnings .w').count()).toBe(0);
+
+    /* Nothing left running before it is recorded, or a build still going from the changes
+       above would put its "ready" into the record as well. The 400 ms is the page's 260 ms wait
+       before a build starts, which "ready" on screen does not yet mean has: until then the
+       last design's pieces are still what the table lists. */
+    const settled = async () => {
+      await page.waitForTimeout(400);
+      await page.waitForFunction(() => document.getElementById('status').textContent === '' &&
+        !!printPlan && /ready/.test(document.getElementById('pieceTail').textContent),
+      null, { timeout: 60000 });
+    };
+    await settled();
+    // what #pieceLive says over a rebuild: recorded as it is written
+    await page.evaluate(() => {
+      window.__said = [];
+      new MutationObserver(() => window.__said.push(document.getElementById('pieceLive').textContent))
+        .observe(document.getElementById('pieceLive'), { childList: true, characterData: true, subtree: true });
+    });
+    await H.setField(page, 'drawerW', 330);
+    await settled();
+    const said = await page.evaluate(() => window.__said.filter(Boolean));
+    expect(said.filter((t) => /building/.test(t)), 'the build count was read out').toEqual([]);
+    expect(said.length, `said once the build was done: ${JSON.stringify(said)}`).toBe(1);
+    expect(said[0]).toBe(await page.textContent('#pieceTail'));
+
+    /* A size typed back over a blank one inside the build's wait: the pieces still held are
+       the last design's (dropBuild has emptied them), and "ready" must be said once, when
+       the build is done, and not at once as well. */
+    await page.evaluate(() => { window.__said.length = 0; });
+    await page.evaluate(() => {
+      const e = document.getElementById('drawerW');
+      for (const v of ['', '330']) {
+        e.value = v;
+        e.dispatchEvent(new Event('input', { bubbles: true }));
+        e.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    });
+    await settled();
+    const again = await page.evaluate(() => window.__said.filter((t) => /ready/.test(t)));
+    expect(again, `ready, said before the new design was built: ${JSON.stringify(again)}`).toHaveLength(1);
+
+    /* Blocked by a check that is not a stop: no cuts left, so the one piece is bigger than the
+       bed. The pieces line says so, as it does for a blank size. The boxes are unticked from
+       the list, since a drawer this size has no other cuts to take away. */
+    await page.focus('#cutDetails summary');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#cutChecksBody input').first()).toBeVisible();
+    for (let i = 0; i < 20; i++)
+      if (!await page.evaluate(() => { const b = document.querySelector('#cutChecksBody input:checked');
+        if (b) b.click(); return !!b; })) break;
+    await expect(page.locator('#warnings')).toContainText(/exceeds the \d+ × \d+ bed/);
+    await expect(page.locator('#pieceLive')).toHaveText(/not building/);
+
+    // and for a size that is not one: said, and it is the line the visible tail shows
+    await H.setField(page, 'drawerW', '');
+    await expect(page.locator('#pieceLive')).toHaveText(/not building/);
+    expect(await page.textContent('#pieceTail')).toMatch(/not building/);
+  });
+
+/* Four buttons in the table all read "STL". Their name now says which piece, so a list of
+   the page's buttons is a list of different things; the words "STL" are still in each, so
+   a voice command that says what is on the button still finds it. */
+test('baseplates: each piece has its own download button, by name', async ({ page }) => {
+  await H.openPlates(page);
+  const names = await page.$$eval('#pieceRows button[data-dl]', (bs) => bs.map((b) => b.getAttribute('aria-label')));
+  const ids = await page.evaluate(() => layout.pieces.map((p) => p.id));
+  expect(names.length, 'fixture: more than one piece').toBeGreaterThan(1);
+  expect(new Set(names).size, `names: ${JSON.stringify(names)}`).toBe(names.length);
+  expect(names).toEqual(ids.map((id) => `Download piece ${id} (STL)`));
+  // the accessible name, as the browser works it out, and the visible word inside it
+  for (const id of ids) {
+    const b = page.locator(`#pieceRows button[data-dl="${id}"]`);
+    await expect(b).toHaveAccessibleName(`Download piece ${id} (STL)`);
+    await expect(b).toHaveText('STL');
+  }
 });

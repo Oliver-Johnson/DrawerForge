@@ -193,12 +193,9 @@ test('the everything ZIP carries the connector parts for every joint that needs 
     await H.openPlates(page);
     // a shallow drawer: still wider than the bed, so it still splits and still has
     // seams to key, but two pieces and one plate rather than four and four
-    await H.setField(page, 'drawerD', 180);
+    await H.setFields(page, { drawerD: 180 });
     for (const connector of ['hclip', 'bowtie']) {
-      await H.setField(page, 'connector', connector);
-      await page.waitForFunction(
-        () => /ready/.test(document.getElementById('pieceTail').textContent),
-        null, { timeout: 20000 });
+      await H.setFields(page, { connector }, { timeout: 20000 });
       await page.evaluate(() => document.getElementById('openExport').click());
       const [dl] = await Promise.all([
         page.waitForEvent('download'),

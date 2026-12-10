@@ -353,29 +353,33 @@ test('a coupon taken before a change has built is the coupon it builds', async (
     'printPlan && layout && Object.keys(builds).length === layout.pieces.length',
     null, { timeout: 40000 });
   // the change and the coupon in one go, so the rebuild cannot land between them; `was`
-  // is the height of the plate built when the coupon is taken
+  // is the height of the plate built before the change, and `left` how many pieces are
+  // still built once it is made — none, since a change drops the old build at once, so the
+  // coupon's height can only come from the settings
   const coupon = (cn) => page.evaluate((cn) => {
+    const built = builds[layout.pieces[0].id];
+    const was = built ? built.meta.H : null;
     if (cn) {
       const s = document.getElementById('connector');
       s.value = cn;
       s.dispatchEvent(new Event('change', { bubbles: true }));
     }
-    const built = builds[layout.pieces[0].id];
-    const was = built ? built.meta.H : null;
+    const left = Object.keys(builds).length;
     const polys = fitSample().polys;
     let top = 0;
     for (const p of polys) for (const v of p.verts) top = Math.max(top, v[2]);
     const b = new Uint8Array(stlBinary(polys, 'fit-sample'));
     let h = 2166136261;
     for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i], 16777619);
-    return { was, file: { top: Math.round(top * 1000) / 1000, bytes: b.length, fnv: h >>> 0 } };
+    return { was, left, file: { top: Math.round(top * 1000) / 1000, bytes: b.length, fnv: h >>> 0 } };
   }, cn);
   const early = await coupon('puzzle');
   /* Built now, with no rebuild left waiting: settle() schedules one more, and a coupon
      slower than its 260 ms could be taken while that rebuild has emptied builds. */
   await page.evaluate(async () => { clearTimeout(buildTimer); await runBuild(); });
   const late = await coupon(null);
-  expect(early.was, 'fixture: taken with the dovetail plate still built').not.toBeNull();
+  expect(early.was, 'fixture: the dovetail plate was built before the change').not.toBeNull();
+  expect(early.left, 'fixture: the change dropped it, so the coupon had no built plate to read').toBe(0);
   expect(late.was, 'fixture: the puzzle plate is built').not.toBeNull();
   expect(early.was, 'fixture: the puzzle plate is a different height').not.toBe(late.was);
   expect(early.file, 'the coupon taken at once').toEqual(late.file);

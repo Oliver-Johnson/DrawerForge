@@ -234,6 +234,45 @@ console.log('\nmerging one page\'s save into a drawer');
     q(D.mergeDesign(widened, 'w=300&d=200&cn=puzzle&v=2', platesOwns)).w === '300');
   check('the drawer and the printer are what is shared',
     ['w', 'd', 'bw', 'bd', 'bh', 'pr'].every((k) => D.SHARED.has(k)) && !D.SHARED.has('cn') && !D.SHARED.has('bl'));
+
+  /* And a page's own settings, once it says what it last saved of them (`own`). Two tabs
+     of one tool on one drawer: written whole, the older tab's half put back every setting
+     the other tab had changed since. Now each tab writes only the settings it changed,
+     as for the shared keys, and a setting the other tab added or took out stays so. */
+  const owns2 = (k) => ['w', 'd', 'cn', 'ax', 'mg', 'tc', 'v'].includes(k);
+  const sharedAt = new Map(D.parsePairs('w=300&d=200&v=2'));
+  const ownAt = new Map(D.parsePairs('cn=dovetail&ax=center&tc=1'));      // as this tab last saved
+  // since then, another tab set hclip, turned magnets on (a key it adds) and dropped tc
+  const otherTab = 'w=300&d=200&cn=hclip&ax=center&mg=1&bl=OLD&v=2';
+  const mine2 = 'w=300&d=200&cn=dovetail&ax=end&tc=1&v=2';                // this tab moved ax
+  const r = q(D.mergeDesign(otherTab, mine2, owns2, sharedAt, ownAt));
+  check('an own setting this page did not change keeps what another tab saved', r.cn === 'hclip');
+  check('an own setting it did change is written', r.ax === 'end');
+  check('a setting another tab added is kept', r.mg === '1');
+  check('a setting another tab took out stays out', !('tc' in r));
+  check('the other page\'s keys are still kept', r.bl === 'OLD');
+  const dropped = q(D.mergeDesign('w=300&d=200&cn=dovetail&mg=1&v=2', 'w=300&d=200&cn=dovetail&v=2',
+    owns2, sharedAt, new Map(D.parsePairs('cn=dovetail&mg=1'))));
+  check('a setting this page took out is taken out', !('mg' in dropped));
+  // with nobody else saving since, the result is byte for byte what writing the half gave
+  const alone = 'w=300&d=200&cn=dovetail&ax=center&tc=1&bl=OLD&v=2';
+  check('alone on the drawer, the save is what it always was',
+    D.mergeDesign(alone, mine2, owns2, sharedAt, ownAt) === D.mergeDesign(alone, mine2, owns2, sharedAt));
+
+  // what the page is told: that it kept settings it has not got, and which both changed
+  const told = D.mergeInto(otherTab, mine2, owns2, sharedAt, ownAt);
+  check('a save that kept another tab\'s settings says so', told.kept === true && told.clashed.length === 0,
+    JSON.stringify(told));
+  check('and a save with nothing of anyone else\'s does not',
+    D.mergeInto(alone, mine2, owns2, sharedAt, ownAt).kept === false);
+  const both = D.mergeInto(otherTab, 'w=300&d=200&cn=snap&ax=center&tc=1&v=2', owns2, sharedAt, ownAt);
+  check('a setting both tabs changed is this page\'s, and named', q(both.hash).cn === 'snap' &&
+    both.clashed.join() === 'cn', JSON.stringify(both));
+  const sameWay = D.mergeInto(otherTab, 'w=300&d=200&cn=hclip&ax=center&v=2', owns2, sharedAt, ownAt);
+  check('changed the same way in both, it is no clash', sameWay.clashed.length === 0);
+  const size = D.mergeInto('w=400&d=200&v=2', 'w=350&d=200&v=2', owns2, sharedAt, new Map());
+  check('the drawer size changed in both is a clash too', q(size.hash).w === '350' &&
+    size.clashed.join() === 'w', JSON.stringify(size));
 }
 
 console.log('\nfingerprints');
