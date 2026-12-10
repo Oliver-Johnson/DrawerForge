@@ -1344,6 +1344,15 @@ function magnetDefault() {
    rail. The link uses the same rule. */
 const mostDividers = (cells, wall) => Math.max(0,
   Math.floor(((cells - 1) * SPEC.pitch + 2 * SPEC.half - 2 * wall) / Math.max(wall, RAIL_T)) - 1);
+/* A count of dividers copied onto a bin of another size, held to what fits across that bin.
+   Apply to all, Split to fit and Fill the rest put one bin's count on bins that can be
+   smaller, and a count above their limit is one their fields could never ask for: built
+   as it stood, written into the link, and opened again with fewer. Only a count over is
+   changed, so every other copy is the same as it was. */
+const heldTo = (n, cells, wall) => {
+  const most = mostDividers(cells, wall);
+  return n > most ? most : n;
+};
 /* The limits that depend on the bin itself, written onto the fields: the floor and the
    scoop up to the bin's height, the label shelf up to its depth. A hole is never deeper
    than the bin is tall either, which is the limit the link holds it to; the engine stops
@@ -1848,9 +1857,18 @@ let drag = null;
 /* A press the page will not see the end of is ended as a release over nothing ends one:
    a bin being moved or resized stays where the drag had it, one being drawn is not
    placed, and a sheet kept up for it goes. The release, if it comes, then finds no drag
-   and does nothing. See lostpointercapture in initMap, and leave. */
+   and does nothing. See lostpointercapture in initMap, and leave.
+   A bin resized and then let go of this way gets the pass a release gives it (readControls),
+   which holds what the new size limits, such as a label shelf deeper than the bin; the
+   dividers are already held with every step of the drag. */
+function endPress() {
+  const resized = !!drag && drag.mode === 'resize' && drag.moved;
+  drag = null;
+  if (resized) readControls();
+  applySheet(); drawMap(); refresh();
+}
 function letGoOfMap() {
-  if (drag) { drag = null; applySheet(); drawMap(); refresh(); }
+  if (drag) endPress();
 }
 /* The Steps switch above the map: whole cells or half cells. See STEPS_KEY for what it
    is, and why it is kept in this browser and never in the link. */
@@ -2596,9 +2614,12 @@ function cellFromEvent(e) {
 const dragBox = (d) => ({ x: Math.min(d.x0, d.x1), y: Math.min(d.y0, d.y1),
                           u: Math.abs(d.x1 - d.x0) + d.st, v: Math.abs(d.y1 - d.y0) + d.st });
 /* A new bin as the settings in panel 03 describe it, at x, y and this size. The release of
-   a drag and Enter on the map both end here. */
+   a drag and Enter on the map both end here. Its dividers are held to the size it is drawn
+   at, which a drag can make smaller than the one the settings describe: left to the pass
+   that follows, the bin was filed with the count over its limit, and the first Undo gave
+   that back (heldTo). */
 const binFromState = (x, y, u, v) => ({ x, y, u, v, hUnits: state.hUnits, wall: state.wall,
-  floorT: state.floorT, divX: state.divX, divY: state.divY,
+  floorT: state.floorT, divX: heldTo(state.divX, u, state.wall), divY: heldTo(state.divY, v, state.wall),
   solid: state.solid, scoop: state.scoop, label: state.label,
   labelMode: state.labelMode, note: '',
   magnets: state.magnets, screws: state.screws, holesEvery: state.holesEvery,
@@ -2670,6 +2691,9 @@ function initMap() {
          filed at the first change (banked), not here: a grip pressed and let go is no
          edit. */
       drag = { mode: 'resize', idx: selected, st, snap: snapshot(), moved: false,
+               /* the counts it was pressed with: held to each size the grip passes through,
+                  and given back if it is pulled out again before it is let go */
+               divX: b.divX, divY: b.divY,
                ax: handle[0] === 'l' ? b.x + b.u - st : b.x,
                ay: handle[1] === 'f' ? b.y + b.v - st : b.y,
                x1: c.x, y1: c.y };
@@ -2779,6 +2803,11 @@ function initMap() {
     banked();
     if (dropsShape(b, nu, nv)) drag.dropped = true;
     b.x = nx; b.y = ny; setFootprint(b, nu, nv);
+    /* The dividers go with the size at every step, not at the release: a press that never
+       gets one (pointercancel, a release in another window) would leave the bin over its
+       limit, built, exported and saved so, and the release's own pass would file an undo
+       step holding that bin. */
+    b.divX = heldTo(drag.divX, nu, b.wall); b.divY = heldTo(drag.divY, nv, b.wall);
     say('');                                             // about the size it is now
     drag.moved = true;
     writeControls(b); drawMap();
@@ -2815,7 +2844,7 @@ function initMap() {
   });
   /* and a sheet kept up for a drag that never finished goes the way a release over
      nothing would put it */
-  svg.addEventListener('pointercancel', () => { drag = null; applySheet(); drawMap(); refresh(); });
+  svg.addEventListener('pointercancel', endPress);
   /* and so does one whose release never reaches the page: let go in another window after
      an alt-tab, the map gets neither of the two above, only the capture going. The drag
      stayed on, the bin followed a pointer with no button held, and since the save waits
@@ -2848,7 +2877,8 @@ $('fillRest').addEventListener('click', () => {
       const probe = { x, y, u, v };
       if (cur > 0) { const st = seat(probe, cur); if (!st.flat || !st.solidBelow) continue; }
       B().push({ x, y, u, v, hUnits: state.hUnits, wall: state.wall,
-                 floorT: state.floorT, divX: state.divX, divY: state.divY,
+                 floorT: state.floorT, divX: heldTo(state.divX, u, state.wall),
+                 divY: heldTo(state.divY, v, state.wall),
                  solid: state.solid, scoop: state.scoop, label: state.label,
                  labelMode: state.labelMode, note: '',
                  magnets: state.magnets, screws: state.screws, holesEvery: state.holesEvery,
@@ -2902,6 +2932,8 @@ $('splitFit').addEventListener('click', () => {
           .map(([x, y]) => [x - rx, y - ry]);
       if (half || cells.length)               // a piece the carve emptied is not a bin
         B().push(Object.assign({}, src, { x: ox, y: oy, u: uu, v: vv,
+                                          divX: heldTo(src.divX, uu, src.wall),
+                                          divY: heldTo(src.divY, vv, src.wall),
                                           cells: half || cells.length === uu * vv ? null : cells,
                                           edges: Object.assign({}, src.edges) }));
       ox += uu;
@@ -2935,6 +2967,9 @@ $('mergeBins').addEventListener('click', () => {
   const cells = pts.map(([x, y]) => [x - x0, y - y0]);
   const merged = Object.assign({}, bins[0], {   // the primary's settings carry
     x: x0, y: y0, u, v,
+    /* and its counts, held to the merged box: a primary carved down to fewer columns or rows
+       than its box can make one narrower than its own (heldTo) */
+    divX: heldTo(bins[0].divX, u, bins[0].wall), divY: heldTo(bins[0].divY, v, bins[0].wall),
     cells: cells.length === u * v ? null : cells,   // a solid rectangle needs no mask
     edges: Object.assign({}, bins[0].edges),
     fingerSlots: Object.assign({}, bins[0].fingerSlots),
@@ -2949,9 +2984,14 @@ $('applyAll').addEventListener('click', () => {
   if (selected < 0) return;
   pushUndo();
   const s = B()[selected];
+  /* The source's own counts, held to its own size once: one already over its limit would
+     otherwise hand its count as it stood to the bins before it in the list and the held
+     one to those after, so every bin takes the same whichever order they sit in. */
+  const sx = heldTo(s.divX, s.u, s.wall), sy = heldTo(s.divY, s.v, s.wall);
   for (const b of B()) Object.assign(b, {
     hUnits: s.hUnits, wall: s.wall, floorT: s.floorT,
-    divX: s.divX, divY: s.divY, solid: s.solid, scoop: s.scoop, label: s.label,
+    divX: heldTo(sx, b.u, s.wall), divY: heldTo(sy, b.v, s.wall),
+    solid: s.solid, scoop: s.scoop, label: s.label,
     labelMode: s.labelMode, magnets: !!s.magnets, screws: !!s.screws, holesEvery: !!s.holesEvery,
     insert: +s.insert || 0, insertDepth: +s.insertDepth || 0,
     fingerSlots: Object.assign({}, s.fingerSlots), lip: s.lip !== false,
@@ -6038,6 +6078,15 @@ $('navGuide').addEventListener('click', (e) => {
   e.preventDefault();
   leave(() => '../guide/#' + descString());
 });
+/* The footer's "Report with technical information" link (chrome.js) puts the address into the bug form, and the
+   address is written a moment after a change, not at once. A change still waiting is saved
+   first, as leaving the page does (leave), or the report would carry the design from before
+   it: a width typed and the link pressed at once went to GitHub with the old one. Not a
+   press still held on the map: that waits for its release, as the timed save does, and the
+   link carries the design as it was saved. These listeners are added before chrome.js adds
+   its own to the link, so they run first. */
+for (const type of ['focus', 'pointerdown', 'contextmenu', 'click', 'auxclick'])
+  $('reportLink').addEventListener(type, () => { if (drag) return; landEdit(); if (hashReady) saveNow(); });
 $('shareBtn').addEventListener('click', () => {
   const link = shareLink();
   navigator.clipboard.writeText(link).then(
@@ -6251,7 +6300,11 @@ document.addEventListener('keydown', (e) => {
         nu = by(nu, dx); nv = by(nv, dy);
         why = placeWhy(b.x, b.y, nu, nv, selected);
       }
-      if (!why) { pushUndo(); dropped = dropsShape(b, nu, nv); setFootprint(b, nu, nv); }
+      if (!why) {
+        pushUndo(); dropped = dropsShape(b, nu, nv); setFootprint(b, nu, nv);
+        // held with the size, as a grip holds them, so the pass below files no step of its own
+        b.divX = heldTo(b.divX, nu, b.wall); b.divY = heldTo(b.divY, nv, b.wall);
+      }
     } else {
       why = placeWhy(b.x + dx * move, b.y + dy * move, b.u, b.v, selected);
       if (!why) { pushUndo(); b.x += dx * move; b.y += dy * move; }
