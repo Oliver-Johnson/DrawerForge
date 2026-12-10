@@ -2967,6 +2967,9 @@ $('mergeBins').addEventListener('click', () => {
   const cells = pts.map(([x, y]) => [x - x0, y - y0]);
   const merged = Object.assign({}, bins[0], {   // the primary's settings carry
     x: x0, y: y0, u, v,
+    /* and its counts, held to the merged box: a primary carved down to fewer columns or rows
+       than its box can make one narrower than its own (heldTo) */
+    divX: heldTo(bins[0].divX, u, bins[0].wall), divY: heldTo(bins[0].divY, v, bins[0].wall),
     cells: cells.length === u * v ? null : cells,   // a solid rectangle needs no mask
     edges: Object.assign({}, bins[0].edges),
     fingerSlots: Object.assign({}, bins[0].fingerSlots),

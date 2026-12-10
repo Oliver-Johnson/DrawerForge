@@ -266,14 +266,50 @@ for (const how of ['pointercancel', 'up then Undo']) {
 
 /* The pass a release runs also puts the label shelf back inside a bin made shallower, so the
    link says what the bin is built with; a press the page lost did not. */
-test('a grip ended by pointercancel also holds the label shelf, as a release does', async ({ page }) => {
-  await open(page, 'bl=' + BIN(0, 0, 2, 2, 5, 13, 13, 60));
-  await page.locator('#stepHalf').click();
+for (const how of ['pointercancel', 'lostpointercapture']) {
+  test(`a grip ended by ${how} also holds the label shelf, as a release does`, async ({ page }) => {
+    await open(page, 'bl=' + BIN(0, 0, 2, 2, 5, 13, 13, 60));
+    await page.locator('#stepHalf').click();
+    await H.clickCell(page, 0, 0);
+    await pullGrip(page, [0, 0], how);
+    expect(await page.evaluate(() => B().map((b) => b.label)), 'a 0.5 deep bin takes a shelf of 21')
+      .toEqual([21]);
+    const link = await bl(page);
+    await open(page, 'bl=' + link);
+    expect(await page.evaluate(() => B().map((b) => b.label))).toEqual([21]);
+  });
+}
+
+/* Merge gives the merged bin the primary's settings and the box of the cells the bins cover.
+   That box is narrower than the primary's own where the primary was carved down to fewer
+   columns or rows than its box: two 3 x 1 bins at 5 mm asking for 22 across, each carved to
+   its first cell, merge into a 1 x 2, where 5 fit across. */
+test('a merge narrower than its primary\'s box holds the counts to the merged bin, in one undo step', async ({ page }) => {
+  await open(page, 'bl=' + BIN(0, 0, 3, 1, 5, 22, 5) + '_' + BIN(0, 1, 3, 1, 5, 22, 5));
+  for (const y of [0, 1]) {
+    await H.clickCell(page, 0, y);
+    await H.clickCell(page, 1, y, ['Alt']);
+    await H.clickCell(page, 2, y, ['Alt']);
+  }
   await H.clickCell(page, 0, 0);
-  await pullGrip(page, [0, 0], 'pointercancel');
-  expect(await page.evaluate(() => B().map((b) => b.label)), 'a 0.5 deep bin takes a shelf of 21')
-    .toEqual([21]);
-  const link = await bl(page);
-  await open(page, 'bl=' + link);
-  expect(await page.evaluate(() => B().map((b) => b.label))).toEqual([21]);
+  await H.clickCell(page, 0, 1, ['Control']);
+  const before = await undoSteps(page);
+  await page.locator('#mergeBins').click();
+  await page.waitForTimeout(300);
+  expect(await look(page)).toEqual(['1x2:5/5']);
+  expect(await undoSteps(page) - before, 'the merge is one step').toBe(1);
+  await page.locator('#undoBtn').click();
+  await page.waitForTimeout(300);
+  expect(await look(page), 'the two bins back, not a 1 x 2 asking for 22 across').toEqual(['3x1:22/5', '3x1:22/5']);
+  expect(await over(page)).toBe(0);
+});
+
+/* Every grip case above pulls in both ways at once, so a slip that swapped the two (nu for nv)
+   held each count to the other's size and went unseen. One cell narrower and as deep: */
+test('a grip pulled in across only holds the count across, and leaves the one along', async ({ page }) => {
+  await open(page, 'bl=' + BIN(0, 0, 2, 2, 5, 13, 13));
+  await H.clickCell(page, 0, 0);
+  await pullGrip(page, [1, 3], 'pointercancel');
+  expect(await look(page)).toEqual(['1x2:5/13']);
+  expect(await undoSteps(page)).toBe(1);
 });
