@@ -366,12 +366,18 @@ construction plus overlapping shells, so none of §2 is reachable. Keep it that 
   that fills the cavity from side wall to side wall (`dividerSpans`), and its ends can land
   on that plane too: a 0.5x0.5 with a 5.9 mm wall and 2 each way put them exactly there,
   and the block shared an edge with the scoop and one with the shelf, or every edge with
-  the block the other way. The page's fields and links never ask for that many dividers,
-  but `buildBin` builds what it is given. So a plain block's end within ten times WELD of
-  that plane runs a BLOAT further into the wall (`wallEnds`), or stops half a BLOAT short
-  of it where going further would take it through the rounded corner, and a block already
-  cut to the corner is left as it is. Only bins with such a block change; the audit builds
-  every count that ends on the plane, and welds those just off it.
+  the block the other way. Or they can land flush with the cavity's inner face, where the
+  square scoop's top edge is, and share that edge: a 1x0.5 with a 4.1 mm wall and 5 along
+  it. The divider fields and the link reader never ask for that many, but Apply to all
+  bins, Split this bin to fit the bed and Fill the rest copy counts onto smaller bins
+  without that limit, so the page did build these. So a plain block's end within ten
+  times WELD of either plane runs on to 2 BLOAT into the wall (`wallEnds`), or to half a
+  BLOAT in where going further would take it through the rounded corner (walls of about
+  1.14 to 1.18 mm). A flush end that would stand out through the corner even then (walls
+  of about 1.12 to 1.14 mm, where the scoop and shelf are already cut to the corner) is
+  left where it is, as is a block already cut to the corner. Only bins with such a block
+  change; the audit builds every count that ends on either plane, and welds those just
+  off them.
 
 ## 5. Verifying a change
 
