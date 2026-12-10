@@ -95,12 +95,25 @@ for (const how of ['up', 'pointercancel', 'lostpointercapture']) {
     await pullGrip(page, [1, 1], how);                  // the slot of cell (0, 0)'s far corner: 1 x 1
     expect(await look(page), 'the bin kept the 2 x 2\'s 13 each way').toEqual(['1x1:5/5']);
     expect(await over(page)).toBe(0);
+    // the resize is one step whichever way it ended, and Undo gives back the 2 x 2
+    expect(await undoSteps(page)).toBe(1);
     // so the link says what the bin is, and opens to the same bin
     const link = await bl(page);
     await open(page, 'bl=' + link);
     expect(await look(page)).toEqual(['1x1:5/5']);
   });
 }
+
+test('after a grip ended by pointercancel, one Undo gives back the bin as it was', async ({ page }) => {
+  await open(page, 'bl=' + BIN(0, 0, 2, 2, 5, 13, 13));
+  await H.clickCell(page, 0, 0);
+  await pullGrip(page, [1, 1], 'pointercancel');
+  expect(await undoSteps(page), 'the resize is one step').toBe(1);
+  await page.locator('#undoBtn').click();
+  await page.waitForTimeout(300);
+  expect(await look(page), 'the bin before the resize, not a 1 x 1 with 13 each way').toEqual(['2x2:13/13']);
+  expect(await undoSteps(page)).toBe(0);
+});
 
 for (const how of ['up', 'pointercancel', 'lostpointercapture']) {
   test(`a grip pulled in to half a cell and ended by ${how} holds the dividers to that`, async ({ page }) => {
