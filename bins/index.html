@@ -2453,7 +2453,11 @@ function healCsgSeams(polys, again) {
        came out a face of nine corners, seven on the top's line, and its file read back
        with 45 folds. So the face goes out from the first corner whose fan is sound, as
        "back to polygons" above says, with no diagonal between two corners in one
-       thousandth; from its first, as before, where none is. */
+       thousandth; from its first, as before, where none is. That design is the engine's
+       only: over corner pockets the page caps a head's depth at 2.4 (mountLimits). No
+       design the page takes is known to need this, but it keeps the rule above from
+       writing a triangle with no area, and it costs nothing where the rule does not fire
+       (docs/ENGINE.md; the audit holds the engine's design to it). */
     let onCorner = false;
     if (flat && !line) {
       const x = Math.round(c[0] * 1000), y = Math.round(c[1] * 1000), z = Math.round(c[2] * 1000);

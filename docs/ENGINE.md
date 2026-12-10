@@ -407,9 +407,9 @@ piece's odd-use edges (`openEdges` in `core.js`, keyed to the same thousandth as
 `checkManifold`, and a few times quicker), and Checks names a piece that has any, with
 Download left on. Odd uses only, for the reason in the table: a warning on every
 corner-pocket plate would be one nobody reads. It is a net under the audit, not a
-replacement for it. It cannot see folds (§5a), and the designs known to leak (#95) are
-pinned as a quarantine in `test/plate-audit.js`, which fails if one grows and again when
-one is fixed. The five wall-key designs of #89 and #95 that folded, or used edges four
+replacement for it. It cannot see folds (§5a). A design known to leak is pinned as a
+quarantine in `test/plate-audit.js`, which fails if one grows and again when one is fixed,
+and #95's were, until they were. The five wall-key designs of #89 and #95 that folded, or used edges four
 times, came off that list fixed (§6, the line face and the last cut taken again), and so
 did #95's three open ones: its pocket roof at 42 mm (§6, a cutter open before it cuts
 anything), its vertical edge at 37.85 mm (a face that keeps a plane its corners have
@@ -1315,7 +1315,18 @@ currently installed):
   with a 3.909 mm head 2.598 deep, at 42 mm with corner pockets (#95, once its cutter is
   unioned again), had the counterbore's walls, 2 microns tall under the boss's top, come
   out as faces of nine corners, seven on the top's line, and its file read back with 45
-  folds; from a corner below the line it reads back with none.
+  folds and 40 triangles with no area; from a corner below the line it reads back with
+  none. That design is the engine's and not the page's: over corner pockets `mountLimits`
+  caps a head's depth at 2.4 mm, and the page refuses 2.598 (on a solid floor it takes
+  it, and that design reads back clean either way). No design the page takes has been
+  found to need the corner choice: it never chose a corner but the first, and never fell
+  back, in 4,093 page designs a review built, 524 more round this one, and 667 of mine
+  where a counterbore's top stands within microns of a pocket's roof or a wall key is put
+  in from above near the bowtie. It stays all the same. The line rule sends out whole a
+  face that is only near a line, and this is what keeps that from ever writing a
+  triangle with no area into the file, at no cost where the rule does not fire (it looks
+  for a corner only where it does). The audit holds the engine's design to it, labelled
+  as one the page refuses; from its first corner it fails there.
 - **A last cut can fold the fan the cut before it left.** One cut can cross a facet just
   past `VTOL` from its corner, and leave a strip a couple of microns wide that the repair
   mends and fans from its average. That is clean as it stands. Every spoke of that fan
@@ -1437,18 +1448,38 @@ currently installed):
   than the pocket's roof (19 in the heads' scan, 4 in the holes', every magnet from 5.954 to
   6.176 mm under that head, and every depth past 2 mm), and every one closes so. Swept on d8b19f8
   and here, every piece's triangles compared to the bit: a third of the designs those open
-  cutters belong to (648, as the issue builds them, on corner pockets, and some on a 2 × 2
-  with a dovetail) were all open on main, 9,816 open edges in all, and all are closed here,
-  with no fold and no edge used four times. A 3.211 mm head, whose cutter is open only at
+  cutters belong to (648, as the issue builds them, and some on a 2 × 2 with a dovetail)
+  were all open on main and all are closed here, with no fold and no edge used four times.
+  But the page takes only 403 of them: the other 245 are on corner pockets with a head
+  deeper than the 2.4 mm `mountLimits` gives a head there, which the page refuses (the
+  issue's own design is on a solid floor). A 3.211 mm head, whose cutter is open only at
   the boss's height, builds closed on a solid floor on main and keeps its bytes. Of 500
   more round the design (pitch from 40 to 46 mm, heads, holes, magnets and depths, magnet
   thicknesses, tolerance and rim cutoff, every joint, magnets from above, and random sizes
   round it), 42 of the 67 open on main close; the 25 left are random sizes at 43 to 48 mm
-  on the 42 mm drawer, open by about 96 edges and folded, on main and here alike, to the
-  byte. The 690 designs whose bytes this changes were all open on main, and of the 3,909
-  designs swept for #95's three open ones (6,780 pieces, 1,138 of them random designs of
-  every joint and mount), none that builds closed on main changes a byte, and none is
-  worse in any count.
+  on the 42 mm drawer, open on main and here alike, to the byte, and the page refuses
+  every one of them: a drawer narrower than one cell holds none. Of these sweeps, the
+  designs the page takes that this changes were all open on main, and every one is
+  closed here. None that builds closed on main changes a byte, and none is worse in the
+  mesh's counts. The file is another matter, and the trade is this: 6 of the 403, all on
+  a solid floor at 42 mm with the 6 × 2 magnet, 3 mm hole and 3.909 mm head (depths 2.894
+  to 3.206, and a 6.026 mm magnet at 3), read back with 1 to 3 folds where main's file
+  had 12 open edges and none; each a triangle with no area in a closed shell, from a
+  mended face of the kind main already leaves (a three-corner face on one line on the
+  pocket's roof, or a bottom face whose fan from its first corner has a sliver).
+
+  Counted over the designs the page takes, as it takes them (pieces, the grid's own
+  refusals, keys that do not meet, `mountLimits`' caps, gaps and depth), in the sweeps for
+  #89 and #95 and its review together: 3,639 of 4,327; 3,085 keep main's bytes, and the
+  554 that change were all open, folded or wound twice in the mesh on main. Over those
+  554, open edges 7,708 to 0, folds 14 to 0, wound twice 17 to 0, edges used four times
+  3,581 to 3,547; read back from the file, open edges 7,708 to 0, folds 14 to 11, wound
+  twice 17 to 0, and designs with any of them 549 to 7: the six above, and one more of
+  the 403 whose file read back with the 1 fold it had on main, beside its 12 open edges.
+  A review's 4,093
+  designs of its own, all of them the page's, agree: no design that builds clean on main
+  changes a byte, and none is worse in any count of the mesh or the file but one triangle
+  with no area more, in three designs whose files read back clean.
 - **A face can keep a plane its corners have left.** `healCsgSeams` lets a mended face keep
   its parent's plane while the weld moves its corners (see `BspNode`), and a later cut
   reads the two apart: it splits the face where its corners put it, and clips its own

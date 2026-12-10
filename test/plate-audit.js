@@ -3900,7 +3900,18 @@ console.log('\nopen edges, as the page counts them after a build, and the design
      faces leave such a triangle in a piece, its file's folds and those triangles are on
      file, as [folds read back, triangles with no area] (39.13 mm: one each in A1, A2 and C2,
      a face whose first corner is in line with two others, in pieces the retry does not
-     reach but A2; A2 read back with 5 folds on main). */
+     reach but A2; A2 read back with 5 folds on main). A row that passes says so, and names
+     any such allowance it used.
+       Two more rows hold the 37.85 mm design under a 1 mm counterbore, where the rim's box
+     taken again (replaned) comes out with a face turned over that leaves no fold in the
+     piece, and is kept for it (4 open edges in A1 on main, and if it were not kept); and
+     a design the page does not build. That one is the engine's own: corner pockets cap a
+     head's depth at 2.4 mm (mountLimits), and the page refuses this one's 2.598. It is
+     the only design known where a face the line rule keeps whole has its first corner on
+     the straight run, so the face goes out from a corner whose fan has area; from its
+     first corner the file read back with 45 folds and 40 triangles with no area. No
+     design the page takes has been found to need that, in about 5,300 swept for it (see
+     docs/ENGINE.md), but it is what keeps the line rule from making a file worse. */
   const FIXED = [
     ['#89: 37.5 mm, wall bowtie from above, 7.8 mm magnet', { pitch: 37.5, drawerW: 150, drawerD: 75, bedW: 90,
       bedD: 400, connector: 'bowtie', keyMount: 'wall', keyInsert: 'top', magnets: true, magnetD: 7.8,
@@ -3927,6 +3938,12 @@ console.log('\nopen edges, as the page counts them after a build, and the design
     ['#95: 35.52 mm, snap, 1 mm magnet, corner pockets', { pitch: 35.52, drawerW: 216.21, drawerD: 108.15,
       mLeft: 1.19, mRight: 1.9, mFront: 0.66, mBack: 0.93, bedW: 172.09, bedD: 72.06, connector: 'snap',
       baseMode: 'bosses', magnets: true, magnetD: 1, outerRadius: 0 }, {}],
+    ['#95: 37.85 mm, the same under a 1 mm counterbore', { pitch: 37.85, drawerW: 75.7, drawerD: 75.7,
+      bedW: 53.85, bedD: 400, marginMode: 'auto', connector: 'puzzlekey', keyMount: 'wall', baseMode: 'bosses',
+      screws: true, screwHoleD: 2, screwHeadD: 7.9, screwHeadDepth: 1 }, { A1: 15, B1: 15 }],
+    ['engine only (the page caps the depth at 2.4): 42 mm, 6 x 2 magnet, 3.909 head 2.598 deep, corner pockets',
+      { pitch: 42, drawerW: 42, drawerD: 42, bedW: 400, bedD: 400, connector: 'none', baseMode: 'bosses',
+        magnets: true, magnetD: 6, magnetH: 2, screws: true, screwHoleD: 3, screwHeadD: 3.909, screwHeadDepth: 2.598 }, {}],
   ];
   for (const [name, over, fours, written = {}] of FIXED) {
     const ps = measure(over);
@@ -3935,10 +3952,17 @@ console.log('\nopen edges, as the page counts them after a build, and the design
       return p.open || p.folds || p.wind || p.inverted || p.four > (fours[p.id] || 0) ||
         f.open || f.folds > folds || f.wind || f.inverted || f.four > (fours[p.id] || 0) || p.flat > flat;
     });
-    console.log(`  ${name.padEnd(58)} ${off.length ? `${off.map((p) => `${p.id} ${p.open} open, ` +
-      `${p.four} used four times, ${p.folds} folds, ${p.wind} wound twice; read back ${p.file.open} open, ` +
-      `${p.file.folds} folds, ${p.file.wind} wound twice; ${p.flat} with no area`).join('; ')}   FAIL` :
-      'closed, unfolded, and so read back'}`);
+    // a passing row that used what is on file for it says what: its folds read back, its triangles with no area
+    const what = (p) => [p.file.folds && `${p.file.folds} folds read back`,
+                         p.flat && `${p.flat} triangle${p.flat > 1 ? 's' : ''} with no area`].filter(Boolean).join(' and ');
+    const used = new Map();
+    for (const p of ps) if (what(p)) used.set(what(p), (used.get(what(p)) || []).concat(p.id));
+    const pass = used.size ? `closed and unfolded; ${[...used].map(([t, ids]) =>
+      `${ids.join(', ')} ${ids.length > 1 ? 'each ' : ''}with ${t}`).join('; ')}, as on file` : 'closed, unfolded, and so read back';
+    console.log(`  ${name.length > 58 ? `${name}\n  ${''.padEnd(58)}` : name.padEnd(58)} ${off.length ? `${off.map((p) =>
+      `${p.id} ${p.open} open, ${p.four} used four times, ${p.folds} folds, ${p.wind} wound twice; read back ` +
+      `${p.file.open} open, ${p.file.folds} folds, ${p.file.wind} wound twice; ${p.flat} with no area`).join('; ')}   FAIL` :
+      pass}`);
     if (off.length) bad++;
   }
   console.log(`  openEdges against the edges counted as strings, every piece above: ${disagree ? `${disagree} DISAGREE` : 'the same'}`);
