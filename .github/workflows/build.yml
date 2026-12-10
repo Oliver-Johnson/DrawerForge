@@ -158,11 +158,51 @@ jobs:
       # browser is cached between runs so most never ask for it, and `install` skips a
       # browser it already has but still fetches the system libraries. A run that does
       # have to download gets three tries.
+      #
+      # A few runner VMs have started with no Ubuntu archive in their apt sources: `apt-get
+      # update` then fetches only packages.microsoft.com, and `--with-deps` dies on all three
+      # tries with "Unable to locate package fonts-unifont" (exit 100). Waiting does not help
+      # that, so after a failed try this prints the sources apt has, and if apt has no
+      # package list from an Ubuntu archive adds Azure's mirror of it before the next try.
+      # A runner whose first try works never gets as far as any of it. A try has no timeout
+      # of its own on purpose: killing apt part-way can leave the dpkg lock held.
       - name: Install Chromium
         run: |
+          show_apt_sources() {
+            echo "::group::apt sources after a failed try"
+            for f in /etc/apt/sources.list /etc/apt/sources.list.d/* /etc/apt/apt-mirrors.txt; do
+              if [ -f "$f" ]; then echo "=== $f"; cat "$f"; fi
+            done
+            echo "=== archives apt has package lists for"
+            apt-cache policy 2>&1 | grep -E '^ +[0-9]+ ' | sort -u
+            echo "::endgroup::"
+          }
+          add_ubuntu_archive() {
+            local codename keyring
+            if apt-cache policy 2>/dev/null | grep -q 'o=Ubuntu,'; then return 1; fi
+            codename=$(. /etc/os-release && [ "$ID" = ubuntu ] && echo "$VERSION_CODENAME")
+            keyring=/usr/share/keyrings/ubuntu-archive-keyring.gpg
+            if [ -z "$codename" ] || [ ! -f "$keyring" ]; then
+              echo "apt has no Ubuntu archive and this runner cannot add one (codename '$codename', keyring $keyring)"
+              return 1
+            fi
+            echo "apt has no Ubuntu archive: adding azure.archive.ubuntu.com ($codename) for the next try"
+            printf '%s\n' \
+              'Types: deb' \
+              'URIs: http://azure.archive.ubuntu.com/ubuntu' \
+              "Suites: $codename $codename-updates $codename-security" \
+              'Components: main universe restricted multiverse' \
+              "Signed-By: $keyring" |
+              sudo tee /etc/apt/sources.list.d/ubuntu-archive-fallback.sources > /dev/null
+          }
           for i in 1 2 3; do
             npx playwright install --with-deps chromium && exit 0
-            if [ "$i" -lt 3 ]; then sleep $((i * 15)); fi
+            show_apt_sources || true
+            if [ "$i" -lt 3 ]; then
+              # a try that lacked the archive has nothing to wait for
+              if add_ubuntu_archive; then continue; fi
+              sleep $((i * 15))
+            fi
           done
           exit 1
       # Fails, rather than runs nothing, if no tests are found: a shard that finds none
