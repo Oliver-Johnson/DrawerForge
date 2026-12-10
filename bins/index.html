@@ -13439,25 +13439,25 @@ function buildBin(G, cfg) {
        from side wall to side wall as one span. Its ends can come a BLOAT into each wall,
        where the scoop, the label shelf and the other direction's dividers all end: a
        0.5x0.5 with a 5.9 mm wall and 2 each way does, and so does a 3 mm wall with 9. Or
-       they can stop flush with the wall's inner face, where the square scoop's top edge
-       is: a 1x0.5 with a 4.1 mm wall and 5 along it. The divider fields and the link
-       reader hold the counts to maxDividers, short of all of these, but Apply to all
-       bins, Split this bin to fit the bed and Fill the rest copy a bin's counts onto
-       smaller bins as they are, so the page built and exported them. Built plain, the
-       block a BLOAT in shared its bottom front edge with the scoop and its top back edge
-       with the shelf, and with the same count both ways the two blocks were one box built
-       twice: 18 edges used four times. The flush block shared the scoop's top edge. So
-       the end of a plain one within ten times WELD of either plane, either side of it, as
-       at the shelf (dividerSpans), runs on to 2 BLOAT into the wall, where nothing else
-       ends: a little more divider inside the wall, and the same cavity, but for a gap of
-       up to 20 µm a flush block left at the wall. Where that would stand out through the
-       rounded corner, and so be cut to the corner instead, it stops half a BLOAT into the
-       wall: still plain, and still in the wall. A flush end on a wall of about 1.12 to
-       1.14 mm stands out there too, and is left where it is: the scoop and the shelf
-       beside it are already cut to the corner (poke), the block was clean there, and cut
-       to the corner too it was not always clean at a 10 µm weld. One that is already cut
-       to the corner (box) ends on its own outline, not on either plane, and is left as
-       it is. */
+       they can stop flush with the wall's inner face, where the square scoop has an edge
+       a BLOAT under the floor (scoopPrism): a 1x0.5 with a 4.1 mm wall and 5 along it.
+       The divider fields and the link reader hold the counts to maxDividers, short of all
+       of these, but Apply to all bins, Split this bin to fit the bed and Fill the rest copy
+       a bin's counts onto smaller bins as they are, so the page built and exported them.
+       Built plain, the block a BLOAT in shared its bottom front edge with the scoop and its
+       top back edge with the shelf, and with the same count both ways the two blocks were
+       one box built twice: 18 edges used four times. The flush block's bottom front edge
+       was that edge of the scoop. So the end of a plain one within ten times WELD of
+       either plane, either side of it, as at the shelf (dividerSpans), runs on to 2 BLOAT
+       into the wall, where nothing else ends: a little more divider inside the wall, and
+       the same cavity, but for a gap of up to 20 µm a flush block left at the wall. Where
+       that would stand out through the rounded corner, and so be cut to the corner
+       instead, it stops half a BLOAT into the wall: still plain, and still in the wall. A
+       flush end on a wall of about 1.12 to 1.14 mm stands out there too, and is left where
+       it is: the scoop and the shelf beside it are already cut to the corner (poke), the
+       block was clean there, and cut to the corner too it was not always clean at a 10 µm
+       weld. One that is already cut to the corner (box) ends on its own outline, not on
+       either plane, and is left as it is. */
     const wallEnds = (list, inner, corner) => {
       if (c.divRemovable) return list;
       const plain = (a, b) =>

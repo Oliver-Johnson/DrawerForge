@@ -1611,28 +1611,28 @@ const weldBad = (polys, step, off = 0) => {
 
 console.log('\nfixed dividers that fill the cavity from wall to wall');
 /* Fixed dividers a wall thick and close enough run into each other and fill the cavity
-   from side wall to side wall, one block. The divider fields and the link reader stop
-   well short of that many, but Apply to all, Split to fit the bed and Fill the rest copy
-   counts onto smaller bins as they are. Where the block's ends came a BLOAT into the
-   walls, which is where the scoop, the label shelf and the other direction's dividers
-   end, it shared their edges: 18 used four times on a 0.5x0.5 with a 5.9 mm wall and 2
-   each way, 2 with a scoop and a shelf. Where they stopped flush with the cavity's inner
-   face, it shared the square scoop's top edge: a 1x0.5 with a 4.1 mm wall and 5 along it.
-   Which counts do that is arithmetic, worked out here as the bin is meant to be: n
-   dividers evenly spaced and one wall thick, the outermost face at -inner + 2 inner /
-   (n + 1) - wall / 2. So every wall from 0.4 to 10 mm, in tenths, is tried on four sizes
-   with every count up to 60. Each count whose block ends within a micron of a BLOAT into
-   the walls is built both ways, and each way alone with a scoop and a shelf; each that
-   ends within a micron of the inner face is built along with a scoop, and both ways with
-   a scoop and a shelf. The count of each is printed and must not be zero. Those from a
-   micron to 20 µm off either plane are welded at 5 and 10 µm, as a slicer may weld, and
-   must still have every edge used twice. Only on walls of 1.2 mm and up: a thinner wall
-   has its boxes cut to the cavity's rounded corner (see "divider boxes cut to the
+   from side wall to side wall, one block. The divider fields and the link reader stop well
+   short of that many, but Apply to all, Split to fit the bed and Fill the rest copy counts
+   onto smaller bins as they are. Where the block's ends came a BLOAT into the walls, which
+   is where the scoop, the label shelf and the other direction's dividers end, it shared
+   their edges: 18 used four times on a 0.5x0.5 with a 5.9 mm wall and 2 each way, 2 with a
+   scoop and a shelf. Where they stopped flush with the cavity's inner face, its bottom
+   front edge was the square scoop's edge a BLOAT under the floor: a 1x0.5 with a 4.1 mm
+   wall and 5 along it. Which counts do that is arithmetic, worked out here as the bin is
+   meant to be: n dividers evenly spaced and one wall thick, the outermost face at -inner +
+   2 inner / (n + 1) - wall / 2. So every wall from 0.4 to 10 mm, in tenths, is tried on
+   four sizes with every count up to 60. Each count whose block ends within a micron of a
+   BLOAT into the walls is built both ways, and each way alone with a scoop and a shelf;
+   each that ends within a micron of the inner face is built along with a scoop, and both
+   ways with a scoop and a shelf. The count of each is printed and must not be zero. Those
+   from a micron to 20 µm off either plane are welded at 5 and 10 µm, as a slicer may weld,
+   and must still have every edge used twice. Only on walls of 1.2 mm and up: a thinner
+   wall has its boxes cut to the cavity's rounded corner (see "divider boxes cut to the
    cavity's rounded corner"), where the two directions' cuts stand 10 µm apart by design,
-   and a 10 µm weld joins those whether the dividers fill the cavity or not. Last, two
+   and a 10 µm weld joins those whether the dividers fill the cavity or not. Then two
    flush blocks on a 1.136 mm wall, where running on into the wall would take them through
-   the rounded corner, are built and welded the same way: they are left where they are,
-   and were clean there, where cut to the corner they were not at 10 µm. */
+   the rounded corner, are built and welded the same way: they are left where they are, and
+   were clean there, where cut to the corner they were not at 10 µm. */
 {
   const BLOAT = 0.05;
   const rows = [], near = [], flush = [], flushNear = [];
@@ -1683,6 +1683,15 @@ console.log('\nfixed dividers that fill the cavity from wall to wall');
   if (weld(flushNear, 'just off flush')) bad++;
   if (build(kept, 1, 'flush, left on a thin wall')) bad++;
   if (weld(kept, 'flush, left on a thin wall')) bad++;
+  /* Two blocks whose ends stop half a BLOAT into the wall, because 2 BLOAT would take them
+     out through the rounded corner: one a BLOAT in, one flush. Left where they were, they
+     share 18 edges and 1. */
+  const half = [
+    ['1.5x1.5, wall 1.155, 113 both ways, scoop, shelf',
+      { u: 1.5, v: 1.5, hUnits: 3, wall: 1.155, divX: 113, divY: 113, scoop: 5, label: 8 }],
+    ['1x2, wall 1.16, 139 along, scoop, shelf', { u: 1, v: 2, hUnits: 3, wall: 1.16, divY: 139, scoop: 5, label: 8 }]];
+  if (build(half, 1, 'half a BLOAT in, by the corner')) bad++;
+  if (weld(half, 'half a BLOAT in, by the corner')) bad++;
 }
 
 console.log('\nremovable dividers both ways, at every count up to the most that fit');
