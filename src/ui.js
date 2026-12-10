@@ -570,6 +570,7 @@ function recomputeLayout(ev) {
      design's pieces until this says otherwise. */
   dropBuild();
   drawMap();
+  drawCutChecks();
   drawWarnings();
   drawPieceTable();
   renderPrintPlan();
@@ -899,13 +900,19 @@ function warningsList() {
   return out;
 }
 const hasErrors = () => warningsList().some(w => w.err);
+/* The checks are a live region (role="status" on #warnings), and a screen reader says what a
+   write puts in it. drawWarnings runs many times for one change — every redraw of the map,
+   the piece table, the units — and replacing the rows with the same rows is still a write,
+   so it is only done when the text is not what is already there. */
+let warningsShown = null;
 function drawWarnings() {
   const ws = warningsList();
   /* The text is one span, as on the bins page. The row is a flex box with the icon in front,
      and a bare string with a link in it — the leftover warning — became three flex items:
      the sentence, the link in a column of its own, and a stray full stop. */
-  $('warnings').innerHTML = ws.map(w =>
+  const html = ws.map(w =>
     `<div class="w${w.err || w.failed ? ' err' : ''}"><span>${w.t}</span></div>`).join('');
+  if (html !== warningsShown) { $('warnings').innerHTML = html; warningsShown = html; }
   /* The Download button stops being the primary action when there is nothing behind it.
      It was enabled through all of this: type -50 into the drawer width and the page
      said "resolve the errors above to generate" and offered you the download in the
@@ -1127,7 +1134,14 @@ function drawMap() {
 
 function onMapClick(ev) {
   if (mapLeft) return;   // the release of a press the page let go of as it left (leave)
-  const el = ev.currentTarget;
+  toggleCut(ev.currentTarget);
+}
+
+/* One cut made or taken away. `el` says which by its data attributes (data-row for a cut
+   across the whole plate, data-band and data-col for one between two columns of a band), and
+   is a line on the map or a tick box in the list of them (drawCutChecks), which carries the
+   same three. */
+function toggleCut(el) {
   // seed manual state from the current layout
   if (state.splitMode !== 'manual') {
     state.splitMode = 'manual';
@@ -1159,11 +1173,76 @@ function onMapClick(ev) {
   recomputeLayout();
 }
 
+/* The picked mode is the class, which only the eye reads, and aria-pressed, which is what a
+   screen reader says: four buttons all called "Balanced, button" never told which was picked,
+   or that a click on the map had moved it to Manual. */
 function setSplitSeg(v) {
-  document.querySelectorAll('#splitSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  document.querySelectorAll('#splitSeg button').forEach(b => {
+    b.classList.toggle('on', b.dataset.v === v);
+    b.setAttribute('aria-pressed', String(b.dataset.v === v));
+  });
+}
+
+/* The cut map for anyone who cannot click it: each grid line it has a hit target for is a tick
+   box here, ticked where the layout has a cut, grouped as the map's bands are. It is the
+   same edit by the same code (toggleCut), so it switches to Manual, can be undone, and shows on
+   the map at once. Written only while the list is open (and when it is opened): a drawer
+   with a few hundred lines would otherwise be a few hundred inputs on every keystroke.
+   Each tick box is told apart by what it cuts, and the one that has focus is given it again
+   after the redraw, which replaces them all — a cut made from the keyboard would otherwise
+   drop focus on the page and the next Tab would start again from the top. */
+function drawCutChecks() {
+  if (!$('cutDetails').open) return;
+  const body = $('cutChecksBody');
+  const held = body.contains(document.activeElement) ? document.activeElement.dataset.cut : null;
+  const box = (key, attrs, on, text) => `<label class="tog"><input type="checkbox" data-cut="${key}" ` +
+    `${attrs}${on ? ' checked' : ''}> ${text}</label>`;
+  let h = '';
+  /* The cells only: a split into more than the 60 pieces the page allows is no reason to take
+     the boxes away, since the one that made it too many is a box to untick. */
+  const noGrid = noGridText();   // the map's own question: with no grid it draws no cut lines, so no boxes
+  if (noGrid) h = `<p class="hint">${noGrid} There are no cuts to set.</p>`;
+  else if (layout.nx * layout.ny > MAX_CELLS)
+    h = '<p class="hint">The grid is larger than this tool will build, so there are no cuts to set. See the checks under the map.</p>';
+  else if (layout.nx < 2 && layout.ny < 2)
+    h = '<p class="hint">The drawer is one cell: there is nothing to cut.</p>';
+  else {
+    if (layout.ny > 1) {
+      h += '<fieldset><legend>Cuts between rows, across the whole plate</legend><div class="cutchecks">';
+      for (let j = 1; j < layout.ny; j++)
+        h += box(`r${j}`, `data-row="${j}"`, layout.rowCuts.includes(j), `Between rows ${j} and ${j + 1}`);
+      h += '</div></fieldset>';
+    }
+    if (layout.nx > 1) {
+      const starts = [0, ...layout.rowCuts];
+      layout.colCuts.forEach((cuts, b) => {
+        const from = starts[b] + 1, to = b + 1 < starts.length ? starts[b + 1] : layout.ny;
+        h += `<fieldset><legend>Cuts between columns, in ${from === to ? `row ${from}` : `rows ${from} to ${to}`}` +
+          '</legend><div class="cutchecks">';
+        for (let i = 1; i < layout.nx; i++)
+          h += box(`c${starts[b]}-${i}`, `data-band="${b}" data-col="${i}"`, cuts.includes(i),
+            `Between columns ${i} and ${i + 1}`);
+        h += '</div></fieldset>';
+      });
+    }
+  }
+  body.innerHTML = h;
+  if (held) {
+    // a box that is gone (Undo took its band away) leaves focus on the list's own button, not the page
+    const again = [...body.querySelectorAll('[data-cut]')].find((el) => el.dataset.cut === held);
+    (again || $('cutDetails').querySelector('summary')).focus();
+  }
 }
 
 // ---------- piece table ----------
+/* What the tail says, for a screen reader, once it has settled: ready, blocked or failed. The
+   count while it builds is empty here, so the readout is the end of a build and not every piece
+   of it, and being cleared by the start of the next one is what lets "6 ready" be said again
+   after each change, as it should be. See #pieceLive. */
+function sayPieces(text) {
+  const live = $('pieceLive');
+  if (live.textContent !== text) live.textContent = text;
+}
 function drawPieceTable() {
   const tb = $('pieceRows');
   const pitch = state.pitch;
@@ -1176,6 +1255,7 @@ function drawPieceTable() {
   if (stopped) {
     tb.innerHTML = '<tr><td colspan="7">Nothing to list until the checks above are clear.</td></tr>';
     $('pieceTail').textContent = 'not building — see the checks above';
+    sayPieces($('pieceTail').textContent);
     updatePreviewLabel(true);
     syncExportDialog();
     return;
@@ -1202,7 +1282,7 @@ function drawPieceTable() {
       <td class="mono">${joints || '—'}</td>
       <td class="${fit?'':'bad'}">${fit ? 'fits' : footprintFits(pc) ? 'TOO TALL' : 'TOO BIG'}</td>
       <td class="mono">${built ? massText(pieceGrams(pc.id)) + costTail(pieceGrams(pc.id)) : '…'}</td>
-      <td><button class="ghost" data-dl="${pc.id}" ${built?'':'disabled'}>STL</button></td>
+      <td><button class="ghost" data-dl="${pc.id}" aria-label="Download piece ${pc.id} (STL)" ${built?'':'disabled'}>STL</button></td>
     </tr>`;
   }).join('');
   tb.querySelectorAll('button[data-dl]').forEach(b => b.addEventListener('click', () => downloadPiece(b.dataset.dl)));
@@ -1215,6 +1295,11 @@ function drawPieceTable() {
   $('pieceTail').textContent = blocked ? 'not building — see the checks above'
     : buildFailed ? `build failed at piece ${buildFailed} — try different cuts`
     : okc < tot ? `building ${okc}/${tot}…` : `${tot} ready`;
+  /* Not "ready" until the design on screen is the one built: dropBuild empties `builds` on
+     every change, so for the 260 ms a build waits to start okc is 0 and the count is short of
+     tot, which keeps this quiet until the build is done. */
+  sayPieces(okc < tot && !blocked && !buildFailed
+    ? '' : $('pieceTail').textContent);
   updatePreviewLabel(blocked);
   // this runs once per piece as the build proceeds, which is exactly the cadence an
   // open dialog needs to keep its readiness line and its file list honest
@@ -3061,6 +3146,11 @@ if (document.documentElement.classList.contains('fold')) {
   }
   document.documentElement.classList.remove('fold');
 }
+// the list of cuts: opened, it is drawn; a tick box is the click on its line
+$('cutDetails').addEventListener('toggle', drawCutChecks);
+$('cutChecksBody').addEventListener('change', (ev) => {
+  if (ev.target.matches('input[data-cut]')) toggleCut(ev.target);
+});
 document.querySelectorAll('#splitSeg button').forEach(b => b.addEventListener('click', () => {
   state.splitMode = b.dataset.v;
   if (b.dataset.v !== 'manual') { state.rowCuts = null; state.colCuts = null; }

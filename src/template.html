@@ -222,14 +222,26 @@ if (window.matchMedia && matchMedia('(max-width: 980px)').matches)
 <section class="p" id="s-split">
   <h2 class="ph"><button type="button" aria-expanded="true" aria-controls="b-split"><span class="n">03</span> Split <span class="caret">▾</span></button></h2>
   <div class="body" id="b-split">
-    <div class="seg" id="splitSeg">
-      <button data-v="balanced" class="on">Balanced</button>
-      <button data-v="staggered">Staggered</button>
-      <button data-v="plates">Fewest plates</button>
-      <button data-v="manual">Manual</button>
+    <!-- aria-pressed as well as the class, which only the eye can read; setSplitSeg moves both -->
+    <div class="seg" id="splitSeg" role="group" aria-label="Split mode">
+      <button data-v="balanced" class="on" aria-pressed="true">Balanced</button>
+      <button data-v="staggered" aria-pressed="false">Staggered</button>
+      <button data-v="plates" aria-pressed="false">Fewest plates</button>
+      <button data-v="manual" aria-pressed="false">Manual</button>
     </div>
     <!-- Written by splitHint() in ui.js, for the mode that is picked. -->
     <div class="hint" id="splitHint"></div>
+    <!-- The map's grid lines are 11 px strokes in an image: a keyboard cannot reach one, and
+         a screen reader cannot see where they are. Every one of them is also here, as a tick
+         box, and ticking it is the click on that line (drawCutChecks in ui.js). Folded away
+         because a big drawer has hundreds of them, and drawn only while it is open. In the
+         Split panel and not under the map: drawMap sizes the map from what lies round it, and
+         a row more there is a smaller map, and a preview off the window, for everyone. -->
+    <details id="cutDetails" class="cutdetails">
+      <summary>Set the cuts from a list</summary>
+      <p class="hint">Rows count from the front of the drawer, columns from the left. Ticking one switches the split to Manual.</p>
+      <div id="cutChecksBody"></div>
+    </details>
   </div>
 </section>
 
@@ -351,7 +363,7 @@ if (window.matchMedia && matchMedia('(max-width: 980px)').matches)
     <button type="button" class="ghost" id="undoBtn" disabled title="Undo (Ctrl+Z)" aria-keyshortcuts="Control+Z">Undo</button>
     <button type="button" class="ghost" id="redoBtn" disabled title="Redo (Ctrl+Shift+Z)" aria-keyshortcuts="Control+Shift+Z Control+Y">Redo</button>
   </div>
-  <div id="warnings"></div>
+  <div id="warnings" role="status"></div>
 </div>
 
 <div class="stagecard" id="c-preview">
@@ -377,6 +389,9 @@ if (window.matchMedia && matchMedia('(max-width: 980px)').matches)
 
 <div class="stagecard">
   <h3>Pieces <span class="tail" id="pieceTail"></span></h3>
+  <!-- What the tail says once it has settled, for a screen reader; the "building 3/6" count
+       is left out, since it would be read out each time it moved (see drawPieceTable) -->
+  <span class="sr-only" id="pieceLive" role="status"></span>
   <table class="pieces" id="pieceTable"><thead><tr>
     <th>Piece</th><th>Grid</th><th>Size (mm)</th><th>Joints</th><th>Bed fit</th><th>Material</th><th></th>
   </tr></thead><tbody id="pieceRows"></tbody></table>
