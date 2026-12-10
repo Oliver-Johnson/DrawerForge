@@ -51,6 +51,15 @@ let focused = false;
 let scratch = null;
 let savedView = null;       // the drawer's camera, put back when focus is left
 let selExtra = new Set();   // ctrl-clicked companions, edited together with it
+/* The keyboard's cursor on the drawer map: the cell Enter acts on, in the map's steps, from
+   the front-left corner like every other coordinate here. See "the map from the keyboard". */
+let kbX = 0, kbY = 0;
+/* Whether the map has the keyboard's focus, as opposed to the focus a press leaves on it.
+   Only the first gives the arrows, Enter and Space to the cursor: after a click the page
+   must scroll with them, as it always did. */
+let kbMap = false;
+/* Set through here, so the cursor and the focus ring (class kb on the map) follow it. */
+function setKb(on) { kbMap = on; $('fillmap').classList.toggle('kb', on); }
 let hashExtras = {};
 let pendingNotes = null;
 let pendingFocus = null;    // "layer.index" from the hash, applied once the layout exists
@@ -1709,7 +1718,12 @@ function readControls() {
      behind a click that nothing asks you to make. */
   if (nSel && !hadSelection) setPanel('s-bin', true);
   hadSelection = nSel > 0;
-  $('fillSize').textContent = `${state.u}×${state.v}`;
+  /* The size Fill the rest will use. It takes the selection away and then reads the fields,
+     which with a bin selected hold that bin's size, so that is the size it fills with;
+     state.u × state.v is the next bin drawn's, and only the answer with nothing selected.
+     Written from state alone, it named 1×1 over a 2×2 that Fill then filled the drawer with. */
+  const fillWith = selBin || state;
+  $('fillSize').textContent = `${fillWith.u}×${fillWith.v}`;
   $('delLayer').style.display = layers.length > 1 ? '' : 'none';
   /* The cell fields are a second way to say the drawer size, so they follow it —
      except while they are being typed into, where rewriting the value under the
@@ -1759,16 +1773,22 @@ function writeControls(src) {
 /* ---------- layers -------------------------------------------------------- */
 function drawLayerTabs() {
   const bar = $('layerTabs');
+  /* The tabs are rebuilt on every change, and a button taken out of the page takes the
+     focus with it: pressing Enter on a tab sent the keyboard to the top of the page. The
+     one that had it is found again by its place in the row. */
+  const had = [...bar.children].indexOf(document.activeElement);
   bar.innerHTML = '';
   layers.forEach((L, i) => {
     const b = document.createElement('button');
     b.textContent = `Layer ${i + 1}` + (L.bins.length ? ` · ${L.bins.length}` : '');
+    b.setAttribute('aria-pressed', String(i === cur));
     if (i === cur) b.className = 'on';
     b.addEventListener('click', () => {
       cur = i; clearSel(); readControls(); drawLayerTabs(); drawMap(); refresh();
     });
     bar.appendChild(b);
   });
+  if (had >= 0) bar.children[Math.min(had, bar.children.length - 1)].focus({ preventScroll: true });
 }
 /* The drawer's layer tabs live inside #s-layout, which focus hides wholesale, so a loose
    bin had no way to answer the refusal that told it to pick another layer. This is the
@@ -2302,6 +2322,16 @@ function drawMap() {
       }
   });
 
+  /* The keyboard's cursor, one step square. Drawn while nothing is picked up (a picked-up
+     bin has its own highlight and grips, and the arrows move it), and only shown while
+     the map has the keyboard's focus (style.css), so a pointer user never sees it. */
+  clampCursor();
+  if (selected < 0) {
+    const st = stepOf();
+    svg.appendChild(el('rect', { class: 'kcursor', x: kbX * S + 1, y: sy(kbY, st) + 1,
+      width: st * S - 2, height: st * S - 2, rx: 4 }));
+  }
+
   /* Only a create drag has an anchor to rubber-band from. Drawing this for a resize
      or a move read x0/y0 off a drag that never set them, so every attribute came out
      NaN and the browser rejected the rect four times a frame. */
@@ -2321,6 +2351,7 @@ function drawMap() {
   const listed = B().slice(0, 12).map((b) =>
     `${b.u} by ${b.v}${isCarved(b) ? ' carved' : ''} at column ${b.x + 1}, row ${b.y + 1}`);
   const more = B().length - listed.length;
+  drawMapPrompt();
   svg.setAttribute('aria-label',
     `Drawer layout map, front of the drawer at the bottom. ` +
     `Layer ${cur + 1} of ${layers.length}, grid ${g.nx} by ${g.ny} cells ` +
@@ -2331,6 +2362,205 @@ function drawMap() {
       : 'No bins on this layer.') +
     (halfSteps ? ' Drawing in half-cell steps.' : ''));
 }
+/* ---------- the prompt on an empty map -------------------------------------
+   A first visit showed a grey grid and nothing else: the only instruction was a line under
+   the map, below the fold on a laptop, and nothing said the 7 × 9 grid is for a made-up
+   drawer. While there is not a bin anywhere it says where to start, and, for as long as the
+   drawer is still the sample one, where the real size goes. HTML laid over the map and not
+   text in it: the second line is a button, which a keyboard has to be able to reach, and
+   the map is a single tab stop (see below). The overlay lets every press through to the
+   map except on the button itself, so it never stands in the way of the first drag. */
+const SAMPLE_DRAWER = { w: parseFloat($('drawerW').defaultValue), d: parseFloat($('drawerD').defaultValue) };
+function drawMapPrompt() {
+  const svg = $('fillmap');
+  /* Not on a map smaller than its own words, which they would cover: a 1 × 1 drawer is
+     52 px square. The grid and the line under the map say the rest. The words wrap, so a
+     map of four or five columns has room for them. */
+  const room = +svg.getAttribute('width') >= 160 && +svg.getAttribute('height') >= 120;
+  const empty = layers.every((L) => !L.bins.length) && !drag && room;
+  $('mapPrompt').hidden = !empty;
+  $('mapPromptSize').hidden = !(state.drawerW === SAMPLE_DRAWER.w && state.drawerD === SAMPLE_DRAWER.d);
+}
+function askForDrawerSize() {
+  setPanel('s-drawer', true);
+  $('drawerW').focus();
+}
+$('mapPromptSize').addEventListener('click', askForDrawerSize);
+/* A tap on the words is read at the release, but the panel is opened by the click that
+   follows it, not at the release: on a touch screen that click is sent to whatever is under
+   the finger once the browser has the press over, and a panel opened first has pushed the
+   page down by then, so the click landed on a control in it (it could switch the page to
+   inches). The timer is for a click that never comes. */
+let askTimer = 0;
+function askAfterClick() {
+  clearTimeout(askTimer);
+  const go = () => { clearTimeout(askTimer); removeEventListener('click', go, true); askForDrawerSize(); };
+  addEventListener('click', go, { capture: true, once: true });
+  askTimer = setTimeout(go, 600);
+}
+/* The words are over a row of cells and take no press, so a drag from there still draws a
+   bin. A plain tap on them, a press and a release in one cell inside their box, is the
+   button's: that is what the words look like they are for. */
+function askBox() {
+  const b = $('mapPromptSize');
+  if ($('mapPrompt').hidden || b.hidden) return null;
+  const r = b.getBoundingClientRect();
+  return { l: r.left, r: r.right, t: r.top, b: r.bottom };
+}
+const inBox = (e, r) => !!r && e.clientX >= r.l && e.clientX <= r.r && e.clientY >= r.t && e.clientY <= r.b;
+
+/* ---------- the map from the keyboard --------------------------------------
+   The map is where a layout is made, and it was reachable only with a pointer: no tab stop,
+   and the arrows and Delete only ever acted on a bin a pointer had selected. It is ONE tab
+   stop, not one per bin (sixty bins would be sixty presses of Tab to get past), with a
+   cursor cell inside it:
+
+     arrows        move the cursor, a step at a time (half a cell on half steps)
+     Enter, Space  on an empty cell place a bin of the New-bin size there; on a bin pick it
+                   up, which is selecting it, and from then the arrows, Shift+arrows and
+                   Delete are the ones the selected bin has always had
+     Enter, Esc    put a picked-up bin down, and the arrows are the cursor's again
+     Shift+F10     the right-click menu, for the picked-up bin or the one under the cursor
+
+   A screen reader cannot be told where a cursor drawn in SVG is, so each step is said in a
+   live region (#mapKeySay), the way the focus view says what it has done. */
+function clampCursor() {
+  const g = grid(), st = stepOf();
+  kbX = Math.max(0, Math.min(g.nx - st, Math.floor(kbX / st + 1e-9) * st));
+  kbY = Math.max(0, Math.min(g.ny - st, Math.floor(kbY / st + 1e-9) * st));
+}
+/* A live region says what changed, so the same words twice are said once: the second press
+   at the edge of the drawer would be silent. A trailing no-break space is a change that is
+   said the same and not seen. */
+const keySay = (t) => {
+  const r = $('mapKeySay');
+  r.textContent = t && r.textContent === t ? t + '\u00a0' : t;
+};
+const placeWords = (x, y) => `column ${x + 1}, row ${y + 1}`;
+const binWords = (b) => `${b.u} by ${b.v}${isCarved(b) ? ' carved' : ''} bin`;
+const HOLDING = 'Arrows move it, Shift and arrows resize it, Delete removes it, Escape puts it down.';
+// what is under the cursor, in the words the map's own label uses for a bin
+function cursorWords() {
+  const i = occupancy()[slot(kbY)][slot(kbX)];
+  const at = `Column ${kbX + 1}, row ${kbY + 1}`;
+  if (i === -1) return `${at}: empty.`;
+  const b = B()[i];
+  return `${at}: ${binWords(b)}${b.note ? ` labelled ${b.note}` : ''}, ${b.hUnits * SPEC.unitH} mm tall. ` +
+    'Press Enter to pick it up.';
+}
+function showCursor() {
+  const r = document.querySelector('#fillmap .kcursor');
+  if (!r) return;
+  r.setAttribute('x', kbX * S + 1);
+  r.setAttribute('y', (grid().ny - kbY - stepOf()) * S + 1);
+}
+function pickUp(i) {
+  selExtra.clear(); selected = i;
+  const b = B()[i];
+  writeControls(b); readControls(); drawMap(); refresh();
+  keySay(`Picked up the ${binWords(b)} at ${placeWords(b.x, b.y)}. ${HOLDING}`);
+}
+function putDown() {
+  const b = B()[selected];
+  if (b) { kbX = b.x; kbY = b.y; }
+  clearSel(); readControls(); drawMap(); refresh();
+  keySay('Put down.');
+}
+/* The New-bin size is what Fill the rest uses: the Width and Depth fields. What is refused
+   is said under the map, in the line a refused drag uses, because with no pointer there is
+   no rubber band to turn red. */
+function placeAtCursor() {
+  landEdit();
+  clampCursor();
+  const u = state.u, v = state.v, why = placeWhy(kbX, kbY, u, v, -1);
+  if (why) {
+    mapSay(why === WHOLE_ON_WHOLE ? why : why === 'outside'
+      ? `A ${u}×${v} bin does not fit inside the drawer there.`
+      : `Something is in the way of a ${u}×${v} bin there.`);
+    return;
+  }
+  pushUndo();
+  B().push(binFromState(kbX, kbY, u, v));
+  selected = B().length - 1; selExtra.clear();
+  writeControls(B()[selected]);
+  readControls(); drawLayerTabs(); drawMap(); refresh();
+  keySay(`Placed a ${u} by ${v} bin at ${placeWords(kbX, kbY)}, and picked it up. ${HOLDING}`);
+}
+/* Opened where the bin is on screen, since there is no pointer to open it at. */
+let menuKeyAt = -1e9;
+function openMenuFromKeys() {
+  const i = selected >= 0 ? selected : occupancy()[slot(kbY)][slot(kbX)];
+  const b = i >= 0 ? B()[i] : null;
+  menuKeyAt = performance.now();
+  if (!b) return closeMenu();
+  const svg = $('fillmap'), g = grid(), p = svg.createSVGPoint();
+  p.x = (b.x + b.u / 2) * S; p.y = (g.ny - b.y - b.v / 2) * S;
+  const q = p.matrixTransform(svg.getScreenCTM());
+  hideTip();
+  openMenu(q.x, q.y, cur, i);
+}
+/* A key pressed with the map itself in focus. True when it was the map's. Arrows, Shift+
+   arrows and Delete with a bin picked up are not handled here: they are the selected bin's,
+   and the handler that has always done that goes on to them. */
+function mapKey(e) {
+  if (e.altKey || e.ctrlKey || e.metaKey || carving) return false;
+  const k = e.key;
+  if (k === 'ContextMenu' || (k === 'F10' && e.shiftKey)) {
+    e.preventDefault(); openMenuFromKeys(); return true;
+  }
+  const picked = selected >= 0 && B()[selected];
+  if (k === 'Escape') {
+    if (!picked) return false;
+    e.preventDefault(); mapSay(''); putDown();
+    return true;
+  }
+  /* From here the keys are the cursor's, and only while the keyboard is what has the map.
+     After a click the page has the arrows and Space to scroll with, and a stray press must
+     not place a bin at the cell last pressed. */
+  if (!kbMap) return false;
+  if (k === 'Enter' || k === ' ') {
+    e.preventDefault();
+    if (e.repeat) return true;           // a held key would pick up and put down in turn
+    mapSay('');
+    if (picked) { putDown(); return true; }
+    landEdit();
+    const i = occupancy()[slot(kbY)][slot(kbX)];
+    if (i !== -1) pickUp(i); else placeAtCursor();
+    return true;
+  }
+  const move = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[k];
+  if (!move || picked) return false;
+  e.preventDefault();                    // or the page scrolls under the cursor
+  if (e.shiftKey) return true;           // sizing is for a bin picked up
+  mapSay('');
+  const x = kbX, y = kbY, st = stepOf();
+  kbX += move[0] * st; kbY += move[1] * st;
+  clampCursor();
+  showCursor();
+  keySay(cursorWords() + (x === kbX && y === kbY ? ' That is the edge of the drawer.' : ''));
+  return true;
+}
+/* The map is said as it gets the keyboard, but not for a press of the pointer, and not
+   to someone who has a bin picked up: for them the cursor is not what the keys are on. */
+let quietFocus = false;                   // focus given back after a menu item: it has its own words
+/* The window being switched away from blurs the focused element, and coming back focuses it
+   again; neither is the keyboard arriving or leaving, so the map keeps what it had and says
+   nothing. The element is still the page's active one while the window is away, which is
+   how a blur from a window is told from one that moves focus on. */
+let mapAway = false;
+$('fillmap').addEventListener('focus', () => {
+  if (mapAway) { mapAway = false; return; }
+  setKb(lastWasKey);
+  if (!kbMap || quietFocus || focused) return;
+  const b = selected >= 0 ? B()[selected] : null;
+  keySay(b ? `The ${binWords(b)} at ${placeWords(b.x, b.y)} is picked up. ${HOLDING}` : cursorWords());
+});
+$('fillmap').addEventListener('blur', () => {
+  if (document.activeElement === $('fillmap') || !document.hasFocus()) { mapAway = true; return; }
+  mapAway = false; setKb(false);
+});
+addEventListener('pointerdown', () => { mapAway = false; setKb(false); }, true);
+
 /* Screen point -> grid cell.
    Goes through the SVG's own screen matrix rather than measuring the element box.
    preserveAspectRatio letterboxes the drawing inside that box whenever the element's
@@ -2365,16 +2595,38 @@ function cellFromEvent(e) {
    pointer, both included. */
 const dragBox = (d) => ({ x: Math.min(d.x0, d.x1), y: Math.min(d.y0, d.y1),
                           u: Math.abs(d.x1 - d.x0) + d.st, v: Math.abs(d.y1 - d.y0) + d.st });
+/* A new bin as the settings in panel 03 describe it, at x, y and this size. The release of
+   a drag and Enter on the map both end here. */
+const binFromState = (x, y, u, v) => ({ x, y, u, v, hUnits: state.hUnits, wall: state.wall,
+  floorT: state.floorT, divX: state.divX, divY: state.divY,
+  solid: state.solid, scoop: state.scoop, label: state.label,
+  labelMode: state.labelMode, note: '',
+  magnets: state.magnets, screws: state.screws, holesEvery: state.holesEvery,
+  insert: state.insert, insertDepth: state.insertDepth,
+  fingerSlots: Object.assign({}, state.fingerSlots), lip: state.lip !== false,
+  edges: Object.assign({}, state.edges) });
 function initMap() {
   const svg = $('fillmap');
   /* Right-click on the map. Uses the same cell arithmetic as every other click here, so
      the menu opens on the bin under the cursor whether or not it is the selected one. */
+  /* On Windows the browser may raise its own context menu when the menu key is let go, by
+     which time focus is in ours and this page would otherwise not hear of it. */
+  document.addEventListener('contextmenu', (e) => {
+    if (performance.now() - menuKeyAt < 700) e.preventDefault();
+  }, true);
   svg.addEventListener('contextmenu', (e) => {
     e.preventDefault();
+    /* The menu key and Shift+F10 open the menu themselves (openMenuFromKeys), from the bin
+       the cursor is on. The browser may fire this event as well, with a position that
+       means nothing here: it would close that menu or open another. */
+    if (performance.now() - menuKeyAt < 700) return;
     const c = cellFromEvent(e);
     const i = B().findIndex((b) => slotsOf(b).some(([x, y]) => x === c.slot.x && y === c.slot.y));
     if (i < 0) return closeMenu();
     hideTip();
+    /* The press that brought the menu here redrew the map and so left the keyboard on
+       nothing. It is the map's until the menu has it, and is given back to it. */
+    svg.focus({ preventScroll: true });
     openMenu(e.clientX, e.clientY, cur, i);
   });
   svg.addEventListener('pointerdown', (e) => {
@@ -2403,6 +2655,7 @@ function initMap() {
       return;
     }
     const c = cellFromEvent(e);
+    kbX = c.x; kbY = c.y;                                // the keyboard carries on from here
     const handle = e.target && e.target.dataset ? e.target.dataset.handle : null;
 
     /* Grips sit on the bin's corners, which is exactly where you click to carve an
@@ -2473,7 +2726,8 @@ function initMap() {
 
     drawLanded();
     clearSel();                                          // draw a new bin
-    drag = { mode: 'create', st: stepOf(), x0: c.x, y0: c.y, x1: c.x, y1: c.y };
+    drag = { mode: 'create', st: stepOf(), x0: c.x, y0: c.y, x1: c.x, y1: c.y,
+             ask: inBox(e, askBox()) ? askBox() : null };
     if (svg.setPointerCapture) svg.setPointerCapture(e.pointerId);
     readControls(); drawMap();
   });
@@ -2530,29 +2784,34 @@ function initMap() {
     writeControls(b); drawMap();
   });
 
-  svg.addEventListener('pointerup', () => {
+  svg.addEventListener('pointerup', (e) => {
+    /* A press on the map takes the keyboard to it, as a press on any control does. The
+       browser would have done it at the press, but a press redraws the map under the
+       pointer, which takes the cell that was pressed out of the page, and focus that had
+       nothing to land on went to the top of the page. Here the press is over. A pointer
+       gets no focus ring or cursor from this (they follow kbMap), and Space, Enter and
+       the arrows stay the page's; only Escape, Tab and the selected bin's arrows go on
+       from where it was. Not for a right-click: its menu has the keyboard by
+       now, and this would take it. */
+    if (e.button === 0) svg.focus({ preventScroll: true });
     if (!drag) return;
+    let asked = false;
     if (drag.mode === 'create') {
       const { x, y, u, v } = dragBox(drag);
-      if (canPlace(x, y, u, v, -1)) {
+      asked = !!drag.ask && drag.x0 === drag.x1 && drag.y0 === drag.y1 && inBox(e, drag.ask);
+      if (!asked && canPlace(x, y, u, v, -1)) {
         /* Snapshot here rather than at pointerdown: a drag that ends across an
            occupied cell places nothing, and an entry filed for it would make the
            next Undo spend itself on a layout that never changed. */
         pushUndo();
-        B().push({ x, y, u, v, hUnits: state.hUnits, wall: state.wall,
-                   floorT: state.floorT, divX: state.divX, divY: state.divY,
-                   solid: state.solid, scoop: state.scoop, label: state.label,
-                   labelMode: state.labelMode, note: '',
-                   magnets: state.magnets, screws: state.screws, holesEvery: state.holesEvery,
-                   insert: state.insert, insertDepth: state.insertDepth,
-                   fingerSlots: Object.assign({}, state.fingerSlots), lip: state.lip !== false,
-                   edges: Object.assign({}, state.edges) });
+        B().push(binFromState(x, y, u, v));
         selected = B().length - 1;
         writeControls(B()[selected]);
       }
     }
     drag = null;
     readControls(); drawLayerTabs(); drawMap(); refresh();
+    if (asked) askAfterClick();
   });
   /* and a sheet kept up for a drag that never finished goes the way a release over
      nothing would put it */
@@ -2776,6 +3035,8 @@ function noteSettingsEdit(bins, t, nu, nv) {
    which is where it will be seen when you go back. Same push, named target. */
 function pushDrawerUndo() { pushOn(undoStack, redoStack, drawerSnap()); }
 function applySnap(snap) {
+  // a menu open on a bin the step is about to replace or take away would be about nothing
+  closeMenu();
   const o = JSON.parse(snap);
   /* A loose bin's history holds only the bin. Nothing about the drawer is restored,
      because nothing about the drawer was captured — that is the separation working. */
@@ -3078,6 +3339,22 @@ function binIssues(b, k, claims) {
   if (b.screws && !b.solid && builtFloorT(b) > b.floorT)
     out.push({ note: true, t: `has screw holes, so its floor is built ${builtFloorT(b)} mm thick rather than ` +
       `${b.floorT} mm, to keep a skin over the end of each hole` });
+  /* A bin of one cell stands on one foot that fills its floor. With two or more feet there
+     is a V-shaped channel between each pair, and over it the floor is the only plastic: the
+     slab the engine builds from BLOAT under the feet's tops to BLOAT over the floor's, which
+     measured on the mesh is 0.2 mm at a floor of 0 or 0.1, 0.4 at 0.3 and 1.3 at the default
+     1.2. Less than three 0.2 mm layers of that can tear or print as a slit, and the floor field
+     takes 0, so a note, as for the thin wall: it prints. Said once for all the bins with the
+     same floor (warnings). */
+  if (!b.solid && builtFloorT(b) < 0.5 && binFeet(binCfg(b)).length > 1) {
+    const floor = +builtFloorT(b).toFixed(2);
+    const seam = +(floorTop(binCfg(b)) - (SPEC.footH - BLOAT) + BLOAT).toFixed(2);
+    out.push({ note: true, group: `thin-floor:${floor}`,
+      t: `has a ${floor} mm floor, so between its feet it is only ${seam} mm of plastic, less than three 0.2 mm layers, ` +
+         'and the seams there may print as a slit',
+      many: (n, names) => `${n} bins have a ${floor} mm floor, so between their feet they are only ${seam} mm of ` +
+        `plastic, less than three 0.2 mm layers, and the seams there may print as a slit: ${names}` });
+  }
   /* Past the stacking lip's base a thicker wall buys nothing at the top edge — the lip
      already stands on it — and every tenth of a millimetre comes out of the inside on
      both sides. Worth saying, because the inside is what the bin is for; not a fault,
@@ -3550,8 +3827,9 @@ function warnings() {
       `${named.slice(0, -1).join(', ')} and ${named[named.length - 1]}`) + '.'));
   }
 
+  // information, not a warning: an empty drawer is where everyone starts (`info`, drawWarnings)
   if (!allBins().length)
-    out.push({ t: 'No bins yet. Drag across the map to place one, or use "Fill the rest".' });
+    out.push({ info: true, t: 'No bins yet. Drag across the map to place one, or use "Fill the rest".' });
   return out;
 }
 /* Where the checks are said, and how loudly.
@@ -3584,7 +3862,7 @@ function drawWarnings() {
   const w = warnings();
   const errs = w.filter((x) => x.err);
   $('warnings').replaceChildren(...(w.length
-    ? w.map((x) => checkLine(x.t, `w${x.err ? ' err' : ''}`))
+    ? w.map((x) => checkLine(x.t, `w${x.err ? ' err' : ''}${x.info ? ' info' : ''}`))
     /* 'Layout' is the drawer's word. Focus is looking at one bin, and a loose one
        has no layout at all to be sound. */
     : [Object.assign(document.createElement('div'), { className: 'hint', textContent: focusedAllClear() })]));
@@ -4246,8 +4524,7 @@ function addLooseParts(b) {
   if (!partMat) {
     /* A colour of their own, so a divider lying beside the bin does not read as part of
        it. Lambert like the bin, not wireframe: the point is to judge a real shape. */
-    partMat = new THREE.MeshLambertMaterial({ color: 0xb9c6d4, side: THREE.DoubleSide,
-                                              flatShading: true });
+    partMat = new THREE.MeshLambertMaterial({ color: 0xb9c6d4, side: THREE.DoubleSide });
   }
   const binD = b.v * SPEC.pitch, binTop = b.hUnits * SPEC.unitH + LIP_H;
 
@@ -4458,7 +4735,7 @@ function drawScene() {
     const b = fBin();
     group.add(plateOf(b.u * SPEC.pitch, b.v * SPEC.pitch));
     if (!matCache[cur]) matCache[cur] = new THREE.MeshLambertMaterial({
-      color: MATS[cur % MATS.length], side: THREE.DoubleSide, flatShading: true });
+      color: MATS[cur % MATS.length], side: THREE.DoubleSide });
     /* Fading is about what is stacked ABOVE the layer being edited. Nothing is stacked
        here, so the material has to be put back to solid — it is cached per layer and
        would otherwise arrive still carrying the transparency the drawer view gave it,
@@ -4478,7 +4755,7 @@ function drawScene() {
 
   layers.forEach((L, k) => {
     if (!matCache[k]) matCache[k] = new THREE.MeshLambertMaterial({
-      color: MATS[k % MATS.length], side: THREE.DoubleSide, flatShading: true });
+      color: MATS[k % MATS.length], side: THREE.DoubleSide });
     /* Fade anything stacked above the layer being edited, so it stops hiding the one
        you are working on. Updated every draw: the material is cached per layer, and
        baking this in at creation meant switching layers changed nothing. */
@@ -5579,7 +5856,8 @@ function saveNow() {
   if (unkept && h !== bootDesc) unkept = false;
   // not a save another tab has moved on from, nor one the boot could not set aside (unkept)
   if (!drawers.isBehind(h) && !unkept) saveLocal(h);
-  try { drawers.wrote(h, linkKeys(h, heldLink)); }   // and into the saved drawer this is, if it is one
+  let both = '';
+  try { both = drawers.wrote(h, linkKeys(h, heldLink)) || ''; }   // and into the saved drawer this is, if it is one
   finally {
     /* Marked as this tab's own, or as someone's link's while the page still holds it as
        it arrived (see ownMark). After the drawer's save, so the mark names the save in the
@@ -5597,6 +5875,10 @@ function saveNow() {
       catch (err) { /* not kept, Back offers nothing: no worse than before */ }
     }
   }
+  /* The drawer kept another tab's changes along with this page's: its design, not this
+     page's, is the one this browser keeps, as it is the one the drawer holds. Kept as the
+     page's own, a visit later came back to a layout no drawer holds, unsaved. */
+  if (both && !unkept) saveLocal(both);
 }
 /* The address as this page last left it: as it arrived, then as each save wrote it. One
    that differs, with a layout in it, is a link gone to over this page, pasted or picked
@@ -5709,12 +5991,17 @@ const drawers = DRAWERS.create({
   given: ['ph'],   // the baseplates page builds the plates, and says how tall they came out
   design: () => encodeDesc(descriptor()),
   stop: () => { clearTimeout(hashSaveT); hashReady = false; },
+  // an edit still waiting for its pass, and the save after it, both land now
+  flush: () => { landEdit(); if (hashReady) saveNow(); },
+  busy: () => timer !== null || !!drag,
   els: {
     name: $('drawerName'), button: $('drawersBtn'), dialog: $('drawersDlg'),
     close: $('drawersClose'), form: $('drawersSaveForm'), input: $('drawersNewName'),
     list: $('drawersList'), now: $('drawersNow'), msg: $('drawersMsg'),
     exportOne: $('drawersExport'), exportAll: $('drawersExportAll'),
     importBtn: $('drawersImportBtn'), importInput: $('drawersImport'),
+    news: $('drawerNews'), newsMsg: $('drawerNewsMsg'), newsOk: $('drawerNewsOk'),
+    newsShow: $('drawerNewsShow'),
   },
 });
 /* Each hand-over leaves one note in this tab for the page at the other end to read once
@@ -5856,7 +6143,7 @@ $('redoBtn').addEventListener('click', redo);
 $('dupBtn').addEventListener('click', duplicateSelected);
 
 function duplicateSelected() {
-  if (selected < 0) return;
+  if (selected < 0) return false;
   const src = B()[selected];
   /* First free spot scanning right then up from the original: by whole cells for a
      whole-size bin, which must stay on them, and by half cells for a half-size one, so
@@ -5871,9 +6158,38 @@ function duplicateSelected() {
       B().push(Object.assign({}, src, { x: nx, y: ny, edges: Object.assign({}, src.edges) }));
       selected = B().length - 1;
       readControls(); drawLayerTabs(); drawMap(); refresh();
-      return;
+      return true;
     }
+  return false;
 }
+
+/* Whether the focus is where it is because of a pointer press, not because the keyboard
+   went there. A button pressed with the mouse keeps the focus, and the arrows after it are
+   still meant for the bin selected on the map: press "Half cells", then nudge. Tab ends it,
+   since from then on the focus is the keyboard's own. */
+let pointerFocus = false;
+/* How focus last arrived is decided by the input that came just before it: a press, or a
+   key. A Tab, a Shift+Tab or the menu handing focus back follow a key; the focus a press
+   gives a button, or the map, follows a press. Decided when focus moves and left alone
+   after, so a button the mouse focused stays the mouse's however many keys follow. */
+let lastWasKey = true;
+addEventListener('keydown', () => { lastWasKey = true; }, true);
+addEventListener('pointerdown', (e) => {
+  lastWasKey = false;
+  /* A press on the control that already has focus is the pointer's; one that lands
+     anywhere else (a touch scroll over the page) leaves focus, and who gave it, alone. */
+  const a = document.activeElement;
+  if (a && a !== document.body && a.contains(e.target)) pointerFocus = true;
+}, true);
+addEventListener('focusin', () => { pointerFocus = !lastWasKey; }, true);
+/* Arrows, Delete and Backspace are the selected bin's keys, unless they were typed at a
+   control that has a use for them. The right-click menu takes the arrows to move down its
+   list: the bin moved as well, and Delete there removed it while the menu stayed up, with
+   items that then threw. A button, link or heading toggle the keyboard has reached owns
+   them too: with focus on "Add a layer", ArrowRight moved the bin a cell, and Backspace
+   on "Whole cells" deleted it. */
+const keyIsTheControls = (t) => !!t && !!t.closest && (!!t.closest('#ctxmenu') ||
+  (!pointerFocus && !!t.closest('button, a, summary, [role="menuitem"]')));
 
 /* None of these keys reach the drawer while a dialog is open. The drawer behind it is
    not what you are working on: Ctrl+Z on a button in the Drawers dialog took back a
@@ -5909,13 +6225,18 @@ document.addEventListener('keydown', (e) => {
       !document.body.classList.contains('previewlock')) {
     e.preventDefault(); closeSheet(); return;
   }
+  if (t === $('fillmap') && !focused && mapKey(e)) return;
   if (selected < 0) return;
+  if (keyIsTheControls(t)) return;
   const b = B()[selected];
   if (e.key === 'Delete' || e.key === 'Backspace') {
     e.preventDefault(); pushUndo();
+    const n = selAll().length;
     for (const i of selAll().sort((x, y) => y - x)) B().splice(i, 1);
     clearSel();
-    readControls(); drawLayerTabs(); drawMap(); refresh(); return;
+    readControls(); drawLayerTabs(); drawMap(); refresh();
+    keySay(n > 1 ? `Deleted ${n} bins.` : 'Deleted the bin.');
+    return;
   }
   const nudge = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
   if (nudge) {
@@ -5946,6 +6267,11 @@ document.addEventListener('keydown', (e) => {
     }
     mapSay(why === WHOLE_ON_WHOLE ? why : dropped ? SHAPE_DROPPED_MAP : '');
     writeControls(b); readControls(); drawMap(); refresh();
+    keySay(why === 'outside' ? 'That is the edge of the drawer.'
+      : why === 'clash' ? 'Something is in the way.'
+      : why ? why
+      : e.shiftKey ? `Now ${b.u} by ${b.v} at ${placeWords(b.x, b.y)}.`
+      : `Moved to ${placeWords(b.x, b.y)}.`);
   }
 });
 
@@ -6194,25 +6520,50 @@ $('markNoneDone').addEventListener('click', markAll(false));
  * Built on open rather than kept in the markup, since half the entries depend on which
  * bin was clicked — which layers it could move to, and whether it is already printed.
  */
-let ctxFor = null;                     // { layer, index } while the menu is open
-function closeMenu() {
-  const m = $('ctxmenu');
+let ctxFor = null;                     // { layer, index, bin } while the menu is open
+/* Where the keyboard was when the menu opened, so that closing it by Escape, by Tab or by
+   choosing an item puts it back there. Without it focus was left on a button that had just
+   been removed, and the next Tab started from the top of the page. Said as `true` to
+   closeMenu by the three ways the person closed it themselves; the others (a press
+   elsewhere, a resize, the window losing focus) leave focus where it has gone. */
+let ctxOpener = null;
+function closeMenu(giveBack) {
+  const m = $('ctxmenu'), to = ctxOpener;
+  ctxOpener = null;
   if (!m.hidden) { m.hidden = true; m.innerHTML = ''; }
   ctxFor = null;
+  if (giveBack === true && to && to.isConnected && to !== document.body)
+    to.focus({ preventScroll: true });
 }
 function menuItem(label, fn, opts) {
   const b = document.createElement('button');
   b.type = 'button'; b.textContent = label; b.setAttribute('role', 'menuitem');
   if (opts && opts.disabled) b.disabled = true;
-  else b.addEventListener('click', () => { closeMenu(); fn(); });
+  /* Acted on only if the bin it was opened for is still where it was. Anything that
+     changes the layout while the menu is up (an Undo, a redo) closes it (applySnap), so
+     this is the second lock on the same door: an item run on a bin that has gone threw. */
+  else b.addEventListener('click', () => {
+    const live = !!ctxFor && !!layers[ctxFor.layer] && layers[ctxFor.layer].bins[ctxFor.index] === ctxFor.bin;
+    const to = ctxOpener;
+    closeMenu();
+    if (live) fn();
+    /* Given back after the item has run, and only if the item did not take focus itself
+       (Rename goes to the note): before, a screen reader was told the bin was picked up
+       about one the next line deleted. */
+    if (to && to.isConnected && to !== document.body &&
+        (!document.activeElement || document.activeElement === document.body)) {
+      quietFocus = true; to.focus({ preventScroll: true }); quietFocus = false;
+    }
+  });
   return b;
 }
 function openMenu(clientX, clientY, layerIdx, idx) {
   closeMenu();
+  ctxOpener = document.activeElement;
   const m = $('ctxmenu');
   const b = layers[layerIdx].bins[idx];
   if (!b) return;
-  ctxFor = { layer: layerIdx, index: idx };
+  ctxFor = { layer: layerIdx, index: idx, bin: b };
 
   const head = document.createElement('div');
   head.className = 'head';
@@ -6231,6 +6582,7 @@ function openMenu(clientX, clientY, layerIdx, idx) {
   m.appendChild(menuItem(b.done ? 'Mark as not printed' : 'Mark as printed', () => {
     pushUndo(); layers[layerIdx].bins[idx].done = !b.done;
     drawMap(); refresh();
+    keySay(b.done ? 'Marked as printed.' : 'Marked as not printed.');
   }));
   m.appendChild(menuItem('Rename\u2026', () => {
     pick();
@@ -6242,7 +6594,10 @@ function openMenu(clientX, clientY, layerIdx, idx) {
      open; this is the one you reach from the bin itself, on the map or in the preview —
      which is where you are standing when you decide you want it on its own. */
   m.appendChild(menuItem('Edit on its own', () => { pick(); enterFocus(); }));
-  m.appendChild(menuItem('Duplicate', () => { pick(); duplicateSelected(); }));
+  m.appendChild(menuItem('Duplicate', () => {
+    pick();
+    keySay(duplicateSelected() ? 'Duplicated, and the copy is picked up.' : 'There is no room for a copy.');
+  }));
 
   /* Moving between layers. Only the layers it actually fits in are offered — a bin
      dropped onto an occupied cell would either overlap or vanish, and finding out
@@ -6264,6 +6619,7 @@ function openMenu(clientX, clientY, layerIdx, idx) {
       layers[k].bins[selected].sel = true;
       writeControls(layers[k].bins[selected]);
       readControls(); drawLayerTabs(); drawMap(); refresh();
+      keySay(`Moved to layer ${k + 1}.`);
     }, { disabled: clash }));
   }
   m.appendChild(menuItem('Move to a new layer on top', () => {
@@ -6273,6 +6629,7 @@ function openMenu(clientX, clientY, layerIdx, idx) {
     clearSel(); cur = layers.length - 1; selected = 0; layers[cur].bins[0].sel = true;
     writeControls(layers[cur].bins[0]);
     readControls(); drawLayerTabs(); drawMap(); refresh();
+    keySay(`Moved to a new layer, layer ${layers.length}.`);
   }));
 
   const sep2 = document.createElement('div'); sep2.className = 'sep'; m.appendChild(sep2);
@@ -6280,6 +6637,7 @@ function openMenu(clientX, clientY, layerIdx, idx) {
     pushUndo();
     layers[layerIdx].bins.splice(idx, 1);
     clearSel(); readControls(); drawLayerTabs(); drawMap(); refresh();
+    keySay('Deleted the bin.');
   }));
 
   /* Placed after measuring, so a menu opened near the right or bottom edge folds back
@@ -6297,7 +6655,10 @@ function openMenu(clientX, clientY, layerIdx, idx) {
 $('ctxmenu').addEventListener('keydown', (e) => {
   const items = [...$('ctxmenu').querySelectorAll('button:not([disabled])')];
   const i = items.indexOf(document.activeElement);
-  if (e.key === 'Escape') { closeMenu(); $('fillmap').focus(); e.preventDefault(); }
+  if (e.key === 'Escape') { closeMenu(true); e.preventDefault(); }
+  /* Tab leaves the menu, as it does any menu: focus goes back to where it came from first,
+     so the Tab goes on from there and not from a button that is no longer on the page. */
+  else if (e.key === 'Tab') closeMenu(true);
   else if (e.key === 'ArrowDown') { items[(i + 1) % items.length].focus(); e.preventDefault(); }
   else if (e.key === 'ArrowUp') { items[(i - 1 + items.length) % items.length].focus(); e.preventDefault(); }
 });
