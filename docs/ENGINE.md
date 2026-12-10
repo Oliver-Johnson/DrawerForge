@@ -1444,9 +1444,11 @@ currently installed):
   over the 40 designs this changes in that sweep and a review's (4,523 more), main's STL
   files have 149 folds, the first form's 606, with 487 triangles with no area to main's
   40, and these 98 and 40, no piece with more of either than on main. The 98 are main's
-  own kind, which this leaves alone: a mended face, dented, whose first corner is in line
-  with two others it is fanned to (a wall puzzle key at 39.13 mm reads back with 2 folds
-  in each of three pieces from one each, A2 5 on main). What is left in those sets is
+  own kind, which the cuts leave alone: a mended face, dented, whose first corner is in
+  line with two others it is fanned to (a wall puzzle key at 39.13 mm read back with 2
+  folds in each of three pieces from one each, A2 5 on main). The finished piece lays
+  those out for the file now ("A file is not the mesh it was written from", below; #117),
+  and that design reads back clean. What is left in those sets is
   open, the corner pockets' leaks at small pitches, or folded somewhere else: a 3.2 mm
   magnet from beneath under a wall bowtie at 37.5 mm folds on its pocket's own wall, 3 a
   piece on main and here.
@@ -1496,7 +1498,9 @@ currently installed):
   to 3.206, and a 6.026 mm magnet at 3), read back with 1 to 3 folds where main's file
   had 12 open edges and none; each a triangle with no area in a closed shell, from a
   mended face of the kind main already leaves (a three-corner face on one line on the
-  pocket's roof, or a bottom face whose fan from its first corner has a sliver).
+  pocket's roof, or a bottom face whose fan from its first corner has a sliver). The
+  finished piece lays those out for the file now ("A file is not the mesh it was written
+  from", below; #117), and all six read back clean.
 
   Counted over the designs the page takes, as it takes them (pieces, the grid's own
   refusals, keys that do not meet, `mountLimits`' caps, gaps and depth), in the sweeps for
@@ -1598,3 +1602,111 @@ currently installed):
   from above and main's bores (a 7.504 mm counterbore and a 3 mm shank, corners on the
   sizes) settles open after the merge, and fails to build as it did before rather than
   going out with holes.
+- **A file is not the mesh it was written from.** `stlBinary` writes every corner in
+  float32, and `polysToTriangles` fans each polygon from its first corner. A triangle with
+  no area has no direction in the mesh, and every count here passes it over, as
+  `test/orientation.js` does; float32 moves its corners by hundredths of a micron, which
+  gives it one, and where that is its face's direction turned over it lies back to back
+  with the triangles beside it: the file a slicer reads has a fold the mesh does not
+  (#117). Three kinds of polygon reach the end of the cuts like that, and one of them
+  folds the mesh as well (#118):
+
+  - A face whose fan from its first corner has a triangle with no area: a mended face
+    with a dent a micron deep whose first corner is in line with two others it is fanned
+    to, or a face with a straight run that went out whole. A wall puzzle key at 39.13 mm
+    under corner pockets (#95) read back with 2 folds in each of three pieces, one such
+    triangle each, on the rim box's ceiling.
+  - A face that is nothing but a straight run: three or more corners on one line, left
+    where the weld closed a T-junction, which "back to polygons" in `healCsgSeams` sends
+    out as it is (above). However it is laid out, it has no area. A 4 × 4 plate at 42 mm
+    with a 6 × 2 magnet over a 3 mm hole under a 3.909 mm head 3.128 deep built closed
+    and unfolded and read back with 40 folds: on each magnet pocket's roof, two such faces
+    along one line, one across the other's side.
+  - A face that passes through one corner twice: the weld pinched it into two loops that
+    touch at a point. Fanned from its first corner, its triangles span from one loop into
+    the other, and some turn over. A floor puzzle key at 39.29 mm with corner pockets and
+    6.2 × 1.5 mm magnets had a sliver of a counterbore's wall and a triangle 3 microns
+    across pinched at one corner, fanned into 3 folds and 2 edges used four times, in the
+    mesh and the file alike, with no warning (the page counts open edges).
+
+  So the finished piece is laid out once more for the file (`layFinished`, after
+  `unfoldFinished`), where it has one of these and nowhere else. A line's corners run from
+  one end to the other along one side and straight back along the other, and the polygon
+  across the straight side has that edge the other way round: the corners in between go
+  into that edge, in order, and the line goes. Every edge the line had is used as often as
+  before, by that polygon instead, and the surface is the same surface. A line across
+  another line's side goes once that one has, so both of the roof's go. A line can also be
+  turned over against every polygon beside it, each of its edges wound the same way twice
+  (a wall snap at 34.96 mm with screws had two, 2 folds in the file and 6 of its 12 edges
+  wound twice); having no area, it has no way round of its own, and its corners go in in
+  the order the polygon across it runs. A pinched face is split at the corner its loops
+  share, where each loop is wound the face's way. Then each face of the first kind, each
+  loop, and each polygon a line went into is laid out from the first of these that is
+  sound: each of its corners in turn, then ears in its own plane, as `unfoldFinished`
+  lays out a fold. Sound means every triangle has area and lies within 60 degrees of the
+  plane, in float64 and with its corners in float32; no diagonal is an edge the piece
+  already has or runs between two corners in one thousandth; and no triangle lies back
+  to back with the one across its edge. A line goes, and a face is split, only where what
+  comes of it is sound; anything else stays as it was. An edge stays an edge and a
+  diagonal is new, so nothing here can open a hole or use an edge four times, and nothing
+  cuts the piece after it.
+
+  One face of the first kind can have no layout within 60 degrees: a wall's foot kinked
+  2 microns across the wall, where every triangle on the kink stands off the wall to
+  follow it (a wall bowtie at 45.09 mm with screws under corner pockets, beside #95's
+  45.3 mm row; A1 read back with 2 folds). Then a layout is taken whose triangles have
+  area and face the face's side, each within 60 degrees of its own direction once its
+  corners are in float32, with the rest asked as before, and no two of its own triangles
+  back to back across a diagonal of the layout: each may stand almost square to the
+  plane, so two on one diagonal can fold where two within 60 degrees of it cannot (a
+  review made thin faces take this path and found 3 folds in 1,974 without that asked,
+  none in 200,000 with it). The fold test across the face's edges is what keeps the rest
+  from folding: 19 designs in the sweep below have a face where every such layout but
+  the plain fan folds (wall puzzle keys put in from above, on the cup's wall where the
+  socket's cone crosses it), and laid out without it they fold 2 to 6 times a piece;
+  their faces stay as they were, with their triangles with no area, and read back clean.
+
+  It changes a piece's bytes only where the piece has a triangle with no area or a
+  pinched face; a piece with neither is handed back as it came, the same array. A
+  triangle that float32 only tilts is not one: a long sliver of real area whose normal
+  float32 turns 90 to 96 degrees off its face folds nothing, and asked after as well, it
+  changed three page designs whose files read back clean. Float32 can turn such a sliver
+  right over, though, and then it folds, on main as here: a 42 mm dovetail with screws
+  under a 2.755 mm head (84 × 126 mm drawer, solid floor) has one on A1's floor, 14 mm
+  long and half a nanometre high, and reads back with 3 folds. Nothing here looks at it.
+  Where it has something to lay
+  out it tables the edges of the polygons with a corner near those alone, one pass over
+  the piece's corners each time. Where it has nothing, it is a scan of the polygons: on
+  the largest piece the page builds (576 cells with corner pockets, magnets and screws,
+  1.6 million triangles) 95 to 100 ms of 7.1 to 7.4 s, and 11 ms of 740 on a 306 × 380 mm
+  drawer of 4 pieces; the 4 × 4 roof plate above, with 32 faces to lay out, 54 ms. Where
+  every cell has a roof to lay out it is about a tenth of the build: a review measured
+  1.9 s of 16 s on that roof at 576 cells.
+
+  Swept against #115's head (cbea59b), every piece built on both in one process and
+  compared to the bit, and counted in the mesh, in the STL read back, and in the 3MF as
+  `build3mfXML` writes it: 4,018 designs, 3,608 of them page designs drawn fresh (1,480
+  from a review's families of #95, and 2,128 at seeds none of the #89 and #95 sweeps drew)
+  and 410 that were defective in the earlier sweeps. Over the 3,608 the STL read back has
+  228 folds on #115's head and none here, the mesh 3 and none (#118's), designs whose
+  file has any defect 58 and none, triangles with no area 445 and 32 (6 designs, every
+  one a face whose every other layout folds), edges used four times 59,151 and 59,149.
+  Over the 410, the file's folds go from 3,222 to 2,946, which are the mesh's own, all in
+  designs only the engine builds and open there; triangles with no area from 515 to 61.
+  392 designs change bytes, every one with a triangle with no area or a pinched face on
+  #115's head, and none is worse in any count, per piece, in the mesh, the STL or the
+  3MF. The 3MF has folds of its own still: it writes every corner to a thousandth, and a
+  sliver thinner than that turns over there; 1,769 over the 3,608 on #115's head, 1,550
+  here.
+
+  Not every file reads back clean, though that sweep's did. A review's own 2,118 page
+  designs read back with 676 folds on #115's head and 6 here, in two designs: the
+  dovetail above, and #117's own 42 mm roof (4 × 2 cells, the head 3.267 deep). On one
+  magnet pocket's roof there a line lies across a polygon that is itself a sliver
+  (|cross| 2.4e-6); with the line's corner in it, the only layout of that polygon with
+  area has a triangle float32 turns right over, so the line stays as it was, and A1
+  reads back with its 3 folds (9 on #115's head) and its one triangle with no area. Both
+  are slivers thinner than float32 can hold where they lie. A fix would treat a polygon
+  whose triangles float32 turns over or flattens as a line, and fold it into the polygon
+  beside it; that is not this. The audit holds the roof at its 3 folds, so that fix shows
+  there.
