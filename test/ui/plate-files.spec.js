@@ -136,7 +136,8 @@ for (const L of LAYOUTS) {
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
     await H.forgetSaved(page);
     await page.goto(H.PLATES_URL + '#' + L.hash);
-    await page.waitForFunction('printPlan && layout && Object.keys(builds).length === layout.pieces.length',
+    // a function, not a string: the page's policy refuses code compiled from a string
+    await page.waitForFunction(() => printPlan && layout && Object.keys(builds).length === layout.pieces.length,
                                null, { timeout: 60_000 });
     if (L.stack) {
       // the toggle reads straight into a new plan, synchronously

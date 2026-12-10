@@ -34,6 +34,25 @@ is the one the build writes from the merged sources. For the same reason, a bran
 changes a page needs the current main merged in and rebuilt before it merges, or main
 ends up with a `sw.js` that names the wrong hash.
 
+## What a page may do
+
+Each page carries a Content-Security-Policy, written by the build (`tools/csp.js`), that
+tells the browser to run only the page's own scripts and to make no request of its own.
+You will meet it in three ways:
+
+- **A new inline script needs nothing from you.** The policy names each script by a hash of
+  its text, and the build works the hash out again every time. Edit code freely.
+- **An inline handler does not work, so the build refuses one.** Write
+  `button.addEventListener('click', …)`, not `<button onclick="…">`, and not a
+  `javascript:` link, in a template or in markup a script writes.
+- **Reaching another site fails the build** (`tools/offsite.js`), and if something slips
+  past it the browser refuses the request when it is made. A new feature that really needs
+  one (a font, an image, a request) is a decision for the policy's comment in
+  `tools/csp.js` and for the privacy line on every page, not a loosened directive.
+
+`vendor/` is pinned by full hash in `test/vendor-check.js`; replacing a library is a change
+to that file and to `vendor/README.md` in the same commit.
+
 ## Running the checks
 
 ```bash
@@ -66,7 +85,11 @@ That covers:
 | `test/seo-check.js` | structured data parses and matches the visible prose; the link-preview image and icons exist at the size and path every page's tags claim |
 | `test/guide-facts.js` | the numbers the guides quote, recomputed from `core.js` and the bin spec — every row of the drawer-size and printer tables, and each worked example in the prose — and that the split guide and both tools list the same printers on the same beds as `tools/printers.js` |
 | `test/app-check.js` | the web manifest has what a browser needs to offer an install, each icon is the size the manifest claims, and the service worker caches exactly the pages in `tools/manifest.js` and everything they load |
-| `test/ui/` | Playwright: place, carve, merge, resize, share, open offline |
+| `test/csp-check.js` | every page carries a Content-Security-Policy that names each of its inline scripts by hash, allows nothing it does not need, and a page with a script changed, a handler added or a directive loosened is refused |
+| `test/offsite-check.js` | the build's check for a page asking another site for anything finds each of the ways a page can, and leaves alone what asks nothing |
+| `test/vendor-check.js` | three.js and JSZip in `vendor/` are exactly the pinned bytes (full SHA-256), and no third file is there |
+| `test/build-checks.js` | `build.js` stops, and says why, on a script that does not parse, an unknown id, a hidden element nothing shows, an off-site address or an inline handler |
+| `test/ui/` | Playwright: place, carve, merge, resize, share, open offline; `csp.spec.js` runs both tools and every download under the policy |
 | `test/ci-sim.js` | what CI will see, spliced from git's stored bytes rather than your working tree — so a page you rebuilt but never staged fails here, as it would on CI |
 
 ## Line endings

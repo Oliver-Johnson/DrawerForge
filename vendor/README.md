@@ -9,9 +9,15 @@ official minified builds, unmodified, with their licence banners intact.
 | `jszip.min.js` | 3.10.1 | MIT or GPLv3 — © 2009‑2016 Stuart Knightley | https://stuk.github.io/jszip/ |
 
 ```
-three.min.js   603445 bytes   sha256 9274bbcec8d96168…
-jszip.min.js    97630 bytes   sha256 acc7e41455a80765…
+three.min.js   603445 bytes   sha256 9274bbcec8d96168626c732b5d31c775aa8cfb7eaa0599bec0c175908a2c1ce2
+jszip.min.js    97630 bytes   sha256 acc7e41455a80765b5fd9c7ee1b8078a6d160bbbca455aeae854de65c947d59e
 ```
+
+These are the same bytes the npm packages `three@0.128.0` and `jszip@3.10.1` publish
+(`dist/jszip.min.js`, and `build/three.min.js`), so anyone can fetch either and compare.
+`test/vendor-check.js` holds the same numbers and fails if a byte of either file changes,
+if a file is added or taken away, or if a page loads a script from here that is not one of
+the two.
 
 ## Font data kept outside this folder
 
@@ -58,8 +64,8 @@ Most people use this to lay out a drawer once, so first visits dominate.
 
 ## Updating
 
-Replace the file, update the version, size and hash above, and check the licence
-banner survived minification. `build.js` fails if any page references an external
+Replace the file, update the version, size and hash above **and the same numbers in
+`test/vendor-check.js`**, and check the licence banner survived minification. `build.js` fails if any page references an external
 script or stylesheet, so a CDN URL cannot creep back in unnoticed.
 
 Only 16 `THREE.*` symbols are used, so most of three.js is dead weight — but removing
