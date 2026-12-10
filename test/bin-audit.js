@@ -1710,6 +1710,91 @@ const weldBad = (polys, step, off = 0) => {
   if (some.length < 3 || !flush || fails.length) bad++;
 }
 
+console.log('\nfixed dividers that fill the cavity from wall to wall');
+/* Fixed dividers a wall thick and close enough run into each other and fill the cavity
+   from side wall to side wall, one block. The divider fields and the link reader stop well
+   short of that many, but Apply to all, Split to fit the bed and Fill the rest copy counts
+   onto smaller bins as they are. Where the block's ends came a BLOAT into the walls, which
+   is where the scoop, the label shelf and the other direction's dividers end, it shared
+   their edges: 18 used four times on a 0.5x0.5 with a 5.9 mm wall and 2 each way, 2 with a
+   scoop and a shelf. Where they stopped flush with the cavity's inner face, its bottom
+   front edge was the square scoop's edge a BLOAT under the floor: a 1x0.5 with a 4.1 mm
+   wall and 5 along it. Which counts do that is arithmetic, worked out here as the bin is
+   meant to be: n dividers evenly spaced and one wall thick, the outermost face at -inner +
+   2 inner / (n + 1) - wall / 2. So every wall from 0.4 to 10 mm, in tenths, is tried on
+   four sizes with every count up to 60. Each count whose block ends within a micron of a
+   BLOAT into the walls is built both ways, and each way alone with a scoop and a shelf;
+   each that ends within a micron of the inner face is built along with a scoop, and both
+   ways with a scoop and a shelf. The count of each is printed and must not be zero. Those
+   from a micron to 20 µm off either plane are welded at 5 and 10 µm, as a slicer may weld,
+   and must still have every edge used twice. Only on walls of 1.2 mm and up: a thinner
+   wall has its boxes cut to the cavity's rounded corner (see "divider boxes cut to the
+   cavity's rounded corner"), where the two directions' cuts stand 10 µm apart by design,
+   and a 10 µm weld joins those whether the dividers fill the cavity or not. Then two
+   flush blocks on a 1.136 mm wall, where running on into the wall would take them through
+   the rounded corner, are built and welded the same way: they are left where they are, and
+   were clean there, where cut to the corner they were not at 10 µm. */
+{
+  const BLOAT = 0.05;
+  const rows = [], near = [], flush = [], flushNear = [];
+  for (const s of [0.5, 1, 1.5, 2])
+    for (let w = 4; w <= 100; w++) {
+      const wall = w / 10, inner = (s - 1) * SPEC.pitch / 2 + 20.75 - wall;
+      for (let n = 1; n <= 60; n++) {
+        const face = -inner + 2 * inner / (n + 1) - wall / 2;
+        const off = Math.abs(face + inner + BLOAT), offFlush = Math.abs(face + inner);
+        const name = `${s} cells, wall ${wall}, ${n}`;
+        const both = [`${name} both ways, scoop, shelf`, { u: s, v: s, hUnits: 3, wall, divX: n, divY: n, scoop: 5, label: 8 }];
+        if (off < 0.001)
+          rows.push([`${name} both ways`, { u: s, v: s, hUnits: 3, wall, divX: n, divY: n }],
+                    [`${name} across, scoop, shelf`, { u: s, v: 1, hUnits: 3, wall, divX: n, scoop: 5, label: 8 }],
+                    [`${name} along, scoop, shelf`, { u: 1, v: s, hUnits: 3, wall, divY: n, scoop: 5, label: 8 }]);
+        else if (off < 0.02 && wall >= 1.2) near.push(both);
+        if (offFlush < 0.001)
+          flush.push([`${name} along, scoop`, { u: 1, v: s, hUnits: 3, wall, divY: n, scoop: 5 }], both);
+        else if (offFlush < 0.02 && wall >= 1.2) flushNear.push(both);
+      }
+    }
+  const kept = [
+    ['3x2, wall 1.136, 212 across, scoop, shelf', { u: 3, v: 2, hUnits: 3, wall: 1.136, divX: 212, scoop: 5, label: 8 }],
+    ['2x2 less 0.1, wall 1.136, 138 across, scoop, shelf',
+      { u: 2, v: 2, shrink: 0.1, hUnits: 3, wall: 1.136, divX: 138, scoop: 5, label: 8 }]];
+  const build = (list, per, label) => {
+    const fails = list.map(([name, cfg]) => { const f = cleanBuild(cfg); return f ? `${name}: ${f}` : ''; })
+      .filter(Boolean);
+    console.log(`  ${`${list.length / per} ${label}`.padEnd(34)} ` + (!list.length ? 'NONE FOUND to build'
+      : fails.length ? `FAILED ${fails.length} of ${list.length}, among them ${fails.slice(0, 3).join('; ')}`
+      : `${list.length} builds, all clean`));
+    return !list.length || fails.length;
+  };
+  const weld = (list, label) => {
+    const welded = [];
+    for (const [name, cfg] of list) {
+      const polys = buildBin(G, cfg).polys, b5 = weldBad(polys, 0.005), b10 = weldBad(polys, 0.01);
+      if (b5 || b10) welded.push(`${name}: ${b5} edges at 5 µm, ${b10} at 10 µm`);
+    }
+    console.log(`  ${`${list.length} ${label}`.padEnd(34)} ` + (!list.length ? 'NONE FOUND to build'
+      : welded.length ? `FAILED ${welded.length} welded, among them ${welded.slice(0, 3).join('; ')}`
+      : 'welded at 5 and 10 µm, all clean'));
+    return !list.length || welded.length;
+  };
+  if (build(rows, 3, 'counts on it')) bad++;
+  if (weld(near, 'just off it')) bad++;
+  if (build(flush, 2, 'counts flush with the wall')) bad++;
+  if (weld(flushNear, 'just off flush')) bad++;
+  if (build(kept, 1, 'flush, left on a thin wall')) bad++;
+  if (weld(kept, 'flush, left on a thin wall')) bad++;
+  /* Two blocks whose ends stop half a BLOAT into the wall, because 2 BLOAT would take them
+     out through the rounded corner: one a BLOAT in, one flush. Left where they were, they
+     share 18 edges and 1. */
+  const half = [
+    ['1.5x1.5, wall 1.155, 113 both ways, scoop, shelf',
+      { u: 1.5, v: 1.5, hUnits: 3, wall: 1.155, divX: 113, divY: 113, scoop: 5, label: 8 }],
+    ['1x2, wall 1.16, 139 along, scoop, shelf', { u: 1, v: 2, hUnits: 3, wall: 1.16, divY: 139, scoop: 5, label: 8 }]];
+  if (build(half, 1, 'half a BLOAT in, by the corner')) bad++;
+  if (weld(half, 'half a BLOAT in, by the corner')) bad++;
+}
+
 console.log('\nremovable dividers both ways, at every count up to the most that fit');
 /* Removable both ways, the end rails of the two directions end beside each other, each a
    rail's depth and the clearance out from its wall. Where the end spacing on both axes was
