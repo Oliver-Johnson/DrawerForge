@@ -3778,7 +3778,7 @@ console.log('\nopen edges, as the page counts them after a build, and the design
   /* The file as stlBinary writes it, read back: every corner in float32, as a slicer has
      it. A triangle with no area has no direction in the mesh, and the fold test leaves it
      out; in float32 it takes one, and can read back as a fold where the mesh has none
-     (see refold in buildPiece, and π/252 in docs/ENGINE.md). */
+     (see refold in buildPiece, layFinished, and π/252 in docs/ENGINE.md). */
   const readBack = (polys) => {
     const dv = new DataView(G.stlBinary(polys, 'p')), tris = [];
     for (let i = 0, n = dv.getUint32(80, true); i < n; i++) {
@@ -3874,9 +3874,10 @@ console.log('\nopen edges, as the page counts them after a build, and the design
     console.log(`  ${''.padEnd(58)} 0.01 mm smaller: ${said.join(', ')}${closes ? '' : '   FAIL: the warning\'s advice does not hold'}`);
     if (!closes) bad++;
   }
-  /* Eight that were on that list, now closed and unfolded (#89, #95), held to it: each piece
-     with no open edge, no fold and no edge wound the same way twice, and no edge used four
-     times but, with corner pockets, the bosses abutting (as many as on file, no more). A
+  /* Eight that were on that list, now closed and unfolded (#89, #95), and four more (#117,
+     #118), held to it: each piece with no open edge, no fold and no edge wound the same
+     way twice, and no edge used four times but, with corner pockets, the bosses abutting
+     (as many as on file, no more). A
      wall bowtie put in from above at 37.5 mm left a face within a micron of one line fanned
      from an average in the same thousandth as a corner (healCsgSeams treats it as the line
      it is now). The next four kept a face turned over after every try of a shell's last cut,
@@ -3896,12 +3897,11 @@ console.log('\nopen edges, as the page counts them after a build, and the design
      here; see docs/ENGINE.md.
        And the same of the file read back (readBack above), with no triangle that has no
      area: the retry once put faces with a straight run back whole, and its pieces passed
-     the mesh's counts while their files read back with 73 to 132 folds. Where main's own
-     faces leave such a triangle in a piece, its file's folds and those triangles are on
-     file, as [folds read back, triangles with no area] (39.13 mm: one each in A1, A2 and C2,
-     a face whose first corner is in line with two others, in pieces the retry does not
-     reach but A2; A2 read back with 5 folds on main). A row that passes says so, and names
-     any such allowance it used.
+     the mesh's counts while their files read back with 73 to 132 folds. The 39.13 mm
+     design's A1, A2 and C2 read back with 2 folds each from one triangle with no area, a
+     mended face whose first corner is in line with two others (A2 with 5 on main), until
+     the finished piece was laid out for the file as well (layFinished, #117); no row has
+     an allowance for the file now.
        Two more rows hold the 37.85 mm design under a 1 mm counterbore, where the rim's box
      taken again (replaned) comes out with a face turned over that leaves no fold in the
      piece, and is kept for it (4 open edges in A1 on main, and if it were not kept); and
@@ -3911,7 +3911,24 @@ console.log('\nopen edges, as the page counts them after a build, and the design
      the straight run, so the face goes out from a corner whose fan has area; from its
      first corner the file read back with 45 folds and 40 triangles with no area. No
      design the page takes has been found to need that, in about 5,300 swept for it (see
-     docs/ENGINE.md), but it is what keeps the line rule from making a file worse. */
+     docs/ENGINE.md), but it is what keeps the line rule from making a file worse.
+       The last four are the file's own (layFinished). A 4 x 4 plate of the 42 mm design
+     with its head 3.128 deep built closed and unfolded and read back with 40 folds (#117):
+     on each magnet pocket's roof two three-corner faces on one line, one across the
+     other's side, left where the weld closed a T-junction, and a bottom face fanned from a
+     corner on its straight run. Each line's corners now go into the polygon across its
+     straight side, and that face is laid out from a corner off the run. And a floor puzzle
+     key at 39.29 mm (#118) had a face of a pocket's counterbore wall pinched at one corner
+     into two loops, fanned across both into 3 folds and 2 edges used four times, in the
+     mesh as well; it is split into its loops now. Beside #95's 45.3 mm row, at 45.09 mm,
+     a wall's foot kinked 2 microns across the wall in A1 and B1, and every layout of that
+     face stood a triangle more than 60 degrees off it; fanned from its first corner it
+     had one with no area, and A1 read back with 2 folds. It is laid out with triangles
+     that stand off where the face does, each facing the face's side. Where every layout
+     but its own would fold, a face is left as it was: a wall puzzle key from above at
+     36.77 mm keeps 2 triangles with no area in A1 (on file, and the row's only allowance),
+     on the cup's wall where the socket's cone crosses it, and reads back clean; laid out
+     the steep way without asking for folds, A1 had 4. */
   const FIXED = [
     ['#89: 37.5 mm, wall bowtie from above, 7.8 mm magnet', { pitch: 37.5, drawerW: 150, drawerD: 75, bedW: 90,
       bedD: 400, connector: 'bowtie', keyMount: 'wall', keyInsert: 'top', magnets: true, magnetD: 7.8,
@@ -3928,7 +3945,7 @@ console.log('\nopen edges, as the page counts them after a build, and the design
     ['#95: 39.13 mm, wall puzzle key, 8.2 mm magnet above', { pitch: 39.13, drawerW: 128.59, drawerD: 197.5,
       bedW: 50.07, bedD: 104.52, marginMode: 'auto', connector: 'puzzlekey', keyMount: 'wall', tolerance: 'tight',
       baseMode: 'bosses', magnets: true, magnetD: 8.2, magnetH: 2.4, magnetSide: 'top', outerRadius: 0.89,
-      topCutoff: 0.67 }, { A1: 13, C1: 13, A2: 13, C2: 13 }, { A1: [2, 1], A2: [2, 1], C2: [2, 1] }],
+      topCutoff: 0.67 }, { A1: 13, C1: 13, A2: 13, C2: 13 }],
     ['#95: 42 mm, 6 x 2 magnet, 3 mm hole under a 3.909 head', { pitch: 42, drawerW: 42, drawerD: 42, bedW: 400,
       bedD: 400, connector: 'none', magnets: true, screws: true, screwHoleD: 3, screwHeadD: 3.909,
       screwHeadDepth: 3 }, {}],
@@ -3944,25 +3961,54 @@ console.log('\nopen edges, as the page counts them after a build, and the design
     ['engine only (the page caps the depth at 2.4): 42 mm, 6 x 2 magnet, 3.909 head 2.598 deep, corner pockets',
       { pitch: 42, drawerW: 42, drawerD: 42, bedW: 400, bedD: 400, connector: 'none', baseMode: 'bosses',
         magnets: true, magnetD: 6, magnetH: 2, screws: true, screwHoleD: 3, screwHeadD: 3.909, screwHeadDepth: 2.598 }, {}],
+    ['#117: 42 mm, 4 x 4 cells, 6 x 2 magnet, 3 mm hole under a 3.909 head 3.128 deep', { pitch: 42,
+      drawerW: 168, drawerD: 168, bedW: 400, bedD: 400, connector: 'none', magnets: true, screws: true,
+      screwHoleD: 3, screwHeadD: 3.909, screwHeadDepth: 3.128 }, {}],
+    ['#118: 39.29 mm, floor puzzle key, corner pockets, 6.2 x 1.5 magnets', { pitch: 39.29, drawerW: 138.77,
+      drawerD: 178.24, mLeft: 0.54, mRight: 0.1, mFront: 0.3, mBack: 1.34, bedW: 94.3, bedD: 94.3,
+      connector: 'puzzlekey', keyMount: 'floor', keyInsert: 'bottom', baseMode: 'bosses', magnets: true,
+      magnetD: 6.2, magnetH: 1.5, outerRadius: 0.75 }, {}],
+    ['#117: 45.09 mm, wall bowtie, screws, corner pockets', { pitch: 45.09, drawerW: 90.18, drawerD: 90.18,
+      bedW: 61.3, bedD: 400, marginMode: 'auto', connector: 'bowtie', keyMount: 'wall', baseMode: 'bosses',
+      screws: true, screwHoleD: 2, screwHeadD: 3 }, { A1: 24, B1: 5 }],
+    ['#117: 36.77 mm, wall puzzle key from above, 7.06 mm magnet', { pitch: 36.77, drawerW: 73.54,
+      drawerD: 147.08, bedW: 51.48, bedD: 400, connector: 'puzzlekey', keyMount: 'wall', keyInsert: 'top',
+      tolerance: 'loose', magnets: true, magnetD: 7.06 }, {}, { A1: 2 }],
   ];
-  for (const [name, over, fours, written = {}] of FIXED) {
+  for (const [name, over, fours, flats = {}] of FIXED) {
     const ps = measure(over);
     const off = ps.filter((p) => {
-      const [folds, flat] = written[p.id] || [0, 0], f = p.file;
+      const f = p.file;
       return p.open || p.folds || p.wind || p.inverted || p.four > (fours[p.id] || 0) ||
-        f.open || f.folds > folds || f.wind || f.inverted || f.four > (fours[p.id] || 0) || p.flat > flat;
+        f.open || f.folds || f.wind || f.inverted || f.four > (fours[p.id] || 0) || p.flat > (flats[p.id] || 0);
     });
-    // a passing row that used what is on file for it says what: its folds read back, its triangles with no area
-    const what = (p) => [p.file.folds && `${p.file.folds} folds read back`,
-                         p.flat && `${p.flat} triangle${p.flat > 1 ? 's' : ''} with no area`].filter(Boolean).join(' and ');
-    const used = new Map();
-    for (const p of ps) if (what(p)) used.set(what(p), (used.get(what(p)) || []).concat(p.id));
-    const pass = used.size ? `closed and unfolded; ${[...used].map(([t, ids]) =>
-      `${ids.join(', ')} ${ids.length > 1 ? 'each ' : ''}with ${t}`).join('; ')}, as on file` : 'closed, unfolded, and so read back';
+    // a passing row that kept triangles with no area on file says so
+    const kept = ps.filter((p) => p.flat).map((p) => `${p.id} with ${p.flat} triangle${p.flat > 1 ? 's' : ''} with no area`);
     console.log(`  ${name.length > 58 ? `${name}\n  ${''.padEnd(58)}` : name.padEnd(58)} ${off.length ? `${off.map((p) =>
       `${p.id} ${p.open} open, ${p.four} used four times, ${p.folds} folds, ${p.wind} wound twice; read back ` +
       `${p.file.open} open, ${p.file.folds} folds, ${p.file.wind} wound twice; ${p.flat} with no area`).join('; ')}   FAIL` :
-      pass}`);
+      `closed, unfolded, and so read back${kept.length ? `; ${kept.join(', ')}, as on file` : ''}`}`);
+    if (off.length) bad++;
+  }
+  /* A line turned over (#117). A wall snap at 34.96 mm with screws under corner pockets
+     has, in A1, two three-corner faces on one line on the rim box's ceiling, each turned
+     over against every polygon beside it: each of their edges wound the same way twice,
+     and 2 folds read back from triangles with no area. Having no area, a line has no way
+     round of its own, and its corners now go into the polygon across its straight side in
+     the order that polygon runs (layFinished). A1 also has two slivers with area turned
+     over, 6 edges wound twice in the mesh that this leaves as they were, on main too. Held
+     to: no open edge, no fold and no triangle with no area, in the mesh or read back, and
+     no more than those 6 wound twice (12 before) or the bosses' 30 used four times. */
+  {
+    const ps = measure({ pitch: 34.96, drawerW: 69.92, drawerD: 104.88, mLeft: 1.2, mRight: 0.26, mFront: 0.01,
+      mBack: 1.14, bedW: 48.94, bedD: 400, connector: 'snap', keyMount: 'wall', keyInsert: 'bottom',
+      baseMode: 'bosses', outerRadius: 1.42, topCutoff: 0.87, screws: true, screwHoleD: 2.11, screwHeadD: 5.29 });
+    const off = ps.filter((p) => p.open || p.folds || p.inverted || p.wind > 6 || p.four > 30 || p.flat ||
+      p.file.open || p.file.folds || p.file.inverted || p.file.wind > 6 || p.file.four > 30);
+    console.log(`  ${'#117: 34.96 mm, wall snap, screws, a line turned over'.padEnd(58)} ${off.length ? off.map((p) =>
+      `${p.id} ${p.open} open, ${p.folds} folds, ${p.wind} wound twice; read back ${p.file.folds} folds, ` +
+      `${p.file.wind} wound twice; ${p.flat} with no area`).join('; ') + '   FAIL' : ps.map((p) =>
+      `${p.id} ${p.wind} wound twice, ${p.file.folds} folds read back`).join('; ')}`);
     if (off.length) bad++;
   }
   console.log(`  openEdges against the edges counted as strings, every piece above: ${disagree ? `${disagree} DISAGREE` : 'the same'}`);

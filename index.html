@@ -2128,7 +2128,9 @@ function healCsgSeams(polys, again) {
    * checkManifold's thousandths read the spokes as the face's own edges a second time.
    * That was a puzzle key in the wall at 42 mm with magnets: four edges used four times
    * where the housing's ceiling meets the side of a cell. Such a face goes out as it is;
-   * whatever fans it, every edge it has is still used once.
+   * whatever fans it, every edge it has is still used once. (Fanned, it has no area, and
+   * float32 gives its triangles a direction; the finished piece hands its corners to the
+   * polygon across its straight side for the file: layFinished.)
    *
    * Convex is not quite what a weld leaves, though. Moving a vertex a thousandth or two
    * onto its group can put it just across the line of its neighbours: a dent too small
@@ -6715,7 +6717,7 @@ function buildPiece(cfg, layout, piece, onStatus) {
     for (const a of adds) if (a) shells.push(a);
   }
   if (onStatus) onStatus('done');
-  const outPolys = unfoldFinished(clampZ([].concat(...shells), 0));
+  const outPolys = layFinished(unfoldFinished(clampZ([].concat(...shells), 0)));
   const protr = { l: 0, r: 0, f: 0, b: 0 };
   for (const tb of tabs) {
     if (tb.edge === '+x') protr.r = t.dp; else if (tb.edge === '-x') protr.l = t.dp;
@@ -6875,6 +6877,326 @@ function unfoldFinished(polys) {
   const flat = [];
   for (const o of out) if (Array.isArray(o)) flat.push(...o); else flat.push(o);
   return flat;
+}
+
+/* The finished piece once more, as the file will have it. stlBinary writes every corner
+ * in float32, and polysToTriangles fans each polygon from its first corner. Three kinds
+ * of polygon reach the end of the cuts that the mesh's counts pass and the file does not
+ * (#117), or that neither passes (#118):
+ *
+ * - A polygon whose fan from its first corner has a triangle with no area: a mended face
+ *   with a dent a micron deep whose first corner is in line with two others it is fanned
+ *   to, or a face with a straight run that went out whole. With no area the triangle has
+ *   no direction in the mesh, and the counts pass it over, as test/orientation.js does;
+ *   float32 moves its corners a hundredth of a micron, which gives it one, and where that
+ *   is the face's own direction turned over it lies back to back with the triangles
+ *   beside it: a fold in the file. A wall puzzle key
+ *   at 39.13 mm (#95) read back with 2 folds in three pieces so, and a 4 x 4 plate at
+ *   42 mm with a 6 x 2 magnet over a 3 mm hole under a 3.909 mm head 3.128 deep with 40.
+ *   Such a polygon has corners off its straight run, and fanned from one of them, or cut
+ *   into ears, every triangle has area.
+ * - A polygon that is nothing but a straight run: three or more corners on one line, left
+ *   where the weld closed a T-junction ("back to polygons" in healCsgSeams sends one out
+ *   as it is). However it is laid out, its triangles have no area. Its corners run from
+ *   one end of the line to the other along one side, and straight back along the other;
+ *   the polygon across that straight side has the same edge the other way round. So the
+ *   corners in between go into that polygon's edge, in order, and the line goes: every
+ *   edge it had is still used as often, by that polygon instead, and the surface is the
+ *   same surface. On the roof of that magnet pocket, two such slivers lay along one line,
+ *   one across the other's side; the one across a real polygon goes first, and then the
+ *   other has a real polygon across it too.
+ * - A polygon that passes through one corner twice: a face the weld pinched into two
+ *   loops that touch at a point. Fanned from its first corner, its triangles span from
+ *   one loop into the other, and some turn over. A floor puzzle key at 39.29 mm with
+ *   corner pockets and 6.2 x 1.5 mm magnets (#118): a sliver of the pocket's counterbore
+ *   wall and a triangle 3 microns across, pinched at one corner, fanned into 3 folds and
+ *   2 edges used four times, in the mesh as well as the file. Each loop, wound the face's
+ *   way, is a face of its own; split at the corner they share, every edge is used as it
+ *   was.
+ *
+ * So each polygon of those kinds is laid out again, and every polygon its line goes into,
+ * from the first of these that is sound: each of its corners in turn, then ears cut in its
+ * own plane (as unfoldFinished lays out a fold). Sound means every triangle has area and
+ * lies within 60 degrees of the plane, in float64 and in float32 alike; no diagonal is an
+ * edge the piece already has or runs between two corners in one thousandth; and no
+ * triangle lies back to back with the one across its edge. (A face whose corners leave
+ * its plane more steeply than that is laid out to follow them; see below.) A line goes
+ * into its polygon, and a pinched polygon is split, only if what comes of it is laid out
+ * soundly; otherwise each stays as it was, and so does every other polygon, to the byte:
+ * a piece with none of these kinds is handed back as it came. An edge stays an edge and a
+ * diagonal is new, used by its own polygon's two triangles only, so nothing here can open
+ * a hole or use an edge four times. Positions are keyed to a thousandth, as checkManifold
+ * and the orientation test key them. Nothing cuts the piece after this. */
+function layFinished(polys) {
+  const f32 = (v) => [Math.fround(v[0]), Math.fround(v[1]), Math.fround(v[2])];
+  /* Both asked of every polygon of the piece, so in plain arithmetic: on the largest piece
+     the page builds (576 cells, 1.6 million triangles) they take about a hundredth of the
+     build. */
+  // two corners in one thousandth, not side by side: the polygon is pinched there
+  const one = (a, b) => Math.round(a[0] * 1000) === Math.round(b[0] * 1000) &&
+    Math.round(a[1] * 1000) === Math.round(b[1] * 1000) && Math.round(a[2] * 1000) === Math.round(b[2] * 1000);
+  const pinched = (vs) => {
+    const n = vs.length;
+    if (n < 5) return null;
+    for (let i = 0; i < n; i++)
+      for (let j = i + 2; j < n; j++) {
+        const a = vs[i], b = vs[j];
+        if ((i || j !== n - 1) && Math.abs(a[0] - b[0]) < 1e-3 && Math.abs(a[1] - b[1]) < 1e-3 &&
+            Math.abs(a[2] - b[2]) < 1e-3 && one(a, b)) return [i, j];
+      }
+    return null;
+  };
+  // does the fan from the first corner have a triangle with no area (healCsgSeams' sound test)?
+  const flat = (vs) => {
+    const a = vs[0];
+    for (let i = 2; i < vs.length; i++) {
+      const b = vs[i - 1], c = vs[i];
+      const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], wx = c[0] - a[0], wy = c[1] - a[1], wz = c[2] - a[2];
+      const x = uy * wz - uz * wy, y = uz * wx - ux * wz, z = ux * wy - uy * wx;
+      if (x * x + y * y + z * z < 1e-18) return true;
+    }
+    return false;
+  };
+  const todo = [];
+  polys.forEach((p, i) => { if (flat(p.verts) || pinched(p.verts)) todo.push(i); });
+  if (!todo.length) return polys;
+
+  const key = (v) => v.map((x) => Math.round(x * 1000) / 1000).join(',');
+  const ek = (a, b) => { const x = key(a), y = key(b); return x < y ? x + '|' + y : y + '|' + x; };
+  const fan = (vs) => {
+    const t = [];
+    for (let i = 2; i < vs.length; i++) t.push([vs[0], vs[i - 1], vs[i]]);
+    return t;
+  };
+  const unit = (t) => {
+    const x = V.cross(V.sub(t[1], t[0]), V.sub(t[2], t[0])), l = Math.sqrt(V.dot(x, x));
+    return l < 1e-12 ? null : V.scale(x, 1 / l);
+  };
+  const back = (a, b) => a && b && V.dot(a, b) < -0.999999;
+  /* A record for each polygon tabled: its corners, plane and the triangles it is written
+     as. Only a polygon with a corner near one being laid out can share an edge with it
+     (keyed to a thousandth, a shared edge's ends are within a thousandth of its corners),
+     so the edges are tabled for those alone: a pass over every corner of the piece, asking
+     whether it lies in a half-millimetre cell that the polygons in question reach. Once
+     for all of them, and once for each round of lines below. */
+  const recs = new Array(polys.length);
+  const rec = (i) => recs[i] || (recs[i] = { verts: polys[i].verts, plane: polys[i].plane, tris: null });
+  const box = (vs, m) => {
+    const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    for (const v of vs)
+      for (let k = 0; k < 3; k++) {
+        if (v[k] - m < b[k]) b[k] = v[k] - m;
+        if (v[k] + m > b[k + 3]) b[k + 3] = v[k] + m;
+      }
+    return b;
+  };
+  // edge -> the triangles on it: their unit normals, float64 and as written, whose, and the corner it leaves
+  const E = new Map();
+  const put = (r) => {
+    for (const t of r.tris) {
+      const u = unit(t), w = unit(t.map(f32));
+      for (let i = 0; i < 3; i++) {
+        const k = ek(t[i], t[(i + 1) % 3]);
+        let l = E.get(k);
+        if (!l) E.set(k, l = []);
+        l.push({ u, w, r, from: key(t[i]) });
+      }
+    }
+  };
+  const drop = (r) => {
+    for (const t of r.tris)
+      for (let i = 0; i < 3; i++) {
+        const k = ek(t[i], t[(i + 1) % 3]), l = E.get(k);
+        if (l) E.set(k, l.filter((e) => e.r !== r));
+      }
+  };
+  const CELL = 0.5, hash = (x, y, z) => ((x * 73856093) ^ (y * 19349663) ^ (z * 83492791)) | 0;
+  const cover = (list) => {
+    if (!list.length) return;
+    const hot = new Set();
+    for (const vs of list) {
+      const b = box(vs, 2e-3).map((x) => Math.floor(x / CELL));
+      for (let x = b[0]; x <= b[3]; x++)
+        for (let y = b[1]; y <= b[4]; y++)
+          for (let z = b[2]; z <= b[5]; z++) hot.add(hash(x, y, z));
+    }
+    polys.forEach((p, i) => {
+      if (recs[i] && recs[i].tris) return;
+      for (const v of p.verts)
+        if (hot.has(hash(Math.floor(v[0] / CELL), Math.floor(v[1] / CELL), Math.floor(v[2] / CELL)))) {
+          const r = rec(i);
+          r.tris = fan(r.verts); put(r);
+          return;
+        }
+    });
+  };
+  cover(todo.map((i) => polys[i].verts));
+
+  // the first sound layout of corners `vs` on plane normal `nn`: triangles, or null
+  const sound = (ts, vs, nn, steep) => {
+    const n = vs.length, at = new Map(vs.map((v, i) => [v, i]));
+    for (const t of ts) {
+      const x = V.cross(V.sub(t[1], t[0]), V.sub(t[2], t[0])), l = Math.sqrt(V.dot(x, x));
+      if (l < 1e-9 || V.dot(x, nn) < (steep ? 1e-12 : 0.5) * l) return false;
+      const u = V.scale(x, 1 / l), w = unit(t.map(f32));
+      if (!w || V.dot(w, steep ? u : nn) < 0.5) return false;   // as written
+      for (let i = 0; i < 3; i++) {
+        const a = t[i], b = t[(i + 1) % 3], ia = at.get(a), ib = at.get(b);
+        const l2 = E.get(ek(a, b)) || [];
+        if ((ia + 1) % n === ib || (ib + 1) % n === ia) {
+          // folds across its edge (a triangle there with no area has no direction to fold by)
+          if (l2.length === 1 && l2[0].u && (back(u, l2[0].u) || back(w, l2[0].w))) return false;
+        } else if (key(a) === key(b) || l2.length) return false;                          // a diagonal already there
+      }
+    }
+    return true;
+  };
+  const layout = (vs, nn, steep) => {
+    const n = vs.length;
+    for (let k = 0; k < n; k++) {
+      const ts = fan(k ? vs.slice(k).concat(vs.slice(0, k)) : vs);
+      if (sound(ts, vs, nn, steep)) return ts;
+    }
+    const m = nn.map(Math.abs);
+    const ax = m[0] > m[1] ? (m[0] > m[2] ? 0 : 2) : (m[1] > m[2] ? 1 : 2);
+    const proj = vs.map((v, i) => [v[(ax + 1) % 3], v[(ax + 2) % 3], i]);
+    const { pts, tris } = earTriangulate(proj);
+    if (tris.length !== n - 2) return null;
+    // earTriangulate turns them anticlockwise in the projection; the polygon's own way round
+    const rev = polyArea2D(proj) < 0;
+    const ts = tris.map((e) => (rev ? [e[0], e[2], e[1]] : e).map((j) => vs[pts[j][2]]));
+    return sound(ts, vs, nn, steep) ? ts : null;
+  };
+  // lay record r out again on corners vs; false, and r as it was, where nothing is sound
+  const relay = (r, vs, steep) => {
+    drop(r);
+    const ts = layout(vs, r.plane.n) || (steep ? layout(vs, r.plane.n, true) : null);
+    if (ts) { r.verts = vs; r.tris = ts; r.laid = true; }
+    put(r);
+    return !!ts;
+  };
+  // Newell's normal of a loop of corners, against the plane's
+  const facing = (vs, nn) => {
+    const m = [0, 0, 0];
+    for (let i = 0; i < vs.length; i++) {
+      const a = vs[i], b = vs[(i + 1) % vs.length];
+      m[0] += (a[1] - b[1]) * (a[2] + b[2]); m[1] += (a[2] - b[2]) * (a[0] + b[0]); m[2] += (a[0] - b[0]) * (a[1] + b[1]);
+    }
+    return V.dot(m, nn) > 0;
+  };
+
+  // a pinched polygon: its loops, each a record of its own where every one lays out soundly
+  for (const i of todo) {
+    const r = rec(i);
+    if (!pinched(r.verts)) continue;
+    const loops = [], stack = [r.verts];
+    while (stack.length) {
+      const vs = stack.pop(), p = pinched(vs);
+      if (!p) { loops.push(vs); continue; }
+      const [a, b] = p;
+      stack.push(vs.slice(a, b), vs.slice(b).concat(vs.slice(0, a)));
+    }
+    if (loops.some((vs) => vs.length < 3 || !facing(vs, r.plane.n))) continue;
+    drop(r);
+    const made = [];
+    for (const vs of loops) {
+      const q = { verts: vs, plane: r.plane, tris: [] };
+      const ts = layout(vs, r.plane.n);
+      if (!ts) break;
+      q.tris = ts; q.laid = true; put(q); made.push(q);
+    }
+    if (made.length < loops.length) { for (const q of made) drop(q); put(r); continue; }
+    r.gone = true; r.loops = made;
+  }
+
+  /* The rest but lines: laid out again from a sound corner or in ears, where one is sound.
+     Where none is, a face's corners can leave its plane more steeply than 60 degrees: a
+     wall's foot kinked 2 microns across itself, which every triangle on that kink stands
+     off the wall to follow. Then a layout is taken whose triangles have area and face the
+     face's side, each as written within 60 degrees of its own direction, with nothing else
+     asked differently: a triangle that stands off where the face does, in place of one
+     with no direction at all. */
+  const area = (t) => V.len(V.cross(V.sub(t[1], t[0]), V.sub(t[2], t[0])));
+  const isLine = (vs) => fan(vs).every((t) => area(t) < 1e-9);
+  for (const i of todo) {
+    const r = rec(i);
+    if (r.gone || isLine(r.verts) || pinched(r.verts)) continue;
+    relay(r, r.verts, true);
+  }
+
+  /* A line: its corners in order along it, from one end to the other on one side and
+     straight back on the other. Its corners in between go into the edge of the polygon
+     across that straight side, where that polygon is real and alone there. That polygon
+     has the edge the other way round, or the same way where the line is turned over
+     against every polygon beside it (each of its edges wound the same way twice): a line
+     has no area, and so no way round of its own, and its corners go in in the order that
+     polygon runs. Taken over and over, since a line across another line's side goes only
+     once that one has gone. */
+  // a line's straight side, from e back to s, and the polygon across it, alone there; or null
+  const across = (r) => {
+    const vs = r.verts, n = vs.length;
+    if (new Set(vs.map(key)).size < n) return null;
+    let p = 0, q = 1, far = -1;
+    for (let a = 0; a < n; a++)
+      for (let b = a + 1; b < n; b++) {
+        const d = V.len(V.sub(vs[a], vs[b]));
+        if (d > far) { far = d; p = a; q = b; }
+      }
+    let s, e;
+    if ((q + 1) % n === p) { s = p; e = q; } else if ((p + 1) % n === q) { s = q; e = p; } else return null;
+    const run = [];   // the side with corners in between, from s to e, in order along the line
+    for (let k = s; ; k = (k + 1) % n) { run.push(vs[k]); if (k === e) break; }
+    const d = V.sub(vs[e], vs[s]), along = (v) => V.dot(V.sub(v, vs[s]), d);
+    if (run.some((v, k) => k && along(v) <= along(run[k - 1]))) return null;
+    const all = E.get(ek(vs[e], vs[s])) || [], on = all.filter((x) => x.r !== r);
+    if (all.length !== 2 || on.length !== 1) return null;
+    const o = on[0].r;
+    if (o.gone || isLine(o.verts) || pinched(o.verts)) return null;
+    return { s, e, run, o, turned: on[0].from === key(vs[e]) };
+  };
+  for (let moved = true; moved;) {
+    moved = false;
+    const lines = todo.map(rec).filter((r) => !r.gone && isLine(r.verts));
+    cover(lines.map(across).filter(Boolean).map((a) => a.o.verts));
+    for (const r of lines) {
+      const a = across(r);
+      if (!a) continue;
+      const { s, e, run, o, turned } = a, vs = r.verts, ov = o.verts, m = ov.length, ks = key(vs[s]), ke = key(vs[e]);
+      // turned over: each edge of its run used by one polygon beside it, the same way
+      if (turned && run.some((v, k) => {
+        if (!k) return false;
+        const l = (E.get(ek(run[k - 1], v)) || []).filter((x) => x.r !== r);
+        return l.length !== 1 || l[0].from !== key(run[k - 1]);
+      })) continue;
+      const [ka, kb] = turned ? [ke, ks] : [ks, ke];
+      let j = 0;
+      while (j < m && !(key(ov[j]) === ka && key(ov[(j + 1) % m]) === kb)) j++;
+      if (j === m) continue;
+      const mid = turned ? run.slice(1, -1).reverse() : run.slice(1, -1), okeys = new Set(ov.map(key));
+      if (mid.some((v) => okeys.has(key(v)))) continue;
+      drop(r);
+      if (!relay(o, ov.slice(0, j + 1).concat(mid, ov.slice(j + 1)))) { put(r); continue; }
+      r.gone = true; moved = true;
+    }
+  }
+
+  // a fan from one corner goes out as the polygon turned to start there, ears as triangles
+  const out = [];
+  const emit = (r) => {
+    const t = r.tris, vs = r.verts, n = vs.length, k = vs.indexOf(t[0][0]);
+    if (k >= 0 && t.length === n - 2 &&
+        t.every((x, i) => x[0] === vs[k] && x[1] === vs[(k + i + 1) % n] && x[2] === vs[(k + i + 2) % n]))
+      out.push({ verts: k ? vs.slice(k).concat(vs.slice(0, k)) : vs, plane: r.plane });
+    else for (const x of t) out.push({ verts: x, plane: r.plane });
+  };
+  polys.forEach((p, i) => {
+    const r = recs[i];
+    if (!r) out.push(p);
+    else if (r.loops) for (const q of r.loops) emit(q);
+    else if (r.laid) emit(r);
+    else if (!r.gone) out.push(p);
+  });
+  return out;
 }
 
 // ---------- STL ----------
