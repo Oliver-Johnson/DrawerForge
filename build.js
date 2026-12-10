@@ -14,6 +14,8 @@
  *   2. id      — every $('id') referenced in a tool's ui.js exists in its template
  *   3. display — every id hidden with style="display:none" in a template is
  *                un-hidden somewhere in that tool's ui.js, or it is dead UI
+ *   4. offsite — no script, stylesheet, image or frame comes from another site, in the
+ *                template or in the page as built (links are fine: they are the visitor's choice)
  *
  * Usage:  node build.js            build every tool
  *         node build.js --check    verify outputs are up to date, write nothing
