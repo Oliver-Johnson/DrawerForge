@@ -54,7 +54,7 @@ That covers:
 
 | check | what it proves |
 |---|---|
-| `build.js --check` | pages match `src/`, scripts parse, every `$('id')` exists, no unreachable `display:none` element |
+| `build.js --check` | pages match `src/`, scripts parse, every `$('id')` exists, no unreachable `display:none` element, no script, stylesheet, image or frame from another site |
 | `test/ci-config.js` | the CI workflow keeps its rules: every action pinned to a commit, a read-only token, a timeout on every job, the two job names the ruleset on main requires and what they do, a push to main never cancelled, no UI shard dropped or left empty, nothing that lets a failure count as a pass, and the same checks as `npm test` |
 | `test/bin-audit.js` | bin geometry against the published spec, and **every mesh watertight** |
 | `test/plate-audit.js` | the same, for baseplates: every piece of every representative plate configuration, plus the minimum CSG cases and the rim cap tiling |
@@ -65,6 +65,7 @@ That covers:
 | `test/drawers-file.js` | a saved drawer survives the design file round trip byte for byte, and a malformed or hostile file is refused with a reason rather than half-read |
 | `test/seo-check.js` | structured data parses and matches the visible prose; the link-preview image and icons exist at the size and path every page's tags claim |
 | `test/guide-facts.js` | the numbers the guides quote, recomputed from `core.js` and the bin spec — every row of the drawer-size and printer tables, and each worked example in the prose — and that the split guide and both tools list the same printers on the same beds as `tools/printers.js` |
+| `test/indexnow-check.js` | the IndexNow key file is one self-consistent file at the site root that `robots.txt` leaves fetchable, and the URLs a change would submit are exactly the sitemap's, on the host the key authorises |
 | `test/app-check.js` | the web manifest has what a browser needs to offer an install, each icon is the size the manifest claims, and the service worker caches exactly the pages in `tools/manifest.js` and everything they load |
 | `test/ui/` | Playwright: place, carve, merge, resize, share, open offline |
 | `test/ci-sim.js` | what CI will see, spliced from git's stored bytes rather than your working tree — so a page you rebuilt but never staged fails here, as it would on CI |
@@ -79,6 +80,23 @@ Setting `core.autocrlf` to fight this brings those false failures back.
 
 If a clone predates this and `--check` fails on pages you have not touched, run
 `node build.js` and then `git add --renormalize .`. Neither changes any content.
+
+## How long the checks take
+
+`npm run test:all` takes about 55 minutes on one laptop: `test/bin-audit.js` about 12,
+`test/plate-audit.js` about 7, the browser tests about 33, and everything else under a minute.
+(Those were measured with other work running; an idle machine is quicker. GitHub deals the
+browser tests out over several runners, so a pull request's checks finish in a fraction of
+that.) You do not need all of it while you work. The quick loop is:
+
+```bash
+node build.js && npm run test:fast && npm run test:ui -- test/ui/bins.spec.js
+```
+
+with whichever browser spec covers the page you changed. Run `node test/bin-audit.js` when
+you have changed `src/bins/bin.js`, `text.js` or `font.js`, and both audits when you have
+changed `src/core.js`, which the bins are built with as well. A pull request runs all of
+it either way.
 
 ## Taking the service worker out
 
