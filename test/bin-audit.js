@@ -1425,6 +1425,107 @@ console.log('\na carved bin\'s thinnest floors, at every smoothness');
   }
 }
 
+console.log('\nwhat stands on a rectangle\'s thinnest floors, at every smoothness');
+/* A rectangle's fixed dividers, a removable one's rails, its scoop and the block of holes
+   across its floor start a little under the floor, so they are buried in the slab. Under
+   a floor of 0.1 mm or less that was the feet's caps, and they lay face to face with them:
+   2 faces more on the plane for one fixed divider, 16 for a pair of removable ones, 704
+   for a 2x1's AA holes. No edge was shared, so the edge count read clean. They reach a
+   BLOAT into the walls as well, so they must keep off the plane the wall ring starts on
+   too: a floor of 0.119 started them a micron under it, and the scoop over a thin wall's
+   rounded corners started 5 microns over it under a floor of 0.1. So each plane is counted
+   as the carved bins' caps are above: the caps against the same bin at 1.2 mm, and the
+   ring's start against the same bin at 0.5, where the ring starts there and nothing else
+   does. A floor of 0.12 is left out of the second count: a BLOAT under it is that plane,
+   as it always was, and a bin built on such a floor is kept byte for byte. Each piece
+   must still stand in the slab, too, so a line straight up through it is solid from the
+   slab's bottom to a millimetre over the floor wherever the floor is thinner than 0.12. */
+{
+  const menu = (TEMPLATE.match(/<select id="arcSegs">([\s\S]*?)<\/select>/) || [])[1] || '';
+  const segs = [...menu.matchAll(/value="(\d+)"/g)].map((m) => +m[1]);
+  const lo = fieldAttr('floorT', 'min');
+  const floors = [0, lo, 0.01, 0.05, 0.1, 0.11, 0.119, 0.12, 0.2].filter((f, i, a) => a.indexOf(f) === i);
+  // each with lines through its pieces, from the inside's half width and depth
+  const SHAPES = [
+    ['2x1, a fixed divider', { u: 2, v: 1, divX: 1 }, () => [[0, 0.3171]]],
+    ['1x1, 2 x 2 fixed', { u: 1, v: 1, divX: 2, divY: 2 }, (iw, id) => [[iw / 3, 10.3171], [10.3171, id / 3]]],
+    ['1x1, 1 unit, 1 x 1 fixed', { u: 1, v: 1, hUnits: 1, divX: 1, divY: 1 }, () => [[0, 5.3171]]],
+    ['2x2, 1 x 1 removable', { u: 2, v: 2, divX: 1, divY: 1, divRemovable: true },
+     (iw, id) => [[1.65, 0.7 - id], [0.7 - iw, 1.65]]],
+    // rails packed into the rounded corners, which are cut from the cavity's outline
+    ['1x1, 0.4 walls, 10 x 10 removable', { u: 1, v: 1, wall: 0.4, divX: 10, divY: 10, divRemovable: true }, () => []],
+    ['0.5x1.5, removable', { u: 0.5, v: 1.5, divY: 1, divRemovable: true }, (iw) => [[0.7 - iw, 1.65]]],
+    ['2x1, square-ended scoop', { u: 2, v: 1, scoop: 10 }, (iw, id) => [[0.3171, 1 - id]]],
+    ['2x1, 0.4 walls, rounded scoop', { u: 2, v: 1, scoop: 10, wall: 0.4 }, (iw, id) => [[0.3171, 1 - id]]],
+    ['2x2, scoop, shelf, 2 x 1 fixed', { u: 2, v: 2, scoop: 8, label: 12, divX: 2, divY: 1 }, (iw, id) => [[0.3171, 1 - id]]],
+    ['2x1, sides open, a fixed divider', { u: 2, v: 1, divY: 1, edges: { f: 1, b: 1, l: 0, r: 0 } }, () => [[0.3171, 0]]],
+    ['2x1, AA holes', { u: 2, v: 1, insert: 1 }, (iw, id) => [[0.3171, 0.3 - id]]],
+    ['1x1, 0.4 walls, no lip, hex bits', { u: 1, v: 1, wall: 0.4, lip: false, insert: 4 }, (iw, id) => [[0.3171, 0.3 - id]]],
+  ];
+  // how many shells hold each height on a line straight up through (x, y)
+  const depthAt = (tris, x, y) => {
+    const hits = [];
+    for (const [a, b, c] of tris) {
+      const d = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+      if (Math.abs(d) < 1e-12) continue;
+      const l1 = ((b[0] - x) * (c[1] - y) - (c[0] - x) * (b[1] - y)) / d;
+      const l2 = ((c[0] - x) * (a[1] - y) - (a[0] - x) * (c[1] - y)) / d;
+      if (l1 < 0 || l2 < 0 || 1 - l1 - l2 < 0) continue;
+      hits.push([l1 * a[2] + l2 * b[2] + (1 - l1 - l2) * c[2], d > 0 ? 1 : -1]);   // d > 0: looks up
+    }
+    return (z) => hits.reduce((s, [hz, sg]) => s + (hz > z ? sg : 0), 0);
+  };
+  // the faces lying on a plane, or within 5 microns of it: the mesh check welds at a micron
+  const onPlane = (r, z) => r.polys.filter((p) => p.verts.every((w) => Math.abs(w[2] - z) < 0.005)).length;
+  const capZ = SPEC.footH + 0.05, ringZ = SPEC.footH + 0.07;
+  if (!segs.includes(8) || !(lo >= 0)) {
+    console.log(`  the page's smoothness menu (${segs}) or floor minimum (${lo}) could not be read`);
+    bad++;
+  } else {
+    const caps = [], rings = [], gaps = [];
+    let n = 0;
+    for (const [name, base, lines] of SHAPES)
+      for (const arcSegs of segs) {
+        const cfg = (floorT) => Object.assign({ hUnits: 3, arcSegs, floorT }, base);
+        const wantCap = onPlane(buildBin(G, cfg(1.2)), capZ), wantRing = onPlane(buildBin(G, cfg(0.5)), ringZ);
+        if (!wantCap) caps.push(`${name} at ${arcSegs}: no faces on the feet's tops at floor 1.2`);
+        if (!wantRing) rings.push(`${name} at ${arcSegs}: no faces on the ring's start at floor 0.5`);
+        const fails = [];
+        for (const floorT of floors) {
+          const c = cfg(floorT), r = buildBin(G, c), f = cleanBuild(c, r);
+          if (f) fails.push(`floor ${floorT}: ${f}`);
+          const cap = onPlane(r, capZ), ring = onPlane(r, ringZ);
+          if (cap !== wantCap) caps.push(`${name} at ${arcSegs}, floor ${floorT}: ${cap} faces, ${wantCap} at 1.2`);
+          if (floorT !== 0.12 && ring !== wantRing)
+            rings.push(`${name} at ${arcSegs}, floor ${floorT}: ${ring} faces, ${wantRing} at 0.5`);
+          if (floorT < 0.12) {
+            const w = c.wall === undefined ? BIN_DEFAULTS.wall : c.wall;
+            const tris = G.polysToTriangles(r.polys), top = SPEC.footH + Math.max(floorT, 0.1) + 1;
+            for (const [x, y] of lines(((c.u - 1) * 42 + 41.5) / 2 - w, ((c.v - 1) * 42 + 41.5) / 2 - w)) {
+              const at = depthAt(tris, x, y);
+              let z = SPEC.footH - 0.045;
+              while (z < top && at(z) > 0) z += 0.005;
+              if (z < top) gaps.push(`${name} at ${arcSegs}, floor ${floorT}: nothing at ${z.toFixed(3)} over (${x.toFixed(2)}, ${y.toFixed(2)})`);
+            }
+          }
+          n++;
+        }
+        console.log(`  ${(name + ' at ' + arcSegs).padEnd(40)} ` +
+                    (fails.length ? 'FAILED at ' + fails.join('; ') : `${floors.length} builds, all clean`));
+        if (fails.length) bad++;
+      }
+    for (const [label, fails, ok] of [['nothing more on the feet\'s tops', caps, 'the feet\'s own tops and nothing else'],
+                                      ['nothing more on the ring\'s start', rings, 'the wall ring\'s own start and nothing else'],
+                                      ['still standing in the slab', gaps, 'every line solid from the slab up']]) {
+      console.log(`  ${label.padEnd(40)} ` +
+                  (fails.length ? `FAILED ${fails.length} times, at ` + fails.slice(0, 4).join('; ') +
+                                  (fails.length > 4 ? '; ...' : '')
+                                : `${n} builds, ${ok}`));
+      if (fails.length) bad++;
+    }
+  }
+}
+
 console.log('\nas many dividers as the fields allow');
 /* The divider fields stop at what fits across the inside at one wall thickness, never
    counted thinner than 1.2 mm — the same rule the link uses. At exactly that many,
@@ -1607,6 +1708,91 @@ const weldBad = (polys, step, off = 0) => {
       ? `FAILED ${fails.length} of ${some.length}, among them ${fails.slice(0, 3).join('; ')}`
       : `${some.length} builds, each run into the shelf`));
   if (some.length < 3 || !flush || fails.length) bad++;
+}
+
+console.log('\nfixed dividers that fill the cavity from wall to wall');
+/* Fixed dividers a wall thick and close enough run into each other and fill the cavity
+   from side wall to side wall, one block. The divider fields and the link reader stop well
+   short of that many, but Apply to all, Split to fit the bed and Fill the rest copy counts
+   onto smaller bins as they are. Where the block's ends came a BLOAT into the walls, which
+   is where the scoop, the label shelf and the other direction's dividers end, it shared
+   their edges: 18 used four times on a 0.5x0.5 with a 5.9 mm wall and 2 each way, 2 with a
+   scoop and a shelf. Where they stopped flush with the cavity's inner face, its bottom
+   front edge was the square scoop's edge a BLOAT under the floor: a 1x0.5 with a 4.1 mm
+   wall and 5 along it. Which counts do that is arithmetic, worked out here as the bin is
+   meant to be: n dividers evenly spaced and one wall thick, the outermost face at -inner +
+   2 inner / (n + 1) - wall / 2. So every wall from 0.4 to 10 mm, in tenths, is tried on
+   four sizes with every count up to 60. Each count whose block ends within a micron of a
+   BLOAT into the walls is built both ways, and each way alone with a scoop and a shelf;
+   each that ends within a micron of the inner face is built along with a scoop, and both
+   ways with a scoop and a shelf. The count of each is printed and must not be zero. Those
+   from a micron to 20 µm off either plane are welded at 5 and 10 µm, as a slicer may weld,
+   and must still have every edge used twice. Only on walls of 1.2 mm and up: a thinner
+   wall has its boxes cut to the cavity's rounded corner (see "divider boxes cut to the
+   cavity's rounded corner"), where the two directions' cuts stand 10 µm apart by design,
+   and a 10 µm weld joins those whether the dividers fill the cavity or not. Then two
+   flush blocks on a 1.136 mm wall, where running on into the wall would take them through
+   the rounded corner, are built and welded the same way: they are left where they are, and
+   were clean there, where cut to the corner they were not at 10 µm. */
+{
+  const BLOAT = 0.05;
+  const rows = [], near = [], flush = [], flushNear = [];
+  for (const s of [0.5, 1, 1.5, 2])
+    for (let w = 4; w <= 100; w++) {
+      const wall = w / 10, inner = (s - 1) * SPEC.pitch / 2 + 20.75 - wall;
+      for (let n = 1; n <= 60; n++) {
+        const face = -inner + 2 * inner / (n + 1) - wall / 2;
+        const off = Math.abs(face + inner + BLOAT), offFlush = Math.abs(face + inner);
+        const name = `${s} cells, wall ${wall}, ${n}`;
+        const both = [`${name} both ways, scoop, shelf`, { u: s, v: s, hUnits: 3, wall, divX: n, divY: n, scoop: 5, label: 8 }];
+        if (off < 0.001)
+          rows.push([`${name} both ways`, { u: s, v: s, hUnits: 3, wall, divX: n, divY: n }],
+                    [`${name} across, scoop, shelf`, { u: s, v: 1, hUnits: 3, wall, divX: n, scoop: 5, label: 8 }],
+                    [`${name} along, scoop, shelf`, { u: 1, v: s, hUnits: 3, wall, divY: n, scoop: 5, label: 8 }]);
+        else if (off < 0.02 && wall >= 1.2) near.push(both);
+        if (offFlush < 0.001)
+          flush.push([`${name} along, scoop`, { u: 1, v: s, hUnits: 3, wall, divY: n, scoop: 5 }], both);
+        else if (offFlush < 0.02 && wall >= 1.2) flushNear.push(both);
+      }
+    }
+  const kept = [
+    ['3x2, wall 1.136, 212 across, scoop, shelf', { u: 3, v: 2, hUnits: 3, wall: 1.136, divX: 212, scoop: 5, label: 8 }],
+    ['2x2 less 0.1, wall 1.136, 138 across, scoop, shelf',
+      { u: 2, v: 2, shrink: 0.1, hUnits: 3, wall: 1.136, divX: 138, scoop: 5, label: 8 }]];
+  const build = (list, per, label) => {
+    const fails = list.map(([name, cfg]) => { const f = cleanBuild(cfg); return f ? `${name}: ${f}` : ''; })
+      .filter(Boolean);
+    console.log(`  ${`${list.length / per} ${label}`.padEnd(34)} ` + (!list.length ? 'NONE FOUND to build'
+      : fails.length ? `FAILED ${fails.length} of ${list.length}, among them ${fails.slice(0, 3).join('; ')}`
+      : `${list.length} builds, all clean`));
+    return !list.length || fails.length;
+  };
+  const weld = (list, label) => {
+    const welded = [];
+    for (const [name, cfg] of list) {
+      const polys = buildBin(G, cfg).polys, b5 = weldBad(polys, 0.005), b10 = weldBad(polys, 0.01);
+      if (b5 || b10) welded.push(`${name}: ${b5} edges at 5 µm, ${b10} at 10 µm`);
+    }
+    console.log(`  ${`${list.length} ${label}`.padEnd(34)} ` + (!list.length ? 'NONE FOUND to build'
+      : welded.length ? `FAILED ${welded.length} welded, among them ${welded.slice(0, 3).join('; ')}`
+      : 'welded at 5 and 10 µm, all clean'));
+    return !list.length || welded.length;
+  };
+  if (build(rows, 3, 'counts on it')) bad++;
+  if (weld(near, 'just off it')) bad++;
+  if (build(flush, 2, 'counts flush with the wall')) bad++;
+  if (weld(flushNear, 'just off flush')) bad++;
+  if (build(kept, 1, 'flush, left on a thin wall')) bad++;
+  if (weld(kept, 'flush, left on a thin wall')) bad++;
+  /* Two blocks whose ends stop half a BLOAT into the wall, because 2 BLOAT would take them
+     out through the rounded corner: one a BLOAT in, one flush. Left where they were, they
+     share 18 edges and 1. */
+  const half = [
+    ['1.5x1.5, wall 1.155, 113 both ways, scoop, shelf',
+      { u: 1.5, v: 1.5, hUnits: 3, wall: 1.155, divX: 113, divY: 113, scoop: 5, label: 8 }],
+    ['1x2, wall 1.16, 139 along, scoop, shelf', { u: 1, v: 2, hUnits: 3, wall: 1.16, divY: 139, scoop: 5, label: 8 }]];
+  if (build(half, 1, 'half a BLOAT in, by the corner')) bad++;
+  if (weld(half, 'half a BLOAT in, by the corner')) bad++;
 }
 
 console.log('\nremovable dividers both ways, at every count up to the most that fit');

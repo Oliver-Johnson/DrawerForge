@@ -1344,6 +1344,15 @@ function magnetDefault() {
    rail. The link uses the same rule. */
 const mostDividers = (cells, wall) => Math.max(0,
   Math.floor(((cells - 1) * SPEC.pitch + 2 * SPEC.half - 2 * wall) / Math.max(wall, RAIL_T)) - 1);
+/* A count of dividers copied onto a bin of another size, held to what fits across that bin.
+   Apply to all, Split to fit and Fill the rest put one bin's count on bins that can be
+   smaller, and a count above their limit is one their fields could never ask for: built
+   as it stood, written into the link, and opened again with fewer. Only a count over is
+   changed, so every other copy is the same as it was. */
+const heldTo = (n, cells, wall) => {
+  const most = mostDividers(cells, wall);
+  return n > most ? most : n;
+};
 /* The limits that depend on the bin itself, written onto the fields: the floor and the
    scoop up to the bin's height, the label shelf up to its depth. A hole is never deeper
    than the bin is tall either, which is the limit the link holds it to; the engine stops
@@ -2848,7 +2857,8 @@ $('fillRest').addEventListener('click', () => {
       const probe = { x, y, u, v };
       if (cur > 0) { const st = seat(probe, cur); if (!st.flat || !st.solidBelow) continue; }
       B().push({ x, y, u, v, hUnits: state.hUnits, wall: state.wall,
-                 floorT: state.floorT, divX: state.divX, divY: state.divY,
+                 floorT: state.floorT, divX: heldTo(state.divX, u, state.wall),
+                 divY: heldTo(state.divY, v, state.wall),
                  solid: state.solid, scoop: state.scoop, label: state.label,
                  labelMode: state.labelMode, note: '',
                  magnets: state.magnets, screws: state.screws, holesEvery: state.holesEvery,
@@ -2902,6 +2912,8 @@ $('splitFit').addEventListener('click', () => {
           .map(([x, y]) => [x - rx, y - ry]);
       if (half || cells.length)               // a piece the carve emptied is not a bin
         B().push(Object.assign({}, src, { x: ox, y: oy, u: uu, v: vv,
+                                          divX: heldTo(src.divX, uu, src.wall),
+                                          divY: heldTo(src.divY, vv, src.wall),
                                           cells: half || cells.length === uu * vv ? null : cells,
                                           edges: Object.assign({}, src.edges) }));
       ox += uu;
@@ -2949,9 +2961,14 @@ $('applyAll').addEventListener('click', () => {
   if (selected < 0) return;
   pushUndo();
   const s = B()[selected];
+  /* The source's own counts, held to its own size once: one already over its limit would
+     otherwise hand its count as it stood to the bins before it in the list and the held
+     one to those after, so every bin takes the same whichever order they sit in. */
+  const sx = heldTo(s.divX, s.u, s.wall), sy = heldTo(s.divY, s.v, s.wall);
   for (const b of B()) Object.assign(b, {
     hUnits: s.hUnits, wall: s.wall, floorT: s.floorT,
-    divX: s.divX, divY: s.divY, solid: s.solid, scoop: s.scoop, label: s.label,
+    divX: heldTo(sx, b.u, s.wall), divY: heldTo(sy, b.v, s.wall),
+    solid: s.solid, scoop: s.scoop, label: s.label,
     labelMode: s.labelMode, magnets: !!s.magnets, screws: !!s.screws, holesEvery: !!s.holesEvery,
     insert: +s.insert || 0, insertDepth: +s.insertDepth || 0,
     fingerSlots: Object.assign({}, s.fingerSlots), lip: s.lip !== false,
@@ -6038,6 +6055,15 @@ $('navGuide').addEventListener('click', (e) => {
   e.preventDefault();
   leave(() => '../guide/#' + descString());
 });
+/* The footer's "Report with technical information" link (chrome.js) puts the address into the bug form, and the
+   address is written a moment after a change, not at once. A change still waiting is saved
+   first, as leaving the page does (leave), or the report would carry the design from before
+   it: a width typed and the link pressed at once went to GitHub with the old one. Not a
+   press still held on the map: that waits for its release, as the timed save does, and the
+   link carries the design as it was saved. These listeners are added before chrome.js adds
+   its own to the link, so they run first. */
+for (const type of ['focus', 'pointerdown', 'contextmenu', 'click', 'auxclick'])
+  $('reportLink').addEventListener(type, () => { if (drag) return; landEdit(); if (hashReady) saveNow(); });
 $('shareBtn').addEventListener('click', () => {
   const link = shareLink();
   navigator.clipboard.writeText(link).then(
