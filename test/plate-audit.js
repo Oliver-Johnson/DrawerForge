@@ -3931,7 +3931,10 @@ console.log('\nopen edges, as the page counts them after a build, and the design
      the steep way without asking for folds, A1 had 4. The two after it, found in review,
      hold the test that every triangle laid out has area: a floor puzzle key at 44.51 mm
      whose pieces gain triangles with no area without it, and a wall puzzle key at 41.2 mm
-     whose A2 reads back with 2 folds with neither that test nor its float32 twin. */
+     whose A2 reads back with 2 folds with neither that test nor its float32 twin. The
+     last holds ears cut in a face's own plane, where no corner's fan is sound: a wall
+     puzzle key at 45.99 mm with 2 mm screw holes, whose A1 reads back with 4 folds
+     without them. */
   const FIXED = [
     ['#89: 37.5 mm, wall bowtie from above, 7.8 mm magnet', { pitch: 37.5, drawerW: 150, drawerD: 75, bedW: 90,
       bedD: 400, connector: 'bowtie', keyMount: 'wall', keyInsert: 'top', magnets: true, magnetD: 7.8,
@@ -3986,6 +3989,10 @@ console.log('\nopen edges, as the page counts them after a build, and the design
       connector: 'puzzlekey', keyMount: 'wall', keyInsert: 'bottom', tolerance: 'tight', outerRadius: 2.25,
       topCutoff: 0.41, magnets: true, magnetSide: 'top', magnetD: 6.048, magnetH: 1, screws: true, screwHoleD: 3.661,
       screwHeadD: 7.317, screwHeadDepth: 1.037 }, {}],
+    ['45.99 mm, wall puzzle key, 2 mm screw holes (ears in its own plane)', { pitch: 45.99, drawerW: 137.97,
+      drawerD: 137.97, bedW: 64.39, bedD: 400, mLeft: 0.09, mRight: 0.73, mFront: 1.83, mBack: 0.11, connector: 'puzzlekey',
+      keyMount: 'wall', keyInsert: 'bottom', tolerance: 'standard', baseMode: 'bosses', outerRadius: 0.64, screws: true,
+      screwHoleD: 2, screwHeadD: 1 }, { A1: 35 }],
   ];
   for (const [name, over, fours, flats = {}] of FIXED) {
     const ps = measure(over);
