@@ -1857,9 +1857,18 @@ let drag = null;
 /* A press the page will not see the end of is ended as a release over nothing ends one:
    a bin being moved or resized stays where the drag had it, one being drawn is not
    placed, and a sheet kept up for it goes. The release, if it comes, then finds no drag
-   and does nothing. See lostpointercapture in initMap, and leave. */
+   and does nothing. See lostpointercapture in initMap, and leave.
+   A bin resized and then let go of this way gets the pass a release gives it (readControls),
+   which holds what the new size limits, such as a label shelf deeper than the bin; the
+   dividers are already held with every step of the drag. */
+function endPress() {
+  const resized = !!drag && drag.mode === 'resize' && drag.moved;
+  drag = null;
+  if (resized) readControls();
+  applySheet(); drawMap(); refresh();
+}
 function letGoOfMap() {
-  if (drag) { drag = null; applySheet(); drawMap(); refresh(); }
+  if (drag) endPress();
 }
 /* The Steps switch above the map: whole cells or half cells. See STEPS_KEY for what it
    is, and why it is kept in this browser and never in the link. */
@@ -2605,9 +2614,12 @@ function cellFromEvent(e) {
 const dragBox = (d) => ({ x: Math.min(d.x0, d.x1), y: Math.min(d.y0, d.y1),
                           u: Math.abs(d.x1 - d.x0) + d.st, v: Math.abs(d.y1 - d.y0) + d.st });
 /* A new bin as the settings in panel 03 describe it, at x, y and this size. The release of
-   a drag and Enter on the map both end here. */
+   a drag and Enter on the map both end here. Its dividers are held to the size it is drawn
+   at, which a drag can make smaller than the one the settings describe: left to the pass
+   that follows, the bin was filed with the count over its limit, and the first Undo gave
+   that back (heldTo). */
 const binFromState = (x, y, u, v) => ({ x, y, u, v, hUnits: state.hUnits, wall: state.wall,
-  floorT: state.floorT, divX: state.divX, divY: state.divY,
+  floorT: state.floorT, divX: heldTo(state.divX, u, state.wall), divY: heldTo(state.divY, v, state.wall),
   solid: state.solid, scoop: state.scoop, label: state.label,
   labelMode: state.labelMode, note: '',
   magnets: state.magnets, screws: state.screws, holesEvery: state.holesEvery,
@@ -2679,6 +2691,9 @@ function initMap() {
          filed at the first change (banked), not here: a grip pressed and let go is no
          edit. */
       drag = { mode: 'resize', idx: selected, st, snap: snapshot(), moved: false,
+               /* the counts it was pressed with: held to each size the grip passes through,
+                  and given back if it is pulled out again before it is let go */
+               divX: b.divX, divY: b.divY,
                ax: handle[0] === 'l' ? b.x + b.u - st : b.x,
                ay: handle[1] === 'f' ? b.y + b.v - st : b.y,
                x1: c.x, y1: c.y };
@@ -2788,6 +2803,11 @@ function initMap() {
     banked();
     if (dropsShape(b, nu, nv)) drag.dropped = true;
     b.x = nx; b.y = ny; setFootprint(b, nu, nv);
+    /* The dividers go with the size at every step, not at the release: a press that never
+       gets one (pointercancel, a release in another window) would leave the bin over its
+       limit, built, exported and saved so, and the release's own pass would file an undo
+       step holding that bin. */
+    b.divX = heldTo(drag.divX, nu, b.wall); b.divY = heldTo(drag.divY, nv, b.wall);
     say('');                                             // about the size it is now
     drag.moved = true;
     writeControls(b); drawMap();
@@ -2824,7 +2844,7 @@ function initMap() {
   });
   /* and a sheet kept up for a drag that never finished goes the way a release over
      nothing would put it */
-  svg.addEventListener('pointercancel', () => { drag = null; applySheet(); drawMap(); refresh(); });
+  svg.addEventListener('pointercancel', endPress);
   /* and so does one whose release never reaches the page: let go in another window after
      an alt-tab, the map gets neither of the two above, only the capture going. The drag
      stayed on, the bin followed a pointer with no button held, and since the save waits
@@ -6264,7 +6284,11 @@ document.addEventListener('keydown', (e) => {
         nu = by(nu, dx); nv = by(nv, dy);
         why = placeWhy(b.x, b.y, nu, nv, selected);
       }
-      if (!why) { pushUndo(); dropped = dropsShape(b, nu, nv); setFootprint(b, nu, nv); }
+      if (!why) {
+        pushUndo(); dropped = dropsShape(b, nu, nv); setFootprint(b, nu, nv);
+        // held with the size, as a grip holds them, so the pass below files no step of its own
+        b.divX = heldTo(b.divX, nu, b.wall); b.divY = heldTo(b.divY, nv, b.wall);
+      }
     } else {
       why = placeWhy(b.x + dx * move, b.y + dy * move, b.u, b.v, selected);
       if (!why) { pushUndo(); b.x += dx * move; b.y += dy * move; }
