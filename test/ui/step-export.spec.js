@@ -149,3 +149,22 @@ test('a part that does not union says so: on its row and in the README', async (
   await expect(zipMeta).toContainText('1 part in overlapping bodies, the README says which');
   expect(errors).toEqual([]);
 });
+
+/* A bin on the light base is hollow cups open into the cavity. Its STEP is still closed
+   solids (one fused solid, or one per shell where the union gives up), never an open shell. */
+test('a light-base bin downloads a closed STEP solid', async ({ page }) => {
+  test.setTimeout(120000);
+  const errors = await H.openBins(page);
+  await H.dragCells(page, [0, 0], [0, 0]);
+  await page.locator('#base').selectOption('light');
+  await page.waitForTimeout(400);
+  await expect(page.locator('#typeRows')).toContainText('light base');
+  await page.locator('#openExport').click();
+  const rows = page.locator('#exFiles [data-ex="step"]');
+  await expect(rows.first()).toBeEnabled({ timeout: 60000 });
+  const [one] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), rows.first().click()]);
+  expect(one.suggestedFilename()).toMatch(/^bin-.*light.*\.step$/);
+  const text = fs.readFileSync(await one.path(), 'utf8');
+  looksLikeStep(text, one.suggestedFilename());
+  expect(errors).toEqual([]);
+});
