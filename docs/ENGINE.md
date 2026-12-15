@@ -1608,7 +1608,7 @@ currently installed):
   `test/orientation.js` does; float32 moves its corners by hundredths of a micron, which
   gives it one, and where that is its face's direction turned over it lies back to back
   with the triangles beside it: the file a slicer reads has a fold the mesh does not
-  (#117). Three kinds of polygon reach the end of the cuts like that, and one of them
+  (#117). Four kinds of polygon reach the end of the cuts like that, and one of them
   folds the mesh as well (#118):
 
   - A face whose fan from its first corner has a triangle with no area: a mended face
@@ -1628,6 +1628,13 @@ currently installed):
     6.2 × 1.5 mm magnets had a sliver of a counterbore's wall and a triangle 3 microns
     across pinched at one corner, fanned into 3 folds and 2 edges used four times, in the
     mesh and the file alike, with no warning (the page counts open edges).
+  - A sliver with area that float32 turns right over: its corners so near one line that
+    rounding them puts the middle one on the other side. On a face square to an axis it
+    then lies back to back with the triangles beside it. A 42 mm dovetail plate with
+    screws under a 4.108 mm head 2.755 deep (84 × 126 mm drawer, solid floor) had one on
+    A1's floor,
+    14 mm long and half a nanometre high (|cross| 7.7e-6, where float32's step is 3.8
+    nanometres), and read back with 3 folds.
 
   So the finished piece is laid out once more for the file (`layFinished`, after
   `unfoldFinished`), where it has one of these and nowhere else. A line's corners run from
@@ -1651,6 +1658,38 @@ currently installed):
   diagonal is new, so nothing here can open a hole or use an edge four times, and nothing
   cuts the piece after it.
 
+  A sliver float32 turns over is taken only where it folds the file: as written, one of
+  its triangles lies back to back with the one across an edge of it. Elsewhere float32
+  turns a sliver at a crease, or tilts it out of a face that is not square to an axis,
+  and nothing lies back to back with it: 444 of the 9,398 pieces in the sweep below have
+  one, and only the dovetail's folds. Those are left as they were, to the byte. One that
+  folds is laid out again where it can be; where no layout holds it (three corners have
+  only the one), it is a line as float32 sees it, every corner within 2^-20 of its
+  largest coordinate (8 to 16 float32 steps there) of the line through its farthest two,
+  and its corners go
+  into the polygon across its long side as a line's do. It has area, and so a way round
+  of its own, so that polygon must run the edge the other way; on one face, the sliver
+  and that polygon cover the same ground as the polygon with the sliver's corner in its
+  edge, so the surface is the same surface. The dovetail's sliver goes into the floor
+  triangle across its long side, laid out from the sliver's corner.
+
+  And where the polygon across a line that folds the file (or such a sliver) cannot take
+  its corners, that polygon is carried on, corners and all, into the polygon across its
+  own long side, where with them in it is itself a line as float32 sees it, or lies in
+  that polygon's plane (the two are then the same ground, laid out as one); up to three
+  times, each laid out soundly or not at all, and otherwise everything stays as it was.
+  #117's own 42 mm roof (4 × 2 cells, the head 3.267 deep) had a line on a magnet
+  pocket's roof across a sliver 8 nanometres high (|cross| 2.4e-6, where float32's step
+  is 7.6 nanometres); with the line's corner in it, every layout of that sliver had a
+  triangle float32 turns over, so the line stayed and A1 read back with 3 folds. Both go
+  into the pocket's wall now, whose foot takes their corners 1.3 microns off its plane, as
+  it had one of them already. And a face 2.955 mm up in a 42 mm dovetail plate under a
+  4.112 mm head (otherwise the design above) has two lines and a sliver along one
+  straight run, across a sliver 2 microns high and 23 mm long: every short triangle on
+  the run reaches its far corner, and float32 turns some over (A1 read back with 10
+  folds, A2 with 3). That sliver goes, with all their corners, into the triangle beside
+  it in its plane, which reaches them from well off the run.
+
   One face of the first kind can have no layout within 60 degrees: a wall's foot kinked
   2 microns across the wall, where every triangle on the kink stands off the wall to
   follow it (a wall bowtie at 45.09 mm with screws under corner pockets, beside #95's
@@ -1666,15 +1705,12 @@ currently installed):
   socket's cone crosses it), and laid out without it they fold 2 to 6 times a piece;
   their faces stay as they were, with their triangles with no area, and read back clean.
 
-  It changes a piece's bytes only where the piece has a triangle with no area or a
-  pinched face; a piece with neither is handed back as it came, the same array. A
-  triangle that float32 only tilts is not one: a long sliver of real area whose normal
-  float32 turns 90 to 96 degrees off its face folds nothing, and asked after as well, it
-  changed three page designs whose files read back clean. Float32 can turn such a sliver
-  right over, though, and then it folds, on main as here: a 42 mm dovetail with screws
-  under a 2.755 mm head (84 × 126 mm drawer, solid floor) has one on A1's floor, 14 mm
-  long and half a nanometre high, and reads back with 3 folds. Nothing here looks at it.
-  Where it has something to lay
+  It changes a piece's bytes only where the piece has a triangle with no area, a pinched
+  face, or a sliver float32 turns over that folds the file; any other piece is handed
+  back as it came, the same array. A triangle that float32 only tilts is not one: a long
+  sliver of real area whose normal float32 turns 90 to 96 degrees off its face folds
+  nothing, and asked after as well, it changed three page designs whose files read back
+  clean. Where it has something to lay
   out it tables the edges of the polygons with a corner near those alone, one pass over
   the piece's corners each time. Where it has nothing, it is a scan of the polygons: on
   the largest piece the page builds (576 cells with corner pockets, magnets and screws,
@@ -1699,14 +1735,18 @@ currently installed):
   sliver thinner than that turns over there; 1,769 over the 3,608 on #115's head, 1,550
   here.
 
-  Not every file reads back clean, though that sweep's did. A review's own 2,118 page
-  designs read back with 676 folds on #115's head and 6 here, in two designs: the
-  dovetail above, and #117's own 42 mm roof (4 × 2 cells, the head 3.267 deep). On one
-  magnet pocket's roof there a line lies across a polygon that is itself a sliver
-  (|cross| 2.4e-6); with the line's corner in it, the only layout of that polygon with
-  area has a triangle float32 turns right over, so the line stays as it was, and A1
-  reads back with its 3 folds (9 on #115's head) and its one triangle with no area. Both
-  are slivers thinner than float32 can hold where they lie. A fix would treat a polygon
-  whose triangles float32 turns over or flattens as a line, and fold it into the polygon
-  beside it; that is not this. The audit holds the roof at its 3 folds, so that fix shows
-  there.
+  Not every file read back clean then, though that sweep's did. A review's own 2,118 page
+  designs read back with 676 folds on #115's head and 6 with `layFinished` as it was, in
+  two designs: the dovetail and #117's own roof above, each a sliver thinner than float32
+  can hold where it lies. Those are taken now (the sliver, and carrying a polygon on, as
+  above). Swept against main (938c138), every piece built on each and its STL and 3MF
+  compared by SHA-1, and counted in the mesh, the STL read back and the 3MF: the 5,726
+  page designs of both sweeps (9,398 pieces), 488 more round the two that folded (the
+  roof's head depth, magnet and head; the dovetail's head depth, head, corner radius and
+  drawer), all of them designs the page takes, and the 410 defective ones. Over the
+  5,726 the STL read back has 6 folds on main and none here, and only those 2 designs
+  change a byte. Over the 488, 744 folds in 238 designs on main and none here, and
+  exactly those 238 change; triangles with no area 91 to 5. The 410 keep every byte.
+  Nothing throws, no design that read back clean changes a byte, and no piece is worse in
+  any count, in the mesh, the STL or the 3MF. The audit holds all three designs above
+  (the roof, and the dovetail under a 4.108 and a 4.112 mm head) to no fold.
