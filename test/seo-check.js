@@ -39,6 +39,28 @@ for (const rel of PAGES) {
   say(`${rel}  [${types.join(', ')}]`, types.length > 0, 'nothing parsed');
 }
 
+/* The Baseplates page's feature list says how many connector types it prints. That is
+   a number somebody has to remember to change when a joint is added or dropped, and for
+   a while it said seven when the select offered six joints and "None": the seventh is no
+   connector. Count what the select offers, and compare it with the word. */
+console.log('\nthe feature list counts the connector types the page offers');
+{
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const app = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)]
+    .map((m) => { try { return JSON.parse(m[1]); } catch (e) { return null; } })
+    .find((o) => o && o.featureList);
+  const claim = ((app && app.featureList) || []).map((f) => f.match(/^(\w+) printable connector types?$/i))
+    .find(Boolean);
+  const select = (html.match(/<select id="connector">([\s\S]*?)<\/select>/) || [, ''])[1];
+  const real = [...select.matchAll(/<option value="([^"]*)"/g)].map((m) => m[1]).filter((v) => v !== 'none');
+  const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+  say('the feature list names a number of connector types', !!claim, 'no "N printable connector types" entry');
+  if (claim)
+    say(`it says ${claim[1].toLowerCase()}; the select offers ${WORDS[real.length] || real.length} besides None`,
+        claim[1].toLowerCase() === WORDS[real.length],
+        `"None" is not a connector, and the select has ${real.length} that are: ${real.join(', ')}`);
+}
+
 /* Every FAQ answer must be the answer the reader sees. Regenerating from the page
    and comparing catches a hand-edit to one and not the other. */
 console.log('\nFAQ markup matches the visible questions');

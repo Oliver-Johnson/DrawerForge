@@ -112,12 +112,12 @@ const BIN_DEFAULTS = {
  * own height — printable without support.
  */
 function scoopPrism(G, hwI, hdI, floorZ, r, segs) {
-  const y0 = -hdI, prof = [[y0, floorZ], [y0 + r, floorZ]];
+  const y0 = -hdI, prof = [[y0, floorZ], [y0 + r, floorZ]], from = pieceFrom(floorZ, floorZ - BLOAT);
   for (let k = 1; k <= segs; k++) {                 // arc from floor up to the wall
     const a = (k / segs) * Math.PI / 2;
     prof.push([y0 + r - r * Math.sin(a), floorZ + r - r * Math.cos(a)]);
   }
-  prof.push([y0 - BLOAT, floorZ + r], [y0 - BLOAT, floorZ - BLOAT], [y0, floorZ - BLOAT]);
+  prof.push([y0 - BLOAT, floorZ + r], [y0 - BLOAT, from], [y0, from]);
   return G.profilePrism(prof, -hwI - BLOAT, hwI + BLOAT, (u, v) => [v, u]);
 }
 /* The shelf with its top at `top`: H, or lower with a note raised on it (noteOnShelf).
@@ -260,13 +260,13 @@ function cavityRing(hwI, hdI, wall, n, grow = BLOAT) {
                    [[], [], [], []]);
 }
 function scoopRounded(G, hwI, hdI, wall, floorZ, r, segs, n) {
-  const y0 = -hdI, prof = [];
+  const y0 = -hdI, prof = [], from = pieceFrom(floorZ, floorZ - BLOAT / 2);
   for (let k = segs; k >= 0; k--) {                 // the same arc, from the wall down
     const a = (k / segs) * Math.PI / 2;
     prof.push([y0 + r - r * Math.sin(a), floorZ + r - r * Math.cos(a)]);
   }
   return bandSolid(G, cavityRing(hwI, hdI, wall, n), -Infinity, y0 + r,
-                   prof.map(([y]) => y), piecewise(prof), () => floorZ - BLOAT / 2);
+                   prof.map(([y]) => y), piecewise(prof), () => from);
 }
 /* `xs`, when given, is the piece [x0, x1] of a notched shelf, as labelPrism's, null at an
    end that runs into the side wall. Cut from the outline and thinned along the cuts as a
@@ -425,19 +425,35 @@ const lipHeight = (lipMin) => 2.6 + (1.90 - lipMin);   // 3.95 at the default
    it leaves 128 boundary edges. Only a floor thinner than 0.1 mm ever hits that clamp.
    The clamp keeps the slab's top clear of the feet, not what starts under the floor: a
    carved bin's wall panels start a BLOAT below it, which for any floor of 0.1 or less is
-   the feet's top, so they are held at WALLS_FROM like a rectangle's wall ring.
+   the feet's top, so they are held at WALLS_FROM like a rectangle's wall ring, and what
+   stands on a rectangle's floor is held over it (PIECES_FROM).
    A function of its own because the page quotes it: the inside depth shown beside the
    height field is measured from here, and a second copy of this sum in the UI would be
    a number that drifts from the bin the day the floor changes. The floor is the one the
    bin is built with, which screw holes in the feet raise: see builtFloorT. */
 const floorTop = (c) => SPEC.footH + Math.max(builtFloorT(c), 2 * BLOAT);
-/* The lowest a wall may start: 1.4 BLOAT over the top of the feet's profile at footH, which
-   is 0.02 mm over the caps their overlap ends in at footH + BLOAT, and 0.08 under the top of
-   the thinnest slab at footH + 3 BLOAT, so a wall starting here is still buried in it. A
-   wall that starts on the feet's top ring or on their caps lies face to face with them.
-   A rectangle's wall ring (zBase in buildBin) and a carved bin's panels (wallProfile in
-   carvedBody) both start no lower than this, so it is one number, not two copies. */
+/* The lowest a wall, or anything standing on a bin's floor, may start: 1.4 BLOAT over the
+   top of the feet's profile at footH, which is 0.02 mm over the caps their overlap ends in
+   at footH + BLOAT, and 0.08 under the top of the thinnest slab at footH + 3 BLOAT, so a
+   wall starting here is still buried in it. A wall that starts on the feet's top ring or on
+   their caps lies face to face with them. A rectangle's wall ring (zBase in buildBin) and a
+   carved bin's panels (wallProfile in carvedBody) both start no lower than this, so it is
+   one number, not two copies, and what stands on a rectangle's floor starts over it. */
 const WALLS_FROM = SPEC.footH + 1.4 * BLOAT;
+/* What stands on a rectangle's floor (its fixed dividers, a removable one's rails, the
+   scoop and the block of holes across the floor) starts a little under the floor, buried
+   in the slab: a BLOAT, or half of one for the scoop over the cavity's rounded outline.
+   Under a floor of 0.1 mm or less a BLOAT under it is the feet's caps, and those pieces lay
+   on them face to face. They also reach a BLOAT into the walls, where the wall ring starts
+   at WALLS_FROM, so they must keep off that plane too: half a BLOAT under such a floor is 5
+   microns over it, and a floor of 0.119 put the rest a micron under it. So under any floor
+   thinner than 0.12 none of them starts lower than this: 0.01 mm over the ring's start, and
+   0.02 under the thinnest floor, footH + 2 BLOAT, where an open wall's top and the foot of
+   the scoop's curve are, so still 0.07 into the thinnest slab. From 0.12 up they start where
+   they always did, never under WALLS_FROM (at exactly 0.12, a BLOAT under the floor is
+   WALLS_FROM itself, as it always was), and are built byte for byte as before. */
+const PIECES_FROM = SPEC.footH + 1.6 * BLOAT;
+const pieceFrom = (floorZ, z) => (floorZ - BLOAT < WALLS_FROM ? Math.max(z, PIECES_FROM) : z);
 /* A floor that reaches within 0.2 mm of the top leaves no cavity worth the name, so
    buildBin builds that bin as one block, the same as one asked to be solid. */
 const builtSolid = (c) => c.solid || floorTop(c) >= c.hUnits * SPEC.unitH - 0.2;
@@ -1954,8 +1970,8 @@ function tileLoops(tile, hole, cx, cy) {
   };
   return { outer: angs.map((a) => hit(tile, a)), inner: angs.map((a) => hit(hole, a)) };
 }
-/* The block, one tile per hole of a holeLayout, from a BLOAT under the floor slab's top
-   to the block's top, added to `polys` one by one: a big tray is hundreds of thousands
+/* The block, one tile per hole of a holeLayout, from under the floor (pieceFrom) to the
+   block's top, added to `polys` one by one: a big tray is hundreds of thousands
    of polygons, past what a spread into push() can pass as arguments (a 7 x 7 tray of AAA
    holes threw).
    Each tile reaches past halfway to its neighbours, and out past the cavity's outline,
@@ -1968,6 +1984,7 @@ function tileLoops(tile, hole, cx, cy) {
    the nearest is 0.02 mm off it. */
 function holeTiles(G, c, h, iw, id, polys) {
   const rc = Math.max(0.4, SPEC.r - c.wall), BL = [BLOAT, 0.6 * BLOAT];
+  const from = pieceFrom(floorTop(c), h.floor - 2 * BLOAT);
   // points on the corner arcs only: see the block comment for why not on the straights
   const cav = BL.map((b) => roundRect(iw + b, id + b, rc + b, c.arcSegs || 12, [[], [], [], []]));
   // a tile's span: halfway to the next centre and its overlap past it, the cavity at the ends
@@ -1982,7 +1999,7 @@ function holeTiles(G, c, h, iw, id, polys) {
     if (y0 !== null) tile = clipHalf(tile, 0, -1, -y0);
     if (y1 !== null) tile = clipHalf(tile, 0, 1, y1);
     const { outer, inner } = tileLoops(tile, h.shape.pts.map(([x, y]) => [x + cx, y + cy]), cx, cy);
-    for (const p of wallRing(G, outer, inner, h.floor - 2 * BLOAT, h.top)) polys.push(p);
+    for (const p of wallRing(G, outer, inner, from, h.top)) polys.push(p);
   }));
   return polys;
 }
@@ -3368,9 +3385,10 @@ function buildBin(G, cfg) {
        the one to go, and the side of the box along the line leant over by up to 1.6 µm.
        Only lines that cut count: the box's ends stand a little way past the outline it
        is cut from, and the outline's own corners are as near to those as this. */
+    const from = pieceFrom(floorZ, floorZ - BLOAT);     // a BLOAT under the floor: see PIECES_FROM
     const box = (pts, grow, onShelf) => {
       if (!onShelf && !pts.some(([x, y]) => outsideArc(hw, hd, x, y, n)))
-        return G.extrudePoly(pts, floorZ - BLOAT, H);
+        return G.extrudePoly(pts, from, H);
       const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
       const lines = [[0, Math.min(...xs)], [0, Math.max(...xs)], [1, Math.min(...ys)], [1, Math.max(...ys)]];
       let cut = cavityRing(iw, id, c.wall, n, grow);
@@ -3382,7 +3400,7 @@ function buildBin(G, cfg) {
       cut = cut.filter((p, i) => Math.hypot(p[0] - cut[(i + 1) % cut.length][0],
                                             p[1] - cut[(i + 1) % cut.length][1]) >= WELD);
       return cut.length >= 3 && Math.abs(G.polyArea2D(cut)) > 0.01
-        ? G.extrudePoly(cut, floorZ - BLOAT, H) : [];
+        ? G.extrudePoly(cut, from, H) : [];
     };
     /* Where the label shelf's front stands, for a fixed divider to meet it: the depth the
        shelf above was built to, floorPlan's, which is the depth noteOnShelf gave it when a
@@ -3390,9 +3408,46 @@ function buildBin(G, cfg) {
        millimetre shallower too, so a divider that came to the plain shelf's front would
        stop short of it, or flush with it. Nothing, when there is no shelf. */
     const front = !c.divRemovable && shelf ? id - shelf.depth : NaN;
+    /* Fixed dividers thick enough and close enough run into each other and fill the cavity
+       from side wall to side wall as one span. Its ends can come a BLOAT into each wall,
+       where the scoop, the label shelf and the other direction's dividers all end: a
+       0.5x0.5 with a 5.9 mm wall and 2 each way does, and so does a 3 mm wall with 9. Or
+       they can stop flush with the wall's inner face, where the square scoop has an edge
+       a BLOAT under the floor (scoopPrism): a 1x0.5 with a 4.1 mm wall and 5 along it.
+       The divider fields and the link reader hold the counts to maxDividers, short of all
+       of these, but Apply to all bins, Split this bin to fit the bed and Fill the rest copy
+       a bin's counts onto smaller bins as they are, so the page built and exported them.
+       Built plain, the block a BLOAT in shared its bottom front edge with the scoop and its
+       top back edge with the shelf, and with the same count both ways the two blocks were
+       one box built twice: 18 edges used four times. The flush block's bottom front edge
+       was that edge of the scoop. So the end of a plain one within ten times WELD of
+       either plane, either side of it, as at the shelf (dividerSpans), runs on to 2 BLOAT
+       into the wall, where nothing else ends: a little more divider inside the wall, and
+       the same cavity, but for a gap of up to 20 µm a flush block left at the wall. Where
+       that would stand out through the rounded corner, and so be cut to the corner
+       instead, it stops half a BLOAT into the wall: still plain, and still in the wall. A
+       flush end on a wall of about 1.12 to 1.14 mm stands out there too, and is left where
+       it is: the scoop and the shelf beside it are already cut to the corner (poke), the
+       block was clean there, and cut to the corner too it was not always clean at a 10 µm
+       weld. One that is already cut to the corner (box) ends on its own outline, not on
+       either plane, and is left as it is. */
+    const wallEnds = (list, inner, corner) => {
+      if (c.divRemovable) return list;
+      const plain = (a, b) =>
+        !outsideArc(hw, hd, ...corner(a), n) && !outsideArc(hw, hd, ...corner(b), n);
+      const near = (v, plane) => Math.abs(Math.abs(v) - plane) < 10 * WELD;
+      const on = (v) => near(v, inner + BLOAT) || near(v, inner);
+      return list.map(([a, b]) => {
+        if (!(on(a) || on(b)) || !plain(a, b)) return [a, b];
+        const to = (d) => [a, b].map((v) => (on(v) ? Math.sign(v) * (inner + d) : v));
+        for (const d of [2 * BLOAT, BLOAT / 2]) if (plain(...to(d))) return to(d);
+        return [a, b];
+      });
+    };
     /* Removable ones no more than fit, however many are asked for, and none with holes
        across the floor, which are what divides it: built, at the top. */
-    const xs = spans(built.divX, iw), ys = spans(built.divY, id, front);
+    const xs = wallEnds(spans(built.divX, iw), iw, (x) => [x, id + BLOAT]);
+    const ys = wallEnds(spans(built.divY, id, front), id, (y) => [iw + BLOAT, y]);
     /* Removable both ways, the rails of one direction end in the cavity beside those of
        the other. Where the end spacing on both axes is a rail and its reach (half a
        plate, twice the clearance and 2.4 mm), the tip of the end divY rail came to the

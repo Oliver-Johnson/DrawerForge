@@ -92,8 +92,13 @@ const pagePath = (out) => out.replace(/index\.html$/, '') || './';
  * someone.github.io/drawerforge/ gets an app scoped to its own folder rather than one
  * that claims the whole of someone.github.io and opens the wrong page when launched.
  *
- * No "id": it defaults to start_url, which is what it would be set to anyway, and an id
- * set now could never be changed without every installed copy becoming a different app. */
+ * "id" is the app's identity. Left out, a browser takes the start_url, so the day start_url
+ * moves every installed copy becomes a different app. It is written as "./" because a browser
+ * resolves it against the start URL's origin, not against the manifest, and on this site that
+ * is "/": the address start_url already gives, so nothing installed changes identity by this
+ * being set. From here on it must never change, for the same reason it is set now. A fork
+ * served from a folder (someone.github.io/drawerforge/) gets the whole origin as its id, so
+ * two such apps on one origin would count as one: a fork that shares an origin sets its own. */
 function webManifest(pages, css, description) {
   const colour = themeColor(css);
   const shortcuts = SHORTCUTS.map((s) => {
@@ -105,6 +110,7 @@ function webManifest(pages, css, description) {
     name: NAME,
     short_name: NAME,
     description,
+    id: './',
     lang: 'en',
     dir: 'ltr',
     start_url: './',

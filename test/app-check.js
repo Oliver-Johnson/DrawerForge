@@ -59,6 +59,21 @@ check(`scope is the whole site, ${seo.SITE}`, resolve(m.scope) === seo.SITE, `re
 check('start_url is inside the scope',
       !!resolve(m.start_url) && !!resolve(m.scope) && resolve(m.start_url).startsWith(resolve(m.scope)));
 
+/* Without an id a browser takes the start_url as the app's identity, so an app installed
+   today becomes a different app, and loses its install, the day start_url is moved. A
+   browser resolves the id against the start URL's origin, not against the manifest, so
+   "./" is the site root: the very address start_url gives, which is what keeps every copy
+   already installed the same app. */
+const idUrl = (() => {
+  try {
+    return typeof m.id === 'string' ? new URL(m.id, new URL(resolve(m.start_url)).origin).href : null;
+  } catch (e) { return null; }
+})();
+check('id is set (the app keeps its identity if start_url moves)',
+      typeof m.id === 'string' && m.id.length > 0, `says ${JSON.stringify(m.id)}`);
+check('id names the same address as start_url, so installs stay one app',
+      idUrl !== null && idUrl === resolve(m.start_url), idUrl ? `resolves to ${idUrl}` : 'no id to resolve');
+
 /* The colours are the page's own: the installed app's title bar and splash screen are
    the header's colour, and a token changed in the stylesheet changes them too. */
 const bg = app.tokens(fs.readFileSync(file('src/shared-ui/style.css'), 'utf8')).bg;

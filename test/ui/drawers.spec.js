@@ -509,6 +509,10 @@ for (const tool of ['bins', 'plates']) {
     await page.reload();
     await (tool === 'bins' ? platesReady : binsReady)(page);
     expect(await page.inputValue('#drawerW'), 'reloaded').toBe('410');
+    /* The page marks its address when it attaches to the drawer, which on a busy machine
+       can be after it has drawn the map and passed its ready check: read before, the mark
+       was not there yet, and "it stays" failed for a page that had done nothing. */
+    await page.waitForFunction(() => !!(history.state && history.state.drawerforge), null, { timeout: 30000 });
     const stayed = await page.evaluate(() => {
       dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
       return !!(history.state && history.state.drawerforge);   // catching up clears it to reload

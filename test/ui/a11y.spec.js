@@ -521,7 +521,9 @@ test('baseplates: a cut can be made, unmade and undone from the keyboard, throug
    were swapped for "the grid is larger than this tool will build", with nothing left to
    work, and focus went to the page. */
 test('baseplates: past 60 pieces the list of cuts stays, to take a cut away', async ({ page }) => {
-  await page.goto(H.PLATES_URL + '#w=1260&d=1260&sp=manual&rc=&cc=');
+  /* One band with the four column cuts the Balanced split makes at this size. They are in the link
+     because "cc=" is a band with no cuts, and this fixture wants five pieces to a band. */
+  await page.goto(H.PLATES_URL + '#w=1260&d=1260&sp=manual&rc=&cc=6.12.18.24');
   await page.waitForFunction(() => typeof layout !== 'undefined' && layout && layout.nx > 20);
   await page.focus('#cutDetails summary');
   await page.keyboard.press('Enter');

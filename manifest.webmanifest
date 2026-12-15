@@ -2,6 +2,7 @@
   "name": "Drawerforge",
   "short_name": "Drawerforge",
   "description": "Gridfinity baseplates and bins, built to the drawer you actually have.",
+  "id": "./",
   "lang": "en",
   "dir": "ltr",
   "start_url": "./",
