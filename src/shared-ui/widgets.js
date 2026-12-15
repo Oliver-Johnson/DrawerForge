@@ -102,6 +102,93 @@ const DF = {
     return btn;
   },
 
+  /* A message under the rows of a group, for a result that is not a download: why a file
+     was refused, or which one was used. A status, so a screen reader hears it when it
+     appears. The class is the dialog's own hint style. */
+  note(list, text, cls) {
+    const d = document.createElement('div');
+    d.className = 'hint' + (cls ? ' ' + cls : '');
+    d.setAttribute('role', 'status');
+    d.textContent = text;
+    list.appendChild(d);
+    return d;
+  },
+
+  /* Ask for one file and hand back it, or null when none is chosen. The input is made
+     and removed here, so no id lives in this file. Not every browser says when the picker
+     is cancelled: the 'cancel' event covers the ones that do, and the page getting focus
+     back with nothing chosen covers the rest, a second later so a choice made just before
+     it is not lost. */
+  pickFile(accept) {
+    return new Promise((resolve) => {
+      const inp = document.createElement('input');
+      inp.type = 'file'; inp.accept = accept; inp.hidden = true;
+      let done = false;
+      const finish = (f) => {
+        if (done) return;
+        done = true;
+        window.removeEventListener('focus', onFocus);
+        inp.remove();
+        resolve(f);
+      };
+      const onFocus = () => setTimeout(() => finish((inp.files && inp.files[0]) || null), 1000);
+      inp.addEventListener('change', () => finish((inp.files && inp.files[0]) || null));
+      inp.addEventListener('cancel', () => finish(null));
+      window.addEventListener('focus', onFocus);
+      document.body.appendChild(inp);
+      inp.click();
+    });
+  },
+
+  /* The text of Metadata/project_settings.config in a 3MF the user saved from Bambu
+     Studio or OrcaSlicer, or null when the file is not a 3MF or has none. Read here, in
+     the browser; nothing is sent anywhere. */
+  async projectSettingsText(file) {
+    let zip;
+    try { zip = await JSZip.loadAsync(file); } catch (e) { return null; }
+    const entry = zip.file('Metadata/project_settings.config');
+    return entry ? entry.async('string') : null;
+  },
+
+  /* Why a project cannot be written, in words, for the dialog. `why` is what
+     build3mfProject refused with. */
+  projectRefusal(r, planW, planD) {
+    const save = 'In Bambu Studio or OrcaSlicer, pick your printer, filament and process, ' +
+      'then save the empty project as a 3MF and choose that file here.';
+    switch (r.refused) {
+      case 'too-many':
+        return `Bambu Studio and OrcaSlicer hold at most ${SLICER_MAX_PLATES} plates in a project. ` +
+          'Download the plates as a ZIP instead.';
+      case 'small':
+        return `That printer's plate is ${r.W} × ${r.D} mm, smaller than the ${planW} × ${planD} mm bed ` +
+          'these plates were arranged for. Save a project with the printer this job is for, or change the bed size first.';
+      case 'no-settings':
+        return 'That file has no printer settings in it, so the slicer would not read its plates. ' + save;
+      case 'not-json':
+      case 'no-bed':
+      case 'no-filament':
+        return "That file's printer settings could not be read (" +
+          { 'not-json': 'not in the form these slicers write', 'no-bed': 'no bed shape',
+            'no-filament': 'no filament list' }[r.refused] + '). ' + save;
+      default: return 'That file could not be used.';
+    }
+  },
+
+  /* The whole job for the "Bambu Studio / OrcaSlicer project" row once a file is chosen:
+     the refusal in words, or the project as a Blob and a line saying what it used. */
+  async projectFromFile(file, plates, planW, planD) {
+    const text = await DF.projectSettingsText(file);
+    const r = text === null ? { refused: 'no-settings' } : build3mfProject(plates, planW, planD, text);
+    if (r.refused) return { error: DF.projectRefusal(r, planW, planD) };
+    const zip = new JSZip();
+    for (const k in r.files) zip.file(k, r.files[k]);
+    return {
+      blob: await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } }),
+      used: `Used ${file.name}: ${r.plates} plates on a ${r.W} × ${r.D} mm bed` +
+            (r.printer ? ` (${r.printer})` : '') + '.',
+    };
+  },
+
   /* How far back a perspective camera has to stand to see all of a box.
    *
    * Both previews used to guess. Bins stood at 600 mm whatever the drawer, and
