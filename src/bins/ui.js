@@ -4309,6 +4309,7 @@ function refresh() {
    stacking (bins are open-topped, so nothing can bridge over them). */
 let printPlan = null;
 function computePlan() {
+  DF.say($('exProjectMsg'), '');   // a result about the old plan
   const ts = types();
   if (!ts.length) { printPlan = null; return; }
   /* Bins AND the loose divider plates. A plate of bins with no dividers on it is not
@@ -5275,6 +5276,31 @@ async function downloadAllPlates() {
   saveBlobAsync(await zip.generateAsync({ type: 'blob', ...ZIP_DEFLATE }),
                 `drawerforge-bin-plates-x${good.length}.zip`);
 }
+/* One 3MF holding every plate, for OrcaSlicer: the same row and the same shared code as
+   the baseplates page (core.js build3mfProject, widgets.js). Only the plates that fit go
+   in, numbered as the ZIP numbers them. The result goes in #exProjectMsg, a live region
+   on the page and empty before it is filled; focus returns to the row's button. */
+function projectRowFocus() {
+  const b = $('exFiles').querySelector('[data-ex="project"]');
+  if (b) b.focus();
+}
+async function downloadProject() {
+  const good = goodPlates();
+  if (good.length < 2) return;
+  if (good.length > SLICER_MAX_PLATES) {
+    renderExport(); projectRowFocus();
+    return DF.say($('exProjectMsg'), DF.projectRefusal({ refused: 'too-many' }), 'amber');
+  }
+  DF.say($('exProjectMsg'), '');   // a new attempt: the last one's result no longer stands
+  const file = await DF.pickFile('.3mf,model/3mf');
+  if (!file) return;
+  const plates = good.map(([, i]) => platePolysAndItems(i).map((o) => ({
+    name: o.name, polys: transformPolys(o.polys, 0, 0, 0, o.rot), tx: o.tx, ty: o.ty, tz: o.tz, rot: 0 })));
+  const r = await DF.projectFromFile(file, plates, state.bedW, state.bedD);
+  if (!r.error) saveBlobAsync(r.blob, `drawerforge-bin-plates-x${good.length}.3mf`);
+  renderExport(); projectRowFocus();
+  DF.say($('exProjectMsg'), r.error || r.used, r.error ? 'amber' : '');
+}
 async function downloadBinZip() {
   if (!scoped().length) return;
   const zip = new JSZip(), names = typeNames();
@@ -5574,6 +5600,14 @@ function renderExport() {
     exRow('Every plate', `${plural(good.length, 'plate')} · ${plateFigures(all)} · 3MF` +
           (good.length > 1 ? ' in a ZIP' : ''),
           'Download', downloadAllPlates, { 'data-ex': 'allplates' });
+    if (good.length > 1) {
+      exRow('OrcaSlicer project',
+            `${good.length} plates in one file · uses the printer, filament and process from a 3MF you saved in OrcaSlicer`,
+            'Choose settings…', downloadProject, { 'data-ex': 'project',
+              'aria-label': 'Choose settings…: a 3MF saved in OrcaSlicer, then download every plate as one project (3MF)' });
+      DF.listHint($('exFiles'), 'Only OrcaSlicer reads the plates in this file. Bambu Studio and other slicers load the parts only, ' +
+              'all on one bed, so use Every plate for those. The file you choose is read in your browser and never uploaded.');
+    }
     /* Per-plate downloads. The combined export already builds each plate on its own
        and zips them, so one plate at a time is the same call with the zip left off —
        and it is what you want when a print fails, or when you are only doing one
@@ -5615,6 +5649,7 @@ function updateExportTail() {
     : '';
 }
 $('openExport').addEventListener('click', () => {
+  DF.say($('exProjectMsg'), '');
   renderExport();
   const dlg = $('exportDlg');
   // showModal is the whole point — the fallback is for a browser old enough not to

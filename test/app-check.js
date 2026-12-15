@@ -237,5 +237,19 @@ const sitemap = fs.readFileSync(file('sitemap.xml'), 'utf8');
 for (const rel of [app.SW, app.MANIFEST])
   check(`${rel} is not in sitemap.xml`, !sitemap.includes(seo.SITE + rel), 'listed as a page');
 
+console.log('\nthe shared DF object has no key twice (a later one silently replaces the earlier)');
+{
+  const lines = fs.readFileSync(file('src/shared-ui/widgets.js'), 'utf8').split('\n');
+  const from = lines.findIndex((l) => /^const DF = \{/.test(l));
+  const to = lines.findIndex((l, i) => i > from && /^\};/.test(l));
+  const seen = {}, dup = [];
+  for (const l of lines.slice(from + 1, to)) {
+    const m = /^  (?:async\s+)?([A-Za-z_$][\w$]*)\s*(?:\(|:)/.exec(l);     // a key at the literal's own indent
+    if (m) { if (seen[m[1]]) dup.push(m[1]); seen[m[1]] = true; }
+  }
+  check('DF literal found with keys', from >= 0 && to > from && Object.keys(seen).length > 10, 'not found');
+  check('no key of DF is written twice', !dup.length, dup.join(', '));
+}
+
 console.log(bad ? `\n${bad} PROBLEM${bad === 1 ? '' : 'S'}` : '\nthe app installs and caches the site');
 process.exit(bad ? 1 : 0);

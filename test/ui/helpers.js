@@ -266,7 +266,11 @@ async function serveRoot() {
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   site.base = `http://127.0.0.1:${server.address().port}/`;
-  site.close = () => new Promise((r) => server.close(r));
+  /* close() alone waits for every open socket to end, and Chromium opens sockets it may
+     never send a request on (a preconnect): Node then waits on one for minutes and the
+     test runs out of time in its own teardown (estimate.spec.js:270 on a CI shard). Drop
+     them all: by teardown nothing here is still being served. */
+  site.close = () => new Promise((r) => { server.close(r); server.closeAllConnections(); });
   return site;
 }
 
