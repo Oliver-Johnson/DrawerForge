@@ -6093,7 +6093,8 @@ const xmlAttr = (s) => String(s)
    Each part is turned about its own origin and then moved by (tx, ty, tz), so (tx, ty) is
    where the origin goes, not where the part's corner goes: a caller with a rectangle to
    fill works out the offset from the part's box, as platePolysAndItems in src/ui.js does. */
-function build3mfXML(items) {
+function build3mfXML(items, opts) {
+  opts = opts || {};
   let objs = '', builds = '';
   items.forEach((it, idx) => {
     const id = idx + 1;
@@ -6120,16 +6121,104 @@ function build3mfXML(items) {
   });
   const model = `<?xml version="1.0" encoding="UTF-8"?>\n` +
     `<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">` +
+    (opts.application ? `<metadata name="Application">${xmlAttr(opts.application)}</metadata>` : '') +
     `<resources>${objs}</resources><build>${builds}</build></model>`;
   const contentTypes = `<?xml version="1.0" encoding="UTF-8"?>` +
     `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
     `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>` +
-    `<Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>`;
+    `<Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>` +
+    (opts.configType ? `<Default Extension="config" ContentType="application/xml"/>` : '') + `</Types>`;
   const rels = `<?xml version="1.0" encoding="UTF-8"?>` +
     `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
     `<Relationship Target="/3D/3dmodel.model" Id="rel0" ` +
     `Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>`;
   return { model, contentTypes, rels };
+}
+
+// ---------- one 3MF project holding every plate (OrcaSlicer) ----------
+/* OrcaSlicer builds its plate list from a 3MF only when it also holds
+   Metadata/project_settings.config, which is the slicer's whole printer, filament and
+   process setup. DrawerForge cannot invent that, so the project is written around one the
+   user saved in the slicer: this reads it, lays the plates out the way the slicer will,
+   and writes the settings back untouched. Bambu Studio is NOT served by this file: it
+   reads that settings entry only when the model's Application metadata starts with
+   "BambuStudio-" (bbs_3mf.cpp), which this file, written by DrawerForge, does not claim,
+   so it loads the parts onto one plate. Which plate a part lands on is decided by where
+   it sits, so the geometry is what matters; model_settings.config lists the plates for
+   completeness. The 1.2 stride, the column count and the 36-plate cap are OrcaSlicer's
+   own (PartPlate.cpp / PartPlate.hpp). */
+const SLICER_MAX_PLATES = 36;
+/* The settings file is JSON. Returns {ok:true, W, D, minX, minY, printer} or
+   {ok:false, why}. printable_area is a list of "XxY" corners; filament_colour must be
+   there because a file without it is refused by the slicer as invalid. */
+function readSlicerSettings(text) {
+  let j;
+  try { j = JSON.parse(text); } catch (e) { return { ok: false, why: 'not-json' }; }
+  if (!j || typeof j !== 'object' || Array.isArray(j)) return { ok: false, why: 'not-json' };
+  // a real bed has four to a few dozen corners; a huge list would only choke Math.min(...)
+  if (Array.isArray(j.printable_area) && j.printable_area.length > 10000) return { ok: false, why: 'no-bed' };
+  const pts = (Array.isArray(j.printable_area) ? j.printable_area : []).map((s) => String(s).split('x').map(Number));
+  if (pts.length < 3 || pts.some((q) => q.length !== 2 || !q.every(Number.isFinite)))
+    return { ok: false, why: 'no-bed' };
+  if (!Array.isArray(j.filament_colour) || !j.filament_colour.length) return { ok: false, why: 'no-filament' };
+  const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]);
+  const minX = Math.min(...xs), minY = Math.min(...ys);
+  const W = Math.max(...xs) - minX, D = Math.max(...ys) - minY;
+  if (!(W > 0 && D > 0)) return { ok: false, why: 'no-bed' };
+  return { ok: true, W, D, minX, minY, printer: typeof j.printer_settings_id === 'string' ? j.printer_settings_id : '' };
+}
+/* Where plate k (0-based) of n starts, in the slicer's bed space: the slicer's plate
+   width and depth are whole numbers, and the plates are spaced a fifth of that apart. */
+function slicerPlateOrigin(k, n, W, D) {
+  const cols = Math.ceil(Math.sqrt(n));
+  return { x: (k % cols) * Math.floor(W) * 1.2, y: -Math.floor(k / cols) * Math.floor(D) * 1.2 };
+}
+function modelSettingsXML(items, plateSizes) {
+  const ident = '1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1';
+  let out = `<?xml version="1.0" encoding="UTF-8"?>\n<config>\n`;
+  items.forEach((it, i) => {
+    const nm = xmlAttr(it.name);
+    out += ` <object id="${i + 1}">\n  <metadata key="name" value="${nm}"/>\n  <metadata key="extruder" value="1"/>\n` +
+      `  <part id="${i + 1}" subtype="normal_part">\n   <metadata key="name" value="${nm}"/>\n` +
+      `   <metadata key="matrix" value="${ident}"/>\n  </part>\n </object>\n`;
+  });
+  let id = 0;
+  plateSizes.forEach((count, k) => {
+    out += ` <plate>\n  <metadata key="plater_id" value="${k + 1}"/>\n  <metadata key="plater_name" value=""/>\n` +
+      `  <metadata key="locked" value="false"/>\n`;
+    for (let j = 0; j < count; j++, id++)
+      out += `  <model_instance>\n   <metadata key="object_id" value="${id + 1}"/>\n` +
+        `   <metadata key="instance_id" value="0"/>\n   <metadata key="identify_id" value="${100 + id}"/>\n  </model_instance>\n`;
+    out += ` </plate>\n`;
+  });
+  return out + `</config>\n`;
+}
+/* plates: one list of build3mfXML items per plate, in plan coordinates (the corner of the
+   bed the plan was packed for is 0, 0); planW, planD: that bed. settingsText: the user's
+   project_settings.config, kept byte for byte. Returns {refused: why} or
+   {files: {path: text}, plates, W, D, printer}. The plan's bed is centred on the
+   slicer's plate. */
+function build3mfProject(plates, planW, planD, settingsText) {
+  const n = plates.length;
+  if (n > SLICER_MAX_PLATES) return { refused: 'too-many' };
+  const s = readSlicerSettings(settingsText);
+  if (!s.ok) return { refused: s.why };
+  if (s.W < planW - 0.5 || s.D < planD - 0.5) return { refused: 'small', W: s.W, D: s.D };
+  const all = [];
+  plates.forEach((items, k) => {
+    const o = slicerPlateOrigin(k, n, s.W, s.D);
+    const dx = o.x + s.minX + (s.W - planW) / 2, dy = o.y + s.minY + (s.D - planD) / 2;
+    for (const it of items) all.push({ ...it, tx: (it.tx || 0) + dx, ty: (it.ty || 0) + dy });
+  });
+  const x = build3mfXML(all, { application: 'DrawerForge', configType: true });
+  return {
+    files: {
+      '[Content_Types].xml': x.contentTypes, '_rels/.rels': x.rels, '3D/3dmodel.model': x.model,
+      'Metadata/model_settings.config': modelSettingsXML(all, plates.map((p) => p.length)),
+      'Metadata/project_settings.config': settingsText,
+    },
+    plates: n, W: s.W, D: s.D, printer: s.printer,
+  };
 }
 
 // ---------- print-plate packing ----------
@@ -6400,7 +6489,7 @@ const DEFAULTS = {
 };
 
 if (typeof module !== 'undefined') {
-  module.exports = { computeLayout, gridCells, halfStrips, edgeStrips, EDGE_MIN, pieceConnectors, keysMeet, jointsThatFit, buildPiece, buildTestTile, buildFitSample, jointKind, keyOutline, buildKey, puzzleShape, keyHalf, hclipPrm, snapTopClip, snapTopParts, snapTopPrm, keySiteOps, topPocketCup, snapTopPocket, build3mfXML, packPlates, optimizeForPlates, transformPolys, stlBinary, checkManifold, openEdges, DEFAULTS, csgSubtract, csgUnion, extrudePoly, socketCutter, polysToTriangles, layFinished,
+  module.exports = { computeLayout, gridCells, halfStrips, edgeStrips, EDGE_MIN, pieceConnectors, keysMeet, jointsThatFit, buildPiece, buildTestTile, buildFitSample, jointKind, keyOutline, buildKey, puzzleShape, keyHalf, hclipPrm, snapTopClip, snapTopParts, snapTopPrm, keySiteOps, topPocketCup, snapTopPocket, build3mfXML, packPlates, optimizeForPlates, transformPolys, stlBinary, checkManifold, openEdges, DEFAULTS, csgSubtract, csgUnion, extrudePoly, socketCutter, polysToTriangles, layFinished, readSlicerSettings, slicerPlateOrigin, modelSettingsXML, build3mfProject, SLICER_MAX_PLATES,
     platePad, cornerBosses, mountLimits, MOUNT_BORE, pieceColumn, compositions, PLATE_RANGES, PLATE_MAX_CELLS, PLATE_MAX_PIECES, MOUNT_SKIN,
     connClrCeiling, fitClearances, PRINT_LAYER,
     // shared mesh primitives — also used by the bins tool
