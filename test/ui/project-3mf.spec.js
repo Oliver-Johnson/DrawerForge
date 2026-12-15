@@ -1,4 +1,4 @@
-/* The "Bambu Studio / OrcaSlicer project" row: every plate in one 3MF, written around
+/* The "OrcaSlicer project" row: every plate in one 3MF, written around
  * the printer settings of a 3MF the user saved in the slicer.
  *
  * The slicers list a project's plates only when the file carries their own
@@ -31,16 +31,21 @@ async function savedProject(settingsText) {
 const upload = (name, buffer) => ({ name, mimeType: 'application/octet-stream', buffer });
 
 /* Press the row's button, hand the picker a file, and report what the page did: the
-   download if there was one, or nothing within a moment. */
+   download if there was one, or nothing within a moment. The picker's input must be inside
+   the open dialog (the rest of the page is inert), and focus must be back on the row's
+   button once the page has answered. */
 async function choose(page, file) {
   const btn = page.locator('#exFiles [data-ex="project"]');
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), btn.click()]);
+  expect(await chooser.element().evaluate((el) => !!el.closest('dialog[open]')), 'the file input is in the dialog').toBe(true);
   const got = Promise.race([
     page.waitForEvent('download').then((d) => d),
     new Promise((r) => setTimeout(() => r(null), 2500)),
   ]);
   await chooser.setFiles(file);
-  return got;
+  const r = await got;
+  await expect(page.locator('#exFiles [data-ex="project"]')).toBeFocused();
+  return r;
 }
 async function readProject(dl) {
   const zip = await JSZip.loadAsync(fs.readFileSync(await dl.path()));
@@ -88,13 +93,14 @@ function problems(files, settingsText, nPlates, W, D) {
   return bad;
 }
 
+const MSG = (page) => page.locator('#exProjectMsg');
 const MK4 = 'w=300&d=250&pr=prusa-mk4&bw=250&bd=210&bh=220';
 
 test.describe('baseplates: the project row', () => {
   test.beforeEach(async ({ page }) => {
     await H.forgetSaved(page);
     await page.goto(H.PLATES_URL + '#' + MK4);
-    await page.waitForFunction('printPlan && layout && Object.keys(builds).length === layout.pieces.length',
+    await page.waitForFunction(() => printPlan && layout && Object.keys(builds).length === layout.pieces.length,
                                null, { timeout: 60_000 });
   });
 
@@ -104,7 +110,14 @@ test.describe('baseplates: the project row', () => {
     await page.locator('#openExport').click();
     const btn = page.locator('#exFiles [data-ex="project"]');
     await expect(btn).toBeVisible();
-    await expect(btn).toHaveAccessibleName(/Choose a saved 3MF/);
+    await expect(btn).toHaveAccessibleName(/^Choose settings….*OrcaSlicer/);
+    await expect(page.locator('#exFiles .exrow:has([data-ex="project"])')).toContainText('OrcaSlicer project');
+    // the fixed hint says who reads the plates, and is not a status; the live region exists, empty
+    await expect(page.locator('#exFiles .hint')).toContainText('Only OrcaSlicer reads the plates');
+    await expect(page.locator('#exFiles .hint')).toContainText('Bambu Studio and other slicers load the parts only');
+    await expect(page.locator('#exFiles [role="status"]')).toHaveCount(0);
+    await expect(MSG(page)).toHaveAttribute('role', 'status');
+    await expect(MSG(page)).toHaveText('');
     await expect(page.locator('#exFiles .exrow:has([data-ex="project"])')).toContainText(`${n} plates in one file`);
     // the ZIP stays the recommended row
     await expect(page.locator('#exFiles .exrow').filter({ hasText: 'Every plate — recommended' })).toBeVisible();
@@ -118,37 +131,76 @@ test.describe('baseplates: the project row', () => {
     expect(dl, 'a download').not.toBeNull();
     expect(dl.suggestedFilename()).toBe(`drawerforge-plates-x${nPlates}.3mf`);
     expect(problems(await readProject(dl), text, nPlates, 256, 256)).toEqual([]);
-    await expect(page.locator('#exFiles')).toContainText('Used mine.3mf');
-    await expect(page.locator('#exFiles')).toContainText('Fixture 0.4 nozzle');
+    await expect(MSG(page)).toContainText('Used mine.3mf');
+    await expect(MSG(page)).toContainText('Fixture 0.4 nozzle');
   });
 
   test('a file with no settings is refused with the way to make one, and nothing downloads', async ({ page }) => {
     await page.locator('#openExport').click();
     const dl = await choose(page, upload('plain.3mf', await savedProject(null)));
     expect(dl).toBeNull();
-    await expect(page.locator('#exFiles')).toContainText(/no printer settings/);
-    await expect(page.locator('#exFiles')).toContainText(/save the empty project as a 3MF/);
+    await expect(MSG(page)).toContainText(/no printer settings/);
+    await expect(MSG(page)).toContainText(/save the empty project as a 3MF/);
+    await expect(MSG(page)).toContainText(/OrcaSlicer would not read its plates/);
   });
 
   test('a file that is not a 3MF is refused the same way', async ({ page }) => {
     await page.locator('#openExport').click();
     const dl = await choose(page, upload('notes.3mf', Buffer.from('hello')));
     expect(dl).toBeNull();
-    await expect(page.locator('#exFiles')).toContainText(/no printer settings/);
+    await expect(MSG(page)).toContainText(/no printer settings/);
   });
 
   test('a plate smaller than the planned bed is refused, with its size', async ({ page }) => {
     await page.locator('#openExport').click();
     const dl = await choose(page, upload('small.3mf', await savedProject(SETTINGS(180, 180))));
     expect(dl).toBeNull();
-    await expect(page.locator('#exFiles')).toContainText(/180 × 180 mm, smaller than the 250 × 210 mm bed/);
+    await expect(MSG(page)).toContainText(/180 × 180 mm, smaller than the 250 × 210 mm bed/);
   });
 
   test('settings that cannot be read are refused', async ({ page }) => {
     await page.locator('#openExport').click();
     const dl = await choose(page, upload('odd.3mf', await savedProject('printer = x')));
     expect(dl).toBeNull();
-    await expect(page.locator('#exFiles')).toContainText(/could not be read/);
+    await expect(MSG(page)).toContainText(/could not be read/);
+  });
+
+  test('a file with a damaged settings entry is refused with a reason', async ({ page }) => {
+    // a zip that opens but whose settings entry will not inflate ("uncompressed data size mismatch")
+    const z = new JSZip();
+    z.file('Metadata/project_settings.config', '{"a":1}'.repeat(300));
+    const b = Buffer.from(await z.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }));
+    const h = b.indexOf(Buffer.from('Metadata/project_settings.config')) - 30;     // its local header
+    const at = h + 30 + b.readUInt16LE(h + 26) + b.readUInt16LE(h + 28);          // the deflated bytes
+    for (let i = at; i < at + 3; i++) b[i] = 0xff;
+    await page.locator('#openExport').click();
+    const dl = await choose(page, upload('bad.3mf', b));
+    expect(dl).toBeNull();
+    await expect(MSG(page)).toContainText(/could not be unpacked/);
+  });
+
+  test('settings that inflate past 8 MB are refused before they are read', async ({ page }) => {
+    const z = new JSZip();
+    z.file('Metadata/project_settings.config', ' '.repeat(9 * 1048576), { compression: 'DEFLATE' });
+    const b = Buffer.from(await z.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }));
+    expect(b.length).toBeLessThan(100_000);
+    await page.locator('#openExport').click();
+    const dl = await choose(page, upload('huge.3mf', b));
+    expect(dl).toBeNull();
+    await expect(MSG(page)).toContainText(/over 8 MB/);
+  });
+
+  test('a chosen file over 256 MB is refused before it is opened', async ({ page }) => {
+    const r = await page.evaluate(() => DF.projectFromFile({ size: 300 * 1048576, name: 'x.3mf' }, [], 250, 210));
+    expect(r.error).toMatch(/over 256 MB/);
+  });
+
+  test('the result is said once into the live region, and a new plan clears it', async ({ page }) => {
+    await page.locator('#openExport').click();
+    await choose(page, upload('plain.3mf', await savedProject(null)));
+    await expect(MSG(page)).toContainText(/no printer settings/);
+    await page.evaluate(() => computePrintPlan());
+    await expect(MSG(page)).toHaveText('');
   });
 
   test('more than 36 plates is refused before a file is asked for', async ({ page }) => {
@@ -161,7 +213,7 @@ test.describe('baseplates: the project row', () => {
     let asked = false;
     page.on('filechooser', () => { asked = true; });
     await page.locator('#exFiles [data-ex="project"]').click();
-    await expect(page.locator('#exFiles')).toContainText(/at most 36 plates/);
+    await expect(MSG(page)).toContainText(/at most 36 plates/);
     expect(asked).toBe(false);
   });
 
@@ -176,7 +228,7 @@ test.describe('baseplates: the project row', () => {
 test('it is not offered with one plate', async ({ page }) => {
   await H.forgetSaved(page);
   await page.goto(H.PLATES_URL + '#w=200&d=200&bw=256&bd=256');
-  await page.waitForFunction('printPlan && layout && Object.keys(builds).length === layout.pieces.length',
+  await page.waitForFunction(() => printPlan && layout && Object.keys(builds).length === layout.pieces.length,
                              null, { timeout: 60_000 });
   expect(await page.evaluate(() => printPlan.plates.length)).toBe(1);
   await page.locator('#openExport').click();
@@ -211,15 +263,15 @@ test.describe('bins: the project row', () => {
     await page.locator('#openExport').click();
     const btn = page.locator('#exFiles [data-ex="project"]');
     await expect(btn).toBeVisible();
-    await expect(btn).toHaveAccessibleName(/Choose a saved 3MF/);
+    await expect(btn).toHaveAccessibleName(/^Choose settings….*OrcaSlicer/);
 
     const text = SETTINGS(256, 256);
     const small = await choose(page, upload('small.3mf', await savedProject(SETTINGS(100, 100))));
     expect(small).toBeNull();
-    await expect(page.locator('#exFiles')).toContainText(/smaller than the 120 × 250 mm bed/);
+    await expect(MSG(page)).toContainText(/smaller than the 120 × 250 mm bed/);
     const none = await choose(page, upload('plain.3mf', await savedProject(null)));
     expect(none).toBeNull();
-    await expect(page.locator('#exFiles')).toContainText(/no printer settings/);
+    await expect(MSG(page)).toContainText(/no printer settings/);
 
     const dl = await choose(page, upload('mine.3mf', await savedProject(text)));
     expect(dl).not.toBeNull();

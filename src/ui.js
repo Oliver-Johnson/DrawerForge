@@ -1655,6 +1655,7 @@ $('explode').addEventListener('change', () => {
 // ---------- print plan ----------
 let printPlan = null;
 function computePrintPlan() {
+  DF.say($('exProjectMsg'), '');   // a result about the old plan
   if (!layout || Object.keys(builds).length < layout.pieces.length) { printPlan = null; renderPrintPlan(); return; }
   /* Never below zero. A negative spacing packed parts into each other, and a negative
      stack gap sank the upper piece into the one under it, so the 3MF printed them as
@@ -1818,29 +1819,30 @@ async function downloadAllPlates() {
   for (let i = 0; i < n; i++) zip.file(`plate-${i+1}.3mf`, await plate3mfBytes(i));
   saveBlobAsync(await zip.generateAsync({ type: 'blob', ...ZIP_DEFLATE }), `print-plates-x${n}.zip`);
 }
-/* One 3MF holding every plate, for Bambu Studio and OrcaSlicer. They only list the plates
-   of a project that also carries the slicer's own printer settings, so the user gives us
-   a 3MF they saved there and we write the plates around its settings (core.js,
-   build3mfProject). `projectNote` is what the last try said, kept so the dialog still
-   shows it after it redraws. */
-let projectNote = null;
+/* One 3MF holding every plate, for OrcaSlicer. It only lists the plates of a project that
+   also carries the slicer's own printer settings, so the user gives us a 3MF they saved
+   there and we write the plates around its settings (core.js, build3mfProject). Bambu
+   Studio ignores those settings in a file it did not write, so it is not offered this.
+   The result goes in #exProjectMsg, a live region that is on the page and empty before
+   it is filled; focus goes back to the row's button after every try. */
+function projectRowFocus() {
+  const b = $('exFiles').querySelector('[data-ex="project"]');
+  if (b) b.focus();
+}
 async function downloadProject() {
   if (!printPlan || printPlan.plates.length < 2) return;
   const n = printPlan.plates.length;
   if (n > SLICER_MAX_PLATES) {
-    projectNote = { text: DF.projectRefusal({ refused: 'too-many' }), cls: 'amber' };
-    return renderExportFiles();
+    renderExportFiles(); projectRowFocus();
+    return DF.say($('exProjectMsg'), DF.projectRefusal({ refused: 'too-many' }), 'amber');
   }
   const file = await DF.pickFile('.3mf,model/3mf');
   if (!file) return;
   const plates = printPlan.plates.map((_, i) => platePolysAndItems(i));
   const r = await DF.projectFromFile(file, plates, state.bedW, state.bedD);
-  if (r.error) projectNote = { text: r.error, cls: 'amber' };
-  else {
-    projectNote = { text: r.used };
-    saveBlobAsync(r.blob, `drawerforge-plates-x${n}.3mf`);
-  }
-  renderExportFiles();
+  if (!r.error) saveBlobAsync(r.blob, `drawerforge-plates-x${n}.3mf`);
+  renderExportFiles(); projectRowFocus();
+  DF.say($('exProjectMsg'), r.error || r.used, r.error ? 'amber' : '');
 }
 $('plateGap').addEventListener('input', computePrintPlan);
 $('stackToggle').addEventListener('change', computePrintPlan);
@@ -2431,13 +2433,12 @@ function renderExportFiles() {
           'Download', downloadAllPlates,
           { 'data-ex': 'allplates', 'aria-label': 'Download every print plate (3MF)' });
     if (n > 1) {
-      exRow('Bambu Studio / OrcaSlicer project',
-            `${n} plates in one file · uses the printer, filament and process from a 3MF you saved in that slicer`,
+      exRow('OrcaSlicer project',
+            `${n} plates in one file · uses the printer, filament and process from a 3MF you saved in OrcaSlicer`,
             'Choose settings…', downloadProject,
-            { 'data-ex': 'project', 'aria-label': 'Choose a saved 3MF for its settings, then download every plate as one project' });
-      DF.note($('exFiles'), 'Only Bambu Studio and OrcaSlicer read the plates in this file; other slicers show every ' +
-              'part on one bed, spread out. Use Every plate for those. The file you choose is read in your browser and never uploaded.');
-      if (projectNote) DF.note($('exFiles'), projectNote.text, projectNote.cls);
+            { 'data-ex': 'project', 'aria-label': 'Choose settings…: a 3MF saved in OrcaSlicer, then download every plate as one project' });
+      DF.hint($('exFiles'), 'Only OrcaSlicer reads the plates in this file. Bambu Studio and other slicers load the parts only, ' +
+              'all on one bed, so use Every plate for those. The file you choose is read in your browser and never uploaded.');
     }
     /* Per-plate downloads. The combined export already builds each plate on its own
        before zipping them, so one plate at a time is the same call with the zip left
@@ -2502,6 +2503,7 @@ function updateExportTail() {
   syncExportDialog();
 }
 function openExportDialog() {
+  DF.say($('exProjectMsg'), '');
   renderExportSummary();
   renderExportFiles();
   const dlg = $('exportDlg');

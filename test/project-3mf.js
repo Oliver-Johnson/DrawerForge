@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-/* The one-file multi-plate 3MF for Bambu Studio and OrcaSlicer, headless.
+/* The one-file multi-plate 3MF for OrcaSlicer, headless.
  *
- * Both slicers list the plates of a 3MF only if it also holds the slicer's own
- * Metadata/project_settings.config, and they decide which plate a part is on by where it
+ * OrcaSlicer lists the plates of a 3MF only if it also holds the slicer's own
+ * Metadata/project_settings.config (Bambu Studio reads that entry only when the model's
+ * Application starts with "BambuStudio-", so it does not read these plates), and they decide which plate a part is on by where it
  * sits. So the writer takes the user's saved settings, lays plate k out on the slicer's
  * grid (a fifth of a plate between neighbours, ceil(sqrt n) columns), and keeps the
  * settings byte for byte. This builds a project from real parts, zips and unzips it as
@@ -88,6 +89,11 @@ async function roundTrip(r) {
     ['5 plates, 256 bed from 0,0', 5, AREA_256, 256, 256, 0, 0],
     ['2 plates, bed centred on the origin', 2, AREA_CENTRED, 350, 350, -175, -175],
     ['10 plates, 4 columns', 10, AREA_256, 256, 256, 0, 0],
+    // a perfect square: ceil(sqrt 4) is 2 columns, not floor(sqrt 4) + 1 = 3; and 9 is 3, not 4
+    ['4 plates, a perfect square: 2 columns', 4, AREA_256, 256, 256, 0, 0],
+    ['9 plates, a perfect square: 3 columns', 9, AREA_256, 256, 256, 0, 0],
+    // the slicer's plate width is a whole number (int), so the stride is 255 * 1.2, not 255.6 * 1.2
+    ['5 plates, a bed of 255.6 mm', 5, ['0x0', '255.6x0', '255.6x255.6', '0x255.6'], 255.6, 255.6, 0, 0],
   ]) {
     const text = settings(area);
     const r = build3mfProject(planPlates(n), PLAN_W, PLAN_D, text);
@@ -97,7 +103,7 @@ async function roundTrip(r) {
       JSON.stringify(Object.keys(files).sort()) === JSON.stringify(['3D/3dmodel.model', 'Metadata/model_settings.config',
         'Metadata/project_settings.config', '[Content_Types].xml', '_rels/.rels']), Object.keys(files).join(','));
     check(`${label}: settings carried over byte for byte`, files['Metadata/project_settings.config'] === text);
-    check(`${label}: not claimed to be a slicer's own file`,
+    check(`${label}: not claimed to be a slicer's own file (so Bambu Studio will not read it)`,
       /<metadata name="Application">DrawerForge<\/metadata>/.test(files['3D/3dmodel.model']) &&
       !/BambuStudio/.test(files['3D/3dmodel.model']));
     check(`${label}: .config is declared in the package`, /Extension="config"/.test(files['[Content_Types].xml']));
@@ -113,11 +119,13 @@ async function roundTrip(r) {
     const flat = onPlate.flat();
     check(`${label}: every object on exactly one plate`, flat.length === new Set(flat).size &&
       flat.length === objIds.size && flat.every((i) => objIds.has(i)));
-    // the rule, written out here: plate k starts at col * W * 1.2, -row * D * 1.2
+    /* the rule, written out here: plate k starts at col * int(W) * 1.2, -row * int(D) * 1.2
+       (PartPlateList::reset_size takes int width and depth) */
     const cols = Math.ceil(Math.sqrt(n));
+    const SW = Math.floor(W), SD = Math.floor(D);
     let inside = true, detail = '';
     onPlate.forEach((ids, k) => {
-      const ox = (k % cols) * W * 1.2, oy = -Math.floor(k / cols) * D * 1.2;
+      const ox = (k % cols) * SW * 1.2, oy = -Math.floor(k / cols) * SD * 1.2;
       for (const id of ids) {
         const b = boxes.find((q) => q.id === id);
         const eps = 0.01;
@@ -127,11 +135,21 @@ async function roundTrip(r) {
       }
     });
     check(`${label}: every part inside its own plate's area`, inside, detail);
-    // and it is where the plan put it, centred on the slicer's plate
-    const k = n - 1, cx = (W - PLAN_W) / 2, cy = (D - PLAN_D) / 2;
-    const ox = (k % cols) * W * 1.2 + minX + cx, oy = -Math.floor(k / cols) * D * 1.2 + minY + cy;
+    // plate k holds its own parts, A<k>, B<k>... and C<k>, and no others
+    check(`${label}: each plate holds its own parts`, onPlate.every((ids, k) => {
+      const names = ids.map((id) => boxes.find((q) => q.id === id).name.replace(/&.*$/, ''));
+      return names.length === 3 && ['A', 'B', 'C'].every((c) => names.includes(`${c}${k}`));
+    }), JSON.stringify(onPlate.map((ids) => ids.map((id) => boxes.find((q) => q.id === id).name))));
+    // and it is where the plan put it, on every plate, centred on the slicer's plate
+    const cx = (W - PLAN_W) / 2, cy = (D - PLAN_D) / 2;
+    const at = (kk) => ({ ox: (kk % cols) * SW * 1.2 + minX + cx, oy: -Math.floor(kk / cols) * SD * 1.2 + minY + cy });
+    const k = n - 1, { ox, oy } = at(k);
     const a = boxes.find((q) => q.id === onPlate[k][0]), b = boxes.find((q) => q.id === onPlate[k][1]);
-    check(`${label}: a plain part sits where the plan put it`,
+    check(`${label}: every plate's plain part sits where the plan put it`, onPlate.every((ids, kk) => {
+      const q = boxes.find((z) => z.id === ids[0]), o = at(kk);
+      return Math.abs(q.x0 - (o.ox + 5)) < 0.01 && Math.abs(q.y0 - (o.oy + 7)) < 0.01;
+    }));
+    check(`${label}: the last plate's plain part is exact`,
       Math.abs(a.x0 - (ox + 5)) < 0.01 && Math.abs(a.y0 - (oy + 7)) < 0.01 && Math.abs(a.x1 - (ox + 105)) < 0.01);
     check(`${label}: a turned part sits where the plan put it`,
       Math.abs(b.x0 - (ox + 120)) < 0.01 && Math.abs(b.x1 - (ox + 160)) < 0.01 && Math.abs(b.y1 - (oy + 180)) < 0.01,

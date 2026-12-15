@@ -5973,14 +5973,17 @@ function build3mfXML(items, opts) {
 }
 
 // ---------- one 3MF project holding every plate (Bambu Studio / OrcaSlicer) ----------
-/* Bambu Studio and OrcaSlicer build their plate list from a 3MF only when it also holds
+/* OrcaSlicer builds its plate list from a 3MF only when it also holds
    Metadata/project_settings.config, which is the slicer's whole printer, filament and
    process setup. DrawerForge cannot invent that, so the project is written around one the
    user saved in the slicer: this reads it, lays the plates out the way the slicer will,
-   and writes the settings back untouched. Which plate a part lands on is decided by where
+   and writes the settings back untouched. Bambu Studio is NOT served by this file: it
+   reads that settings entry only when the model's Application metadata starts with
+   "BambuStudio-" (bbs_3mf.cpp), which this file, written by DrawerForge, does not claim,
+   so it loads the parts onto one plate. Which plate a part lands on is decided by where
    it sits, so the geometry is what matters; model_settings.config lists the plates for
    completeness. The 1.2 stride, the column count and the 36-plate cap are the slicers'
-   own (PartPlate.cpp / PartPlate.hpp in both). */
+   own (PartPlate.cpp / PartPlate.hpp, the same in OrcaSlicer). */
 const SLICER_MAX_PLATES = 36;
 /* The settings file is JSON. Returns {ok:true, W, D, minX, minY, printer} or
    {ok:false, why}. printable_area is a list of "XxY" corners; filament_colour must be
@@ -5989,6 +5992,8 @@ function readSlicerSettings(text) {
   let j;
   try { j = JSON.parse(text); } catch (e) { return { ok: false, why: 'not-json' }; }
   if (!j || typeof j !== 'object' || Array.isArray(j)) return { ok: false, why: 'not-json' };
+  // a real bed has four to a few dozen corners; a huge list would only choke Math.min(...)
+  if (Array.isArray(j.printable_area) && j.printable_area.length > 10000) return { ok: false, why: 'no-bed' };
   const pts = (Array.isArray(j.printable_area) ? j.printable_area : []).map((s) => String(s).split('x').map(Number));
   if (pts.length < 3 || pts.some((q) => q.length !== 2 || !q.every(Number.isFinite)))
     return { ok: false, why: 'no-bed' };
@@ -6011,7 +6016,7 @@ function modelSettingsXML(items, plateSizes) {
   items.forEach((it, i) => {
     const nm = xmlAttr(it.name);
     out += ` <object id="${i + 1}">\n  <metadata key="name" value="${nm}"/>\n  <metadata key="extruder" value="1"/>\n` +
-      `  <part id="1" subtype="normal_part">\n   <metadata key="name" value="${nm}"/>\n` +
+      `  <part id="${i + 1}" subtype="normal_part">\n   <metadata key="name" value="${nm}"/>\n` +
       `   <metadata key="matrix" value="${ident}"/>\n  </part>\n </object>\n`;
   });
   let id = 0;
