@@ -2436,8 +2436,8 @@ function renderExportFiles() {
       exRow('OrcaSlicer project',
             `${n} plates in one file · uses the printer, filament and process from a 3MF you saved in OrcaSlicer`,
             'Choose settings…', downloadProject,
-            { 'data-ex': 'project', 'aria-label': 'Choose settings…: a 3MF saved in OrcaSlicer, then download every plate as one project' });
-      DF.hint($('exFiles'), 'Only OrcaSlicer reads the plates in this file. Bambu Studio and other slicers load the parts only, ' +
+            { 'data-ex': 'project', 'aria-label': 'Choose settings…: a 3MF saved in OrcaSlicer, then download every plate as one project (3MF)' });
+      DF.listHint($('exFiles'), 'Only OrcaSlicer reads the plates in this file. Bambu Studio and other slicers load the parts only, ' +
               'all on one bed, so use Every plate for those. The file you choose is read in your browser and never uploaded.');
     }
     /* Per-plate downloads. The combined export already builds each plate on its own

@@ -7,7 +7,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-XBVVDcLjE+fD839jCEevRSFuLq8jY/Nn9XE6B2JgzvU=' 'sha256-Lj9EsNllwipoTtQnXgjpejol7a+I8sf9mUuleEQDDM8=' 'sha256-EWN4V5DgtJDO1Cpshfn+8sOYjChDu3B5H+yVhOvfJwE=' 'sha256-uhAZKxM5pwgFUV8axriG0Z5kBzL87PPZvyS8d+EtiNM=' 'sha256-R3ZqJ10c87rvRz5Scq24ZAejv3ItUUfJ+k3HqUC1iEo=' 'sha256-Vvs3dIipmB1Ngo/THuReJzVBFimaAgl6OStqM+8gcwQ=' 'sha256-IuPD65fkGNqsxfeV6OlpzUSiReBXOK1kxizcBUuqqOU=' 'sha256-S1qyHLvGSZ4KONBfF0Y3WIoMmB2C2YcVJ4gPkQJ2KSg=' 'sha256-uCDBV834MlmUN3+AAjavP6pqXxft2NNrwtDs9BqAHxw=' 'sha256-aqnEv/EXt4B8ebZmgaDSqxLkPuToR3HSrXvTOK/bVDs=' 'sha256-ovUUh/m38wcP5prvm4QeDTfixsr9r+VfOWnRK7mUeJc='; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-XBVVDcLjE+fD839jCEevRSFuLq8jY/Nn9XE6B2JgzvU=' 'sha256-NX1pFiDgTndywgzOvbeK6/6jYBLiFVwhSwKZPs0KCNg=' 'sha256-JmAt6f7LEl00/B6oAibomKTAvCsbGgBvRhatkokbn8Y=' 'sha256-uhAZKxM5pwgFUV8axriG0Z5kBzL87PPZvyS8d+EtiNM=' 'sha256-R3ZqJ10c87rvRz5Scq24ZAejv3ItUUfJ+k3HqUC1iEo=' 'sha256-Vvs3dIipmB1Ngo/THuReJzVBFimaAgl6OStqM+8gcwQ=' 'sha256-IuPD65fkGNqsxfeV6OlpzUSiReBXOK1kxizcBUuqqOU=' 'sha256-S1qyHLvGSZ4KONBfF0Y3WIoMmB2C2YcVJ4gPkQJ2KSg=' 'sha256-uCDBV834MlmUN3+AAjavP6pqXxft2NNrwtDs9BqAHxw=' 'sha256-CrQ/3aENhVNHHSk2D98BuVwaya1wDJQmZRF3RSqaIdk=' 'sha256-ovUUh/m38wcP5prvm4QeDTfixsr9r+VfOWnRK7mUeJc='; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gridfinity Bin Generator and Drawer Planner — Drawerforge</title>
 <meta name="description" content="Free Gridfinity bin generator. Lay bins out across a whole drawer, stack them in layers, set dividers, scoops, label shelves and open fronts, then export STL and pre-arranged 3MF print plates.">
@@ -7819,7 +7819,7 @@ function build3mfXML(items, opts) {
   return { model, contentTypes, rels };
 }
 
-// ---------- one 3MF project holding every plate (Bambu Studio / OrcaSlicer) ----------
+// ---------- one 3MF project holding every plate (OrcaSlicer) ----------
 /* OrcaSlicer builds its plate list from a 3MF only when it also holds
    Metadata/project_settings.config, which is the slicer's whole printer, filament and
    process setup. DrawerForge cannot invent that, so the project is written around one the
@@ -7829,8 +7829,8 @@ function build3mfXML(items, opts) {
    "BambuStudio-" (bbs_3mf.cpp), which this file, written by DrawerForge, does not claim,
    so it loads the parts onto one plate. Which plate a part lands on is decided by where
    it sits, so the geometry is what matters; model_settings.config lists the plates for
-   completeness. The 1.2 stride, the column count and the 36-plate cap are the slicers'
-   own (PartPlate.cpp / PartPlate.hpp, the same in OrcaSlicer). */
+   completeness. The 1.2 stride, the column count and the 36-plate cap are OrcaSlicer's
+   own (PartPlate.cpp / PartPlate.hpp). */
 const SLICER_MAX_PLATES = 36;
 /* The settings file is JSON. Returns {ok:true, W, D, minX, minY, printer} or
    {ok:false, why}. printable_area is a list of "XxY" corners; filament_colour must be
@@ -8290,7 +8290,7 @@ const DF = {
   },
 
   /* A fixed line of explanation under the rows. Plain text: it is not a status. */
-  hint(list, text) {
+  listHint(list, text) {
     const d = document.createElement('div');
     d.className = 'hint';
     d.textContent = text;
@@ -8303,10 +8303,11 @@ const DF = {
      the clearing, so the same message twice is heard twice. `cls` is 'amber' for a
      refusal. */
   say(el, text, cls) {
+    clearTimeout(el._sayTimer);
     el.textContent = '';
     el.className = 'hint';
     if (!text) return;
-    setTimeout(() => { el.textContent = text; if (cls) el.classList.add(cls); }, 60);
+    el._sayTimer = setTimeout(() => { el.textContent = text; if (cls) el.classList.add(cls); }, 60);
   },
 
   /* Ask for one file and hand back it, or null when none is chosen. The input is made
@@ -8336,11 +8337,12 @@ const DF = {
     });
   },
 
-  /* The text of Metadata/project_settings.config in a 3MF the user saved from OrcaSlicer
-     (or Bambu Studio), as {text}, or {refused} saying why not. Read here, in the browser;
+  /* The text of Metadata/project_settings.config in a 3MF the user saved from OrcaSlicer,
+     as {text}, or {refused} saying why not. Read here, in the browser;
      nothing is sent anywhere. Real files are a few hundred KB, with settings of 50-150 KB,
-     so a file over 256 MB or settings over 8 MB are refused before anything is inflated:
-     the zip's declared size is checked first, and the bytes actually read are capped too. */
+     so a file over 256 MB or settings over 8 MB are refused. The zip's declared size is
+     checked first, before anything is inflated; but a zip can understate its size, so the
+     entry is then read as a stream and stopped as soon as 8 MB have come out. */
   async projectSettingsText(file) {
     const MAX_FILE = 256 * 1048576, MAX_SETTINGS = 8 * 1048576;
     if (file.size > MAX_FILE) return { refused: 'file-too-big' };
@@ -8351,8 +8353,23 @@ const DF = {
     const declared = entry._data && entry._data.uncompressedSize;
     if (declared > MAX_SETTINGS) return { refused: 'settings-too-big' };
     try {
-      const bytes = await entry.async('uint8array');
-      if (bytes.length > MAX_SETTINGS) return { refused: 'settings-too-big' };
+      const bytes = await new Promise((resolve, reject) => {
+        const parts = []; let n = 0, done = false;
+        const s = entry.internalStream('uint8array');
+        s.on('data', (c) => {
+          if (done) return;
+          n += c.length;
+          if (n > MAX_SETTINGS) { done = true; s.pause(); resolve(null); } else parts.push(c);
+        }).on('error', (e) => { if (!done) { done = true; reject(e); } })
+          .on('end', () => {
+            if (done) return;
+            done = true;
+            const out = new Uint8Array(n); let o = 0;
+            for (const c of parts) { out.set(c, o); o += c.length; }
+            resolve(out);
+          }).resume();
+      });
+      if (!bytes) return { refused: 'settings-too-big' };
       return { text: new TextDecoder('utf-8').decode(bytes) };
     } catch (e) { return { refused: 'unreadable' }; }
   },
@@ -8383,7 +8400,7 @@ const DF = {
       case 'no-bed':
       case 'no-filament':
         return "That file's printer settings could not be read (" +
-          { 'not-json': 'not in the form these slicers write', 'no-bed': 'no bed shape',
+          { 'not-json': 'not in the form OrcaSlicer writes', 'no-bed': 'no bed shape',
             'no-filament': 'no filament list' }[r.refused] + '). ' + save;
       default: return 'That file could not be used.';
     }
@@ -20965,8 +20982,8 @@ function renderExport() {
       exRow('OrcaSlicer project',
             `${good.length} plates in one file · uses the printer, filament and process from a 3MF you saved in OrcaSlicer`,
             'Choose settings…', downloadProject, { 'data-ex': 'project',
-              'aria-label': 'Choose settings…: a 3MF saved in OrcaSlicer, then download every plate as one project' });
-      DF.hint($('exFiles'), 'Only OrcaSlicer reads the plates in this file. Bambu Studio and other slicers load the parts only, ' +
+              'aria-label': 'Choose settings…: a 3MF saved in OrcaSlicer, then download every plate as one project (3MF)' });
+      DF.listHint($('exFiles'), 'Only OrcaSlicer reads the plates in this file. Bambu Studio and other slicers load the parts only, ' +
               'all on one bed, so use Every plate for those. The file you choose is read in your browser and never uploaded.');
     }
     /* Per-plate downloads. The combined export already builds each plate on its own

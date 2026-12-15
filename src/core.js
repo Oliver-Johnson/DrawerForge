@@ -6086,7 +6086,7 @@ function build3mfXML(items, opts) {
   return { model, contentTypes, rels };
 }
 
-// ---------- one 3MF project holding every plate (Bambu Studio / OrcaSlicer) ----------
+// ---------- one 3MF project holding every plate (OrcaSlicer) ----------
 /* OrcaSlicer builds its plate list from a 3MF only when it also holds
    Metadata/project_settings.config, which is the slicer's whole printer, filament and
    process setup. DrawerForge cannot invent that, so the project is written around one the
@@ -6096,8 +6096,8 @@ function build3mfXML(items, opts) {
    "BambuStudio-" (bbs_3mf.cpp), which this file, written by DrawerForge, does not claim,
    so it loads the parts onto one plate. Which plate a part lands on is decided by where
    it sits, so the geometry is what matters; model_settings.config lists the plates for
-   completeness. The 1.2 stride, the column count and the 36-plate cap are the slicers'
-   own (PartPlate.cpp / PartPlate.hpp, the same in OrcaSlicer). */
+   completeness. The 1.2 stride, the column count and the 36-plate cap are OrcaSlicer's
+   own (PartPlate.cpp / PartPlate.hpp). */
 const SLICER_MAX_PLATES = 36;
 /* The settings file is JSON. Returns {ok:true, W, D, minX, minY, printer} or
    {ok:false, why}. printable_area is a list of "XxY" corners; filament_colour must be

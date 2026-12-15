@@ -3,14 +3,14 @@
  *
  * OrcaSlicer lists the plates of a 3MF only if it also holds the slicer's own
  * Metadata/project_settings.config (Bambu Studio reads that entry only when the model's
- * Application starts with "BambuStudio-", so it does not read these plates), and they decide which plate a part is on by where it
+ * Application starts with "BambuStudio-", so it does not read these plates), and it decides which plate a part is on by where it
  * sits. So the writer takes the user's saved settings, lays plate k out on the slicer's
  * grid (a fifth of a plate between neighbours, ceil(sqrt n) columns), and keeps the
  * settings byte for byte. This builds a project from real parts, zips and unzips it as
  * the page does, reads every part back through the transform the file gives it, and holds
  * each to its own plate's rectangle, worked out here from the rule rather than by calling
  * the writer's helper. It also holds the refusals: no settings, a plate smaller than the
- * bed the plan was packed for, more plates than the slicers have.
+ * bed the plan was packed for, more plates than OrcaSlicer has.
  *
  * Usage: node test/project-3mf.js
  */
@@ -115,6 +115,8 @@ async function roundTrip(r) {
     const boxes = partBoxes(files['3D/3dmodel.model']);
     check(`${label}: three parts a plate`, boxes.length === 3 * n);
     const objIds = new Set([...ms.matchAll(/<object id="(\d+)"/g)].map((m) => m[1]));
+    check(`${label}: object k holds part k`, objIds.size === 3 * n && [...ms.matchAll(/<object id="(\d+)">[\s\S]*?<part id="(\d+)"/g)]
+      .every((m) => m[1] === m[2]) && (ms.match(/<part id=/g) || []).length === objIds.size);
     const onPlate = plates.map((p) => [...p.matchAll(/key="object_id" value="(\d+)"/g)].map((m) => m[1]));
     const flat = onPlate.flat();
     check(`${label}: every object on exactly one plate`, flat.length === new Set(flat).size &&

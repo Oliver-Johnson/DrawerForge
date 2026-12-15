@@ -1,10 +1,10 @@
 /* The "OrcaSlicer project" row: every plate in one 3MF, written around
  * the printer settings of a 3MF the user saved in the slicer.
  *
- * The slicers list a project's plates only when the file carries their own
+ * OrcaSlicer lists a project's plates only when the file carries their own
  * project_settings.config, so the row asks for one, reads it in the browser, and refuses
  * with a reason when it cannot work: no settings in the file, a plate smaller than the
- * bed the plan was packed for, more plates than the slicers have. What is checked here
+ * bed the plan was packed for, more plates than OrcaSlicer has. What is checked here
  * is the file that comes out of the page: its parts, its plate list, the settings
  * carried over byte for byte, and each part inside the rectangle of the plate the
  * slicer will put it on (a plate starts at column * width * 1.2, row * depth * 1.2
@@ -20,7 +20,7 @@ const area = (w, d) => ['0x0', `${w}x0`, `${w}x${d}`, `0x${d}`];
 const SETTINGS = (w, d) => JSON.stringify({ printer_settings_id: 'Fixture 0.4 nozzle', printable_area: area(w, d),
   filament_colour: ['#FFFFFF'], layer_height: '0.2' }, null, 4);
 
-/* A 3MF as the slicers save one: the model, and the settings under Metadata. */
+/* A 3MF as OrcaSlicer saves one: the model, and the settings under Metadata. */
 async function savedProject(settingsText) {
   const z = new JSZip();
   z.file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>');
@@ -186,6 +186,19 @@ test.describe('baseplates: the project row', () => {
     expect(b.length).toBeLessThan(100_000);
     await page.locator('#openExport').click();
     const dl = await choose(page, upload('huge.3mf', b));
+    expect(dl).toBeNull();
+    await expect(MSG(page)).toContainText(/over 8 MB/);
+  });
+
+  test('settings that understate their size are stopped at 8 MB, not inflated whole', async ({ page }) => {
+    const z = new JSZip();
+    z.file('Metadata/project_settings.config', ' '.repeat(40 * 1048576), { compression: 'DEFLATE' });
+    const b = Buffer.from(await z.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }));
+    const cd = b.lastIndexOf(Buffer.from([0x50, 0x4b, 1, 2]));        // the central directory record
+    expect(b.readUInt32LE(cd + 24)).toBe(40 * 1048576);
+    b.writeUInt32LE(100, cd + 24);                                     // ...now says 100 bytes
+    await page.locator('#openExport').click();
+    const dl = await choose(page, upload('liar.3mf', b));
     expect(dl).toBeNull();
     await expect(MSG(page)).toContainText(/over 8 MB/);
   });

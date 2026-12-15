@@ -106,7 +106,7 @@ const DF = {
   },
 
   /* A fixed line of explanation under the rows. Plain text: it is not a status. */
-  hint(list, text) {
+  listHint(list, text) {
     const d = document.createElement('div');
     d.className = 'hint';
     d.textContent = text;
@@ -119,10 +119,11 @@ const DF = {
      the clearing, so the same message twice is heard twice. `cls` is 'amber' for a
      refusal. */
   say(el, text, cls) {
+    clearTimeout(el._sayTimer);
     el.textContent = '';
     el.className = 'hint';
     if (!text) return;
-    setTimeout(() => { el.textContent = text; if (cls) el.classList.add(cls); }, 60);
+    el._sayTimer = setTimeout(() => { el.textContent = text; if (cls) el.classList.add(cls); }, 60);
   },
 
   /* Ask for one file and hand back it, or null when none is chosen. The input is made
@@ -152,11 +153,12 @@ const DF = {
     });
   },
 
-  /* The text of Metadata/project_settings.config in a 3MF the user saved from OrcaSlicer
-     (or Bambu Studio), as {text}, or {refused} saying why not. Read here, in the browser;
+  /* The text of Metadata/project_settings.config in a 3MF the user saved from OrcaSlicer,
+     as {text}, or {refused} saying why not. Read here, in the browser;
      nothing is sent anywhere. Real files are a few hundred KB, with settings of 50-150 KB,
-     so a file over 256 MB or settings over 8 MB are refused before anything is inflated:
-     the zip's declared size is checked first, and the bytes actually read are capped too. */
+     so a file over 256 MB or settings over 8 MB are refused. The zip's declared size is
+     checked first, before anything is inflated; but a zip can understate its size, so the
+     entry is then read as a stream and stopped as soon as 8 MB have come out. */
   async projectSettingsText(file) {
     const MAX_FILE = 256 * 1048576, MAX_SETTINGS = 8 * 1048576;
     if (file.size > MAX_FILE) return { refused: 'file-too-big' };
@@ -167,8 +169,23 @@ const DF = {
     const declared = entry._data && entry._data.uncompressedSize;
     if (declared > MAX_SETTINGS) return { refused: 'settings-too-big' };
     try {
-      const bytes = await entry.async('uint8array');
-      if (bytes.length > MAX_SETTINGS) return { refused: 'settings-too-big' };
+      const bytes = await new Promise((resolve, reject) => {
+        const parts = []; let n = 0, done = false;
+        const s = entry.internalStream('uint8array');
+        s.on('data', (c) => {
+          if (done) return;
+          n += c.length;
+          if (n > MAX_SETTINGS) { done = true; s.pause(); resolve(null); } else parts.push(c);
+        }).on('error', (e) => { if (!done) { done = true; reject(e); } })
+          .on('end', () => {
+            if (done) return;
+            done = true;
+            const out = new Uint8Array(n); let o = 0;
+            for (const c of parts) { out.set(c, o); o += c.length; }
+            resolve(out);
+          }).resume();
+      });
+      if (!bytes) return { refused: 'settings-too-big' };
       return { text: new TextDecoder('utf-8').decode(bytes) };
     } catch (e) { return { refused: 'unreadable' }; }
   },
@@ -199,7 +216,7 @@ const DF = {
       case 'no-bed':
       case 'no-filament':
         return "That file's printer settings could not be read (" +
-          { 'not-json': 'not in the form these slicers write', 'no-bed': 'no bed shape',
+          { 'not-json': 'not in the form OrcaSlicer writes', 'no-bed': 'no bed shape',
             'no-filament': 'no filament list' }[r.refused] + '). ' + save;
       default: return 'That file could not be used.';
     }
