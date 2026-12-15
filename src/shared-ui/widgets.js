@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later
  * Drawerforge — https://drawerforge.co.uk — Copyright (C) 2026 Oliver Johnson
  * GNU AGPL v3 or later, with additional terms under section 7: see LICENSE and NOTICE.
- * Additional permission: the files this program generates — STL, 3MF, ZIP — are not
+ * Additional permission: the files this program generates — STL, 3MF, STEP, ZIP — are not
  * covered by this licence. The models you make with it are yours. */
 /* Widgets for the download dialog. Both tools have one, and they must look and read
    the same in both, so the pieces live here rather than being written twice. The
@@ -82,6 +82,9 @@ const DF = {
     const left = document.createElement('div');
     const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = o.name;
     const mt = document.createElement('span'); mt.className = 'meta'; mt.textContent = o.meta;
+    /* A STEP row's line is rewritten once its file has been written (stepShow), and it says
+       what the file came out as: a polite live region, so a screen reader says it too. */
+    if (/^step/.test((o.attrs || {})['data-ex'] || '')) { mt.setAttribute('role', 'status'); mt.setAttribute('aria-live', 'polite'); }
     left.appendChild(nm); left.appendChild(mt);
     const btn = document.createElement('button');
     btn.className = 'ghost'; btn.type = 'button'; btn.textContent = o.label || 'Download';
@@ -103,6 +106,74 @@ const DF = {
     row.appendChild(left); row.appendChild(btn);
     list.appendChild(row);
     return btn;
+  },
+
+  /* STEP for CAD (#25), for both tools: core.js's stepFile, for one part or a ZIP of
+     them. A part takes up to a second or two to write (the union of its shells and the
+     merging of its flat faces), so the page gets a frame first, for the button's
+     "Working…" to show, and another between parts. What came out of each part is kept
+     against its polygons, which the tools cache, so a row drawn again after a download
+     says how many bodies that file holds. */
+  stepKnown: new WeakMap(),
+  STEP_WHAT: 'flat faces whole, curves as facets',
+  async stepParts(parts) {
+    const out = [];
+    for (const p of parts) {
+      await new Promise((go) => {
+        let done = false;
+        const next = () => { if (!done) { done = true; setTimeout(go, 0); } };
+        requestAnimationFrame(next); setTimeout(next, 60);
+      });
+      let f;
+      try { f = stepFile(p.name, p.polys); } catch (e) { out.push({ name: p.name, error: e.message }); continue; }
+      DF.stepKnown.set(p.polys, { solids: f.solids, fused: f.fused });
+      out.push(Object.assign({ name: p.name }, f));
+    }
+    return out;
+  },
+  // what a part's file holds, once it has been written: the row's one line
+  stepMeta(polys) {
+    const k = polys && DF.stepKnown.get(polys);
+    const what = `${DF.STEP_WHAT} · STEP`;
+    if (!k) return `for editing in CAD: ${what}`;
+    if (!k.fused) return `${k.solids} overlapping bodies: combine them in your CAD · ${what}`;
+    return `${k.solids === 1 ? 'one solid' : `${k.solids} separate solids`}: ${what}`;
+  },
+  /* A row says what its file came out as once it has been written: its line is set in
+     place rather than the dialog drawn again, which would take the focus off the button
+     that was just pressed. */
+  stepShow(btn, text) {
+    const mt = btn && btn.parentNode && btn.parentNode.querySelector('.meta');
+    if (mt) mt.textContent = text;
+  },
+  // the ZIP row's line: what every file is, or how many parts came out in several bodies
+  stepZipMeta(several, what) {
+    return (several ? `${DF.plural(several, what)} in overlapping bodies, the README says which · `
+                    : `for editing in CAD: ${DF.STEP_WHAT} · `) + 'STEP in a ZIP';
+  },
+  /* The README beside the STEP files in a ZIP: what they are, and which parts came out
+     as overlapping bodies or could not be written. */
+  stepReadme(title, results) {
+    const L = [title, '',
+      'Each .step file is one part, in millimetres, as a solid, for CAD programs that import',
+      'STEP (Fusion, Onshape, FreeCAD, SolidWorks and most others).', '',
+      'Flat faces are whole faces: a floor, a wall or the top of a plate is one face you can',
+      'select and sketch on. Curved surfaces (rounded corners, the sockets and feet, holes,',
+      'a scoop) are made of flat facets, as they are in the STL. They are not true arcs or',
+      'cylinders, so fillet and hole tools will not recognise them as such.'];
+    const several = results.filter((r) => !r.error && !r.fused);
+    if (several.length) {
+      L.push('', 'These parts came out as overlapping bodies. Combine (union) the bodies in your CAD',
+             'before you edit them:');
+      for (const r of several) L.push(`  ${r.name}.step: ${r.solids} bodies`);
+    }
+    const failed = results.filter((r) => r.error);
+    if (failed.length) {
+      L.push('', 'These parts are not in this ZIP: their meshes are not closed, so there is no solid');
+      L.push('to write. The STL files have them.');
+      for (const r of failed) L.push(`  ${r.name}`);
+    }
+    return L.join('\n') + '\n';
   },
 
   /* A fixed line of explanation under the rows. Plain text: it is not a status. */

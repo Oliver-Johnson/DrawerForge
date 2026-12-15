@@ -1350,12 +1350,15 @@ test.describe('a change takes the old build away at once', () => {
       window.__change('connector', 'puzzle');
       const on = (sel) => [...document.querySelectorAll(`#exFiles ${sel}`)].filter((b) => !b.disabled).length;
       return { fit: document.getElementById('exFit').textContent, zip: on('button[data-ex="zip"]'),
-               plates: on('button[data-ex="allplates"]'), pieces: on('button[data-ex="piece"]') };
+               plates: on('button[data-ex="allplates"]'), pieces: on('button[data-ex="piece"]'),
+               steps: on('button[data-ex="step"]'), stepZip: on('button[data-ex="stepzip"]') };
     });
     expect(s.fit).toMatch(/Still building/);
     expect(s.zip, 'the ZIP of the old design could be downloaded').toBe(0);
     expect(s.plates).toBe(0);
     expect(s.pieces, 'a piece of the old design could be downloaded').toBe(0);
+    expect(s.steps, 'a STEP of the old design could be downloaded').toBe(0);
+    expect(s.stepZip, 'the STEP ZIP of the old design could be downloaded').toBe(0);
     expect(errors).toEqual([]);
   });
 

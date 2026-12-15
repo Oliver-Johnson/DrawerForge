@@ -2,14 +2,14 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later
      Drawerforge — https://drawerforge.co.uk — Copyright (C) 2026 Oliver Johnson
      GNU AGPL v3 or later, with additional terms under section 7: see LICENSE and NOTICE.
-     Additional permission: the files this program generates — STL, 3MF, ZIP — are not
+     Additional permission: the files this program generates — STL, 3MF, STEP, ZIP — are not
      covered by this licence. The models you make with it are yours. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gridfinity Bin Generator and Drawer Planner — Drawerforge</title>
-<meta name="description" content="Free Gridfinity bin generator. Lay bins out across a whole drawer, stack them in layers, set dividers, scoops, label shelves and open fronts, then export STL and pre-arranged 3MF print plates.">
+<meta name="description" content="Free Gridfinity bin generator. Lay bins out across a whole drawer, stack them in layers, set dividers, scoops, label shelves and open fronts, then export STL, STEP and pre-arranged 3MF print plates.">
 <link rel="canonical" href="https://drawerforge.co.uk/bins/">
 <link rel="alternate" hreflang="en" href="https://drawerforge.co.uk/bins/">
 <link rel="alternate" hreflang="x-default" href="https://drawerforge.co.uk/bins/">
@@ -27,8 +27,8 @@
 "operatingSystem":"Any browser","browserRequirements":"Requires WebGL",
 "offers":{"@type":"Offer","price":"0","priceCurrency":"GBP"},
 "isPartOf":{"@type":"WebApplication","name":"Drawerforge","url":"https://drawerforge.co.uk/"},
-"description":"Free browser-based Gridfinity bin generator. Lay bins out across a whole drawer, stack them in layers, carve non-rectangular shapes, and export STL and pre-arranged 3MF print plates.",
-"featureList":["Whole-drawer bin layout","Multi-layer stacking","Non-rectangular L and U shaped bins","Dividers, scoops and label shelves","Per-edge wall heights","Translucent drawer preview around the bins","Split a bin to fit the print bed","Filament estimate","Pre-arranged 3MF print plates","STL export"],
+"description":"Free browser-based Gridfinity bin generator. Lay bins out across a whole drawer, stack them in layers, carve non-rectangular shapes, and export STL, STEP and pre-arranged 3MF print plates.",
+"featureList":["Whole-drawer bin layout","Multi-layer stacking","Non-rectangular L and U shaped bins","Dividers, scoops and label shelves","Per-edge wall heights","Translucent drawer preview around the bins","Split a bin to fit the print bed","Filament estimate","Pre-arranged 3MF print plates","STL export","STEP export for CAD"],
 "isAccessibleForFree":true}
 </script>
 <!-- Whether this browser has been here before, decided before anything is drawn: the full
@@ -678,6 +678,7 @@ try {
     <div class="exfiles" id="exFiles"></div>
     <div class="hint" id="exProjectMsg" role="status"></div>
     <div class="exnote">Bins print flat as oriented, no supports. Print one and check it seats in your baseplate before committing to a drawer's worth.</div>
+    <div class="exnote">A <b>STEP</b> is for editing a part in CAD rather than printing it: a solid whose flat faces are whole faces, with its curves still made of facets.</div>
   </div>
 </dialog>
 

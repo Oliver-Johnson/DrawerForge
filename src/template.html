@@ -2,14 +2,14 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later
      Drawerforge — https://drawerforge.co.uk — Copyright (C) 2026 Oliver Johnson
      GNU AGPL v3 or later, with additional terms under section 7: see LICENSE and NOTICE.
-     Additional permission: the files this program generates — STL, 3MF, ZIP — are not
+     Additional permission: the files this program generates — STL, 3MF, STEP, ZIP — are not
      covered by this licence. The models you make with it are yours. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gridfinity Baseplate Generator for Any Drawer — Drawerforge</title>
-<meta name="description" content="Free Gridfinity baseplate generator. Enter your drawer's internal size and it works out the grid, splits the plate to fit your printer bed, adds printable joints and exports STL and 3MF. Runs entirely in your browser.">
+<meta name="description" content="Free Gridfinity baseplate generator. Enter your drawer's internal size and it works out the grid, splits the plate to fit your printer bed, adds printable joints and exports STL, 3MF and STEP. Runs entirely in your browser.">
 <link rel="canonical" href="https://drawerforge.co.uk/">
 <link rel="alternate" hreflang="en" href="https://drawerforge.co.uk/">
 <link rel="alternate" hreflang="x-default" href="https://drawerforge.co.uk/">
@@ -26,8 +26,8 @@
 "url":"https://drawerforge.co.uk/","applicationCategory":"DesignApplication",
 "operatingSystem":"Any browser","browserRequirements":"Requires WebGL",
 "offers":{"@type":"Offer","price":"0","priceCurrency":"GBP"},
-"description":"Free browser-based Gridfinity baseplate and bin generator that sizes a grid to your drawer, splits it to fit your printer bed and exports STL and 3MF.",
-"featureList":["Gridfinity baseplate generator","Splits plates to fit a print bed","Six printable connector types","Gridfinity bin designer","Whole-drawer bin layout","Multi-layer stacking","STL and 3MF export"],
+"description":"Free browser-based Gridfinity baseplate and bin generator that sizes a grid to your drawer, splits it to fit your printer bed and exports STL, 3MF and STEP.",
+"featureList":["Gridfinity baseplate generator","Splits plates to fit a print bed","Six printable connector types","Gridfinity bin designer","Whole-drawer bin layout","Multi-layer stacking","STL, 3MF and STEP export"],
 "isAccessibleForFree":true}
 </script>
 <!-- Whether this browser has been here before, decided before anything is drawn. A first
@@ -436,7 +436,7 @@ if (window.matchMedia && matchMedia('(max-width: 980px)').matches)
   <div class="sheetbody">
     <div class="exsum" id="exDesign">—</div>
     <div class="exfit" id="exFit">—</div>
-    <div class="exnote">Two formats: a <b>3MF</b> is a whole print plate with every part already arranged on the bed, so it opens in your slicer ready to slice; an <b>STL</b> is one part on its own, for when you would rather arrange them yourself.</div>
+    <div class="exnote">Two formats to print: a <b>3MF</b> is a whole print plate with every part already arranged on the bed, so it opens in your slicer ready to slice; an <b>STL</b> is one part on its own, for when you would rather arrange them yourself. A <b>STEP</b> is for editing a part in CAD: a solid whose flat faces are whole faces, with its curves still made of facets.</div>
     <div class="exfiles" id="exFiles"></div>
     <div class="hint" id="exProjectMsg" role="status"></div>
     <div class="exnote">STLs are millimetre-scale and print flat as oriented, no supports. Print the test tile first and check a bin seats in it before committing to the full plates.</div>

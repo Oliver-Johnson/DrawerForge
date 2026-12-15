@@ -309,7 +309,7 @@ test.describe('the download dialog', () => {
     expect(new Set(names).size, 'two buttons share an accessible name')
       .toBe(names.length);
     for (const n of names)
-      expect(n, `"${n}" does not name a file or a format`).toMatch(/\((3MF|STL|ZIP)\)|ZIP/);
+      expect(n, `"${n}" does not name a file or a format`).toMatch(/\((3MF|STL|STEP|ZIP)\)|ZIP/);
   });
 
   /* The rows have said "3MF" and "STL" all along; nothing said what the difference was
@@ -320,6 +320,8 @@ test.describe('the download dialog', () => {
     expect(notes).toMatch(/3MF/);
     expect(notes).toMatch(/STL/);
     expect(notes).toMatch(/arranged on the bed/i);
+    // and the third, which is not for printing at all (#25)
+    expect(notes).toMatch(/STEP is for editing a part in CAD/);
   });
 
   /* The number that decides whether anyone starts. The bins dialog has quoted one since

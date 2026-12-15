@@ -118,7 +118,8 @@ test.describe('baseplates: the project row', () => {
     // the fixed hint says who reads the plates, and is not a status; the live region exists, empty
     await expect(page.locator('#exFiles .hint')).toContainText('Only OrcaSlicer reads the plates');
     await expect(page.locator('#exFiles .hint')).toContainText('Bambu Studio and other slicers load the parts only');
-    await expect(page.locator('#exFiles [role="status"]')).toHaveCount(0);
+    // (the STEP rows' lines are live regions since #25; the project row and the hint are not)
+    await expect(page.locator('#exFiles .hint[role="status"], #exFiles .exrow:has([data-ex="project"]) [role="status"]')).toHaveCount(0);
     await expect(MSG(page)).toHaveAttribute('role', 'status');
     await expect(MSG(page)).toHaveText('');
     await expect(page.locator('#exFiles .exrow:has([data-ex="project"])')).toContainText(`${n} plates in one file`);

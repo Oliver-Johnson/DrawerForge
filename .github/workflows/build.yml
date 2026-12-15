@@ -62,6 +62,9 @@ jobs:
       # transform convention the print plates are placed by, which
       # test/ui/plate-files.spec.js checks end to end.
       - run: node test/plate-files.js
+      # The STEP files for CAD, read back without a kernel: closed shells, every edge
+      # used twice, flat regions merged, and the volume a slicer would print.
+      - run: node test/step-check.js
       - run: node test/project-3mf.js
       # A saved-drawers file comes from another device or another person, so the
       # importer is tested on the files it must refuse as well as the ones it reads.

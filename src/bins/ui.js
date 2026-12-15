@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later
  * Drawerforge — https://drawerforge.co.uk — Copyright (C) 2026 Oliver Johnson
  * GNU AGPL v3 or later, with additional terms under section 7: see LICENSE and NOTICE.
- * Additional permission: the files this program generates — STL, 3MF, ZIP — are not
+ * Additional permission: the files this program generates — STL, 3MF, STEP, ZIP — are not
  * covered by this licence. The models you make with it are yours. */
 /* Drawerforge Bins UI. Core geometry and buildBin are in scope from the previous
    script tags (both end with a module.exports guard, so in the browser their
@@ -4208,7 +4208,18 @@ const typeLabel = (t) => `${sizeText(t.b)}×${t.b.hUnits}` +
    by a whole cell. Shaping the lid to the cells is a lid builder of its own, so carved
    bins are not offered one, and the panel says why. */
 const lidFits = (b) => hasLip(b) && !isCarved(b);
-const L_LID = (b) => lidPart(G, Object.assign({}, binCfg(b), { lidSides: b.lidSides }));
+/* One mesh per lid, kept like platesOf keeps divider plates: the Export dialog finds out
+   what the STEP ZIP wrote about a part by its mesh object (DF.stepKnown), so a lid built
+   afresh on every call was never found again and the ZIP row never counted it. */
+const lidsSeen = new Map();
+function L_LID(b) {
+  const cfg = Object.assign({}, binCfg(b), { lidSides: b.lidSides }), key = JSON.stringify(cfg);
+  if (!lidsSeen.has(key)) {
+    if (lidsSeen.size > 200) lidsSeen.clear();
+    lidsSeen.set(key, lidPart(G, cfg));
+  }
+  return lidsSeen.get(key);
+}
 /* Bin by bin, not type by type. A lid is not part of typeKey (the bin prints the same
    with or without one), and reading it off a type's first bin and counting the whole
    type left a lidded bin drawn after a plain one with no lid in any download, gave two
@@ -5534,6 +5545,30 @@ async function downloadBinZip() {
   saveBlobAsync(await zip.generateAsync({ type: 'blob', ...ZIP_DEFLATE }),
                 `drawerforge-bins-${grid().nx}x${grid().ny}.zip`);
 }
+/* For CAD (#25): one bin type as a STEP solid, and every part in a ZIP, the dividers and
+   lids beside the bins, with a README saying what the files are (DF.stepParts and
+   stepFile in core.js). Named as the STL of the same part is named. */
+async function downloadTypeStep(t, btn) {
+  const polys = geomFor(t.b).polys;
+  const [r] = await DF.stepParts([{ name: fileName(t), polys }]);
+  if (r.error) throw new Error(r.error);
+  saveBlob(r.text, fileName(t) + '.step');
+  DF.stepShow(btn, DF.stepMeta(polys));
+}
+async function downloadStepZip(btn) {
+  if (!scoped().length) return;
+  const names = typeNames();
+  const parts = types().map((t) => ({ name: names.get(t.key), polys: geomFor(t.b).polys }))
+    .concat(dividerParts().map((d) => ({ name: dividerName(d), polys: d.polys })))
+    .concat(lidParts().map((d) => ({ name: lidName(d), polys: L_LID(d.b).polys })));
+  const res = await DF.stepParts(parts);
+  const zip = new JSZip();
+  for (const r of res) if (!r.error) zip.file(r.name + '.step', r.text);
+  zip.file('README.txt', DF.stepReadme(`DRAWERFORGE BINS ${grid().nx} x ${grid().ny}, FOR CAD`, res));
+  saveBlobAsync(await zip.generateAsync({ type: 'blob', ...ZIP_DEFLATE }),
+                `drawerforge-bins-${grid().nx}x${grid().ny}-step.zip`);
+  DF.stepShow(btn, DF.stepZipMeta(res.filter((r) => !r.error && !r.fused).length, 'part'));
+}
 function saveBlobAsync(blob, name) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -5865,6 +5900,21 @@ function renderExport() {
       exRow(typeLabel(t),
             `${DF.bytes(DF.stlBytes(geomFor(t.b).polys))} · STL`, 'STL',
             () => downloadType(t), { 'data-ex': 'stl' });
+    /* For editing in CAD rather than printing: each bin type as a STEP solid (DF.stepMeta
+       says what is exact and what is faceted, and, once a file has been written, how
+       many bodies it holds). The ZIP has the dividers and lids too. */
+    exGroup('For CAD');
+    // everything the ZIP holds: the bin types, their dividers and their lids
+    const several = ts.map((t) => geomFor(t.b).polys).concat(dividerParts().map((d) => d.polys), lidParts().map((d) => L_LID(d.b).polys))
+      .filter((p) => { const k = DF.stepKnown.get(p); return k && !k.fused; }).length;
+    const zipBtn = exRow('Every part, for CAD', DF.stepZipMeta(several, 'part'),
+          'Download', () => downloadStepZip(zipBtn),
+          { 'data-ex': 'stepzip', 'aria-label': 'Download every part for CAD (STEP files in a ZIP)' });
+    for (const t of ts) {
+      const btn = exRow(typeLabel(t), DF.stepMeta(geomFor(t.b).polys), 'STEP',
+            () => downloadTypeStep(t, btn),
+            { 'data-ex': 'step', 'aria-label': `Download the ${typeLabel(t)} bin for CAD (STEP)` });
+    }
   }
 }
 function updateExportTail() {
