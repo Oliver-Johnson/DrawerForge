@@ -4342,6 +4342,17 @@ console.log('\nthe light base: hollow feet that open into the bin');
     ['carved L', { u: 2, v: 2, hUnits: 3, cells: [[0, 0], [1, 0], [0, 1]] }, 'carved'],
     ['1x1x3, solid', { u: 1, v: 1, hUnits: 3, solid: true }, 'solid'],
     ['0.5x0.5x3, 10 mm walls', { u: 0.5, v: 0.5, hUnits: 3, wall: 10 }, 'wall'],
+    /* An edge bin (#16) stands on edge feet, narrowed on one axis, and every cup is square:
+       kept on the solid base, whatever else it has, so it is the solid edge bin to the byte.
+       Built with the whole foot's cup instead, its inside came out through the edge foot's
+       shortened sides (wound wrong, weighed at a quarter of its plastic). */
+    ['39 mm edge bin, 1 deep', { u: 39 / 42, v: 1, hUnits: 3, edgeX: 39 }, 'edge'],
+    ['1+21mm x 1, the narrowest edge', { u: 1 + 21 / 42, v: 1, hUnits: 3, edgeX: 21 }, 'edge'],
+    ['2 x 1+31mm x 4, an edge row', { u: 2, v: 1 + 31 / 42, hUnits: 4, edgeY: 31 }, 'edge'],
+    ['39mm x 31mm, the corner edge cell', { u: 39 / 42, v: 31 / 42, hUnits: 3, edgeX: 39, edgeY: 31 }, 'edge'],
+    ['21 mm given as a whole count', { u: 1, v: 1, hUnits: 3, edgeX: 21 }, 'edge'],
+    ['1+33mm x 1, a scoop, magnets asked, no lip', { u: 1 + 33 / 42, v: 1, hUnits: 3, edgeX: 33, scoop: 8,
+      magnets: true, lip: false }, 'edge'],
   ];
   const faults = [];
   let built = 0, kept = 0, thinMin = Infinity, ratioLo = Infinity, ratioHi = 0;

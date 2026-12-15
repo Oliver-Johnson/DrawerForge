@@ -429,6 +429,7 @@ const LIGHT_SAY = {
   rails: 'removable dividers\u2019 rails and plates stand on a flat floor',
   scoop: 'a scoop would have to bridge a hollow foot',
   wall: 'walls this thick leave no room for a hollow foot under them',
+  edge: 'a bin on an edge cell stands on narrowed feet, which the hollow cups are not made for',
 };
 /* Whether "every cell" puts more holes in this bin than "corners" does: not on a 1x1,
    whose four sites are all corners. Where it does not, the two are one part. */

@@ -7,7 +7,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-XBVVDcLjE+fD839jCEevRSFuLq8jY/Nn9XE6B2JgzvU=' 'sha256-7lFHet1oWCpB2cEUK4fu0GB0BDw4+7W4gIw5VkzyxU0=' 'sha256-JmAt6f7LEl00/B6oAibomKTAvCsbGgBvRhatkokbn8Y=' 'sha256-uhAZKxM5pwgFUV8axriG0Z5kBzL87PPZvyS8d+EtiNM=' 'sha256-R3ZqJ10c87rvRz5Scq24ZAejv3ItUUfJ+k3HqUC1iEo=' 'sha256-Vvs3dIipmB1Ngo/THuReJzVBFimaAgl6OStqM+8gcwQ=' 'sha256-IuPD65fkGNqsxfeV6OlpzUSiReBXOK1kxizcBUuqqOU=' 'sha256-S1qyHLvGSZ4KONBfF0Y3WIoMmB2C2YcVJ4gPkQJ2KSg=' 'sha256-XzwvxeICLIgEt4u5QGO8GUAJthft5Zq+ToD9S0fqTGQ=' 'sha256-xvC7wOL5kWabNJDWNvT+JR9rU5cpUWhUiBw25fXO8a4=' 'sha256-ovUUh/m38wcP5prvm4QeDTfixsr9r+VfOWnRK7mUeJc='; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-XBVVDcLjE+fD839jCEevRSFuLq8jY/Nn9XE6B2JgzvU=' 'sha256-7lFHet1oWCpB2cEUK4fu0GB0BDw4+7W4gIw5VkzyxU0=' 'sha256-JmAt6f7LEl00/B6oAibomKTAvCsbGgBvRhatkokbn8Y=' 'sha256-uhAZKxM5pwgFUV8axriG0Z5kBzL87PPZvyS8d+EtiNM=' 'sha256-R3ZqJ10c87rvRz5Scq24ZAejv3ItUUfJ+k3HqUC1iEo=' 'sha256-Vvs3dIipmB1Ngo/THuReJzVBFimaAgl6OStqM+8gcwQ=' 'sha256-IuPD65fkGNqsxfeV6OlpzUSiReBXOK1kxizcBUuqqOU=' 'sha256-S1qyHLvGSZ4KONBfF0Y3WIoMmB2C2YcVJ4gPkQJ2KSg=' 'sha256-OqQyHwPBJNNrY+djrI4CXeRwrxUrY4CN2gTJ7JEhaZk=' 'sha256-RvXvx5ur8iK3NgzNz6rlPk4NPglHJV+uOiYJIu0hmmY=' 'sha256-ovUUh/m38wcP5prvm4QeDTfixsr9r+VfOWnRK7mUeJc='; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gridfinity Bin Generator and Drawer Planner — Drawerforge</title>
 <meta name="description" content="Free Gridfinity bin generator. Lay bins out across a whole drawer, stack them in layers, set dividers, scoops, label shelves and open fronts, then export STL and pre-arranged 3MF print plates.">
@@ -1427,7 +1427,7 @@ body.binfocus.focuscarve .stagetop{grid-template-columns:auto minmax(340px,1fr)}
         <option value="solid">Solid</option>
         <option value="light">Light — hollow feet</option></select></label>
     </div>
-    <div class="hint" id="baseHint" style="display:none">Each foot prints as a hollow cup at least 1 mm thick that opens into the bin, so the floor dips into a pocket over every foot. <span id="baseSaves"></span> <button type="button" class="more" aria-expanded="false">more</button><span class="moretext" hidden>The outside of every foot is the same as on the solid base, so the bin seats in any baseplate and stacks as before. The floor is no longer flat: small parts settle into the pockets. Dividers, a scoop, holes across the floor and magnet or screw holes all need the solid base, so a bin with any of them keeps it and Checks says so.</span></div>
+    <div class="hint" id="baseHint" style="display:none">Each foot prints as a hollow cup at least 1 mm thick that opens into the bin, so the floor dips into a pocket over every foot. <span id="baseSaves"></span> <button type="button" class="more" aria-expanded="false">more</button><span class="moretext" hidden>The outside of every foot is the same as on the solid base, so the bin seats in any baseplate and stacks as before. The floor is no longer flat: small parts settle into the pockets. Dividers, a scoop, holes across the floor and magnet or screw holes all need the solid base, so a bin with any of them keeps it, as does a bin on an edge cell, and Checks says so.</span></div>
     <div class="hint" id="baseOff" style="display:none"></div>
     <!-- Holes in the feet, for bins that have to stay put on a magnet or screw baseplate.
          Per bin, like the scoop. The magnet's size is page-wide, like the divider
@@ -12862,9 +12862,11 @@ function holedCell(G, rings, zs, cx, cy, s, columns) {
  * the base stays solid (lightWhy): fixed dividers and removable ones' rails would hang
  * over the openings, the scoop would bridge one, holes across the floor are a block on
  * it, and magnet and screw holes need the foot solid round them. A solid block and a
- * carved shape keep it solid too. The label shelf, finger slots, lowered and open walls,
- * the lip or none, a lid and half sizes (quarter feet, the same cup 10.5 mm in each
- * side) all build as they do on a solid base. A bin not asking for it is every shell it
+ * carved shape keep it solid too, and so does an edge bin (issue #16): its edge feet are
+ * whole feet shortened on one axis, and the cup, its collar tiles and binVolume's pockets
+ * are all made for a foot as wide one way as the other. The label shelf, finger slots,
+ * lowered and open walls, the lip or none, a lid and half sizes (quarter feet, the same
+ * cup 10.5 mm in each side) all build as they do on a solid base. A bin not asking for it is every shell it
  * was, in the order it was. */
 const LIGHT = {
   t: 1,       // the cup's wall, square to its faces: past two lines of a 0.4 mm nozzle
@@ -12936,7 +12938,8 @@ function lightCupFor(s, wall, n, inset) {
 /* Why a bin asking for the light base is built on a solid one, or '' when it is not:
    'solid' (no cavity to open into), 'carved', 'feet' (magnet or screw holes built in
    the feet), 'insert' (holes across the floor built), 'dividers' or 'rails' (fixed or
-   removable dividers built), 'scoop' (a scoop built) or 'wall' (too thick for a cup).
+   removable dividers built), 'scoop' (a scoop built), 'wall' (too thick for a cup) or
+   'edge' (an edge bin: its edge feet are narrowed on one axis, and every cup is square).
    Each settled as buildBin settles it, so a bin asking for something it does not get
    (a half-size bin's magnet holes, removable plates past the most that fit, a scoop
    on an open front) keeps its light base. Pure, for the page to say why. */
@@ -12946,6 +12949,9 @@ function lightWhy(cfg) {
   c.floorT = builtFloorT(c);
   if (isHalfSize(c)) c.cells = null;
   if (builtSolid(c)) return 'solid';
+  /* Before what the panel can take off: moving the bin off the edge cell is what gives it
+     the light base back, and an edge bin is never carved nor holed (edgeSized, feetHolesOff). */
+  if (isEdgeSized(c)) return 'edge';
   if (!isFullRect(c)) return 'carved';
   if (holePlan(c)) return 'feet';
   if (insertOf(c) && insertPlan(c).n) return 'insert';
@@ -16266,6 +16272,7 @@ const LIGHT_SAY = {
   rails: 'removable dividers\u2019 rails and plates stand on a flat floor',
   scoop: 'a scoop would have to bridge a hollow foot',
   wall: 'walls this thick leave no room for a hollow foot under them',
+  edge: 'a bin on an edge cell stands on narrowed feet, which the hollow cups are not made for',
 };
 /* Whether "every cell" puts more holes in this bin than "corners" does: not on a 1x1,
    whose four sites are all corners. Where it does not, the two are one part. */

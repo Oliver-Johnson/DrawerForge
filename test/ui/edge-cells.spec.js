@@ -240,6 +240,58 @@ test('bins: a half-size bin a link puts on an edge cell is flagged in Checks', a
   expect(errors).toEqual([]);
 });
 
+/* The light base (#21) hollows whole and quarter feet; an edge foot is narrowed on one axis,
+   and a whole foot's cup came out through its sides. So an edge bin set to Light keeps the
+   solid base: the menu stays a choice, as for every other reason, and says why under it and
+   in Checks. It is the solid edge bin, keyed, named and weighed as one (bin-audit holds its
+   mesh to the solid edge bin's, byte for byte). It keeps asking, so moved off the edge cell it is built light. */
+test('bins: an edge bin set to Light keeps the solid base, and says why', async ({ page }) => {
+  const errors = watch(page);
+  await H.forgetSaved(page);
+  // a 39 mm edge bin and a whole one
+  await openBinsAt(page, `${EDGE}&bl=${bin(7, 0, 1, 1)}_${bin(5, 0, 1, 1)}&v=2`);
+  const now = () => page.evaluate(() => B().map((b) => {
+    const g = geomFor(b);
+    return { key: typeKey(b), vol: volumeMm3(b).filament, light: !!g.meta.light, link: packBin(b) };
+  }));
+  const names = () => page.evaluate(() => types().map((t) => typeName(t)).sort());
+  const solid = (await now())[0];
+  await selectBin(page, 0);
+  await expect(page.locator('#base')).toBeEnabled();
+  await page.locator('#base').selectOption('light');
+  await page.waitForTimeout(400);
+  const why = 'a bin on an edge cell stands on narrowed feet, which the hollow cups are not made for';
+  await expect(page.locator('#baseOff')).toHaveText(`This bin keeps the solid base, because ${why}.`);
+  await expect(page.locator('#baseHint')).toBeHidden();
+  await expect(page.locator('#warnings')).toContainText(
+    `Layer 1, the 1×1 bin at column 8 row 1: keeps the solid base though it is set to Light, because ${why}.`);
+  let got = (await now())[0];
+  expect(got.light, 'built on the solid base').toBe(false);
+  expect(got.key, 'the solid edge bin').toBe(solid.key);
+  expect(got.vol, 'weighed as the solid edge bin').toBe(solid.vol);
+  expect(got.link.split('-').pop(), 'the link keeps what it asked for').toBe('1');
+  expect(await names()).toEqual(['bin-1x1x3-qty1', 'bin-39mmx1x3-qty1']);
+
+  // the whole bin beside it, set to Light, is built light
+  await page.evaluate(() => { B()[1].lightBase = true; refresh(); });
+  expect((await now())[1].light).toBe(true);
+  expect(await names()).toEqual(['bin-1x1x3-light-qty1', 'bin-39mmx1x3-qty1']);
+
+  // moved off the edge cell, the edge bin is a whole one, and built light; back on, solid again
+  await page.evaluate(() => { B()[0].x = 3; refresh(); });
+  got = await now();
+  expect(got[0].light).toBe(true);
+  expect(got[0].key).toBe(got[1].key);
+  expect(got[0].vol, 'weighed as the light bin it is').toBe(got[1].vol);
+  expect(got[0].vol).toBeLessThan(solid.vol);
+  expect(await names()).toEqual(['bin-1x1x3-light-qty2']);
+  await page.evaluate(() => { B()[0].x = 7; refresh(); });
+  got = (await now())[0];
+  expect([got.light, got.key, got.vol]).toEqual([false, solid.key, solid.vol]);
+  expect(await names()).toEqual(['bin-1x1x3-light-qty1', 'bin-39mmx1x3-qty1']);
+  expect(errors).toEqual([]);
+});
+
 test('bins: a plain drawer has no edge cells, and its link is what it was', async ({ page }) => {
   const errors = watch(page);
   await H.forgetSaved(page);

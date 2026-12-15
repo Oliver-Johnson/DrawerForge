@@ -1811,9 +1811,11 @@ function holedCell(G, rings, zs, cx, cy, s, columns) {
  * the base stays solid (lightWhy): fixed dividers and removable ones' rails would hang
  * over the openings, the scoop would bridge one, holes across the floor are a block on
  * it, and magnet and screw holes need the foot solid round them. A solid block and a
- * carved shape keep it solid too. The label shelf, finger slots, lowered and open walls,
- * the lip or none, a lid and half sizes (quarter feet, the same cup 10.5 mm in each
- * side) all build as they do on a solid base. A bin not asking for it is every shell it
+ * carved shape keep it solid too, and so does an edge bin (issue #16): its edge feet are
+ * whole feet shortened on one axis, and the cup, its collar tiles and binVolume's pockets
+ * are all made for a foot as wide one way as the other. The label shelf, finger slots,
+ * lowered and open walls, the lip or none, a lid and half sizes (quarter feet, the same
+ * cup 10.5 mm in each side) all build as they do on a solid base. A bin not asking for it is every shell it
  * was, in the order it was. */
 const LIGHT = {
   t: 1,       // the cup's wall, square to its faces: past two lines of a 0.4 mm nozzle
@@ -1885,7 +1887,8 @@ function lightCupFor(s, wall, n, inset) {
 /* Why a bin asking for the light base is built on a solid one, or '' when it is not:
    'solid' (no cavity to open into), 'carved', 'feet' (magnet or screw holes built in
    the feet), 'insert' (holes across the floor built), 'dividers' or 'rails' (fixed or
-   removable dividers built), 'scoop' (a scoop built) or 'wall' (too thick for a cup).
+   removable dividers built), 'scoop' (a scoop built), 'wall' (too thick for a cup) or
+   'edge' (an edge bin: its edge feet are narrowed on one axis, and every cup is square).
    Each settled as buildBin settles it, so a bin asking for something it does not get
    (a half-size bin's magnet holes, removable plates past the most that fit, a scoop
    on an open front) keeps its light base. Pure, for the page to say why. */
@@ -1895,6 +1898,9 @@ function lightWhy(cfg) {
   c.floorT = builtFloorT(c);
   if (isHalfSize(c)) c.cells = null;
   if (builtSolid(c)) return 'solid';
+  /* Before what the panel can take off: moving the bin off the edge cell is what gives it
+     the light base back, and an edge bin is never carved nor holed (edgeSized, feetHolesOff). */
+  if (isEdgeSized(c)) return 'edge';
   if (!isFullRect(c)) return 'carved';
   if (holePlan(c)) return 'feet';
   if (insertOf(c) && insertPlan(c).n) return 'insert';

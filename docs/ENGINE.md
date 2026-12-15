@@ -356,8 +356,9 @@ construction plus overlapping shells, so none of §2 is reachable. Keep it that 
   LIGHT.open each side, the bin keeps its solid base. So do a solid block, a carved shape,
   magnet and screw holes, holes across the floor, fixed and removable dividers and a
   built scoop (`lightWhy`, which the page shows in Checks), all of which need the floor
-  or the foot whole. A bin that does not ask for it is every shell it was, in the order
-  it was, and its link has no new field. The audit builds light bins with every option
+  or the foot whole, and an edge bin (#16), whose edge feet are narrowed on one axis while
+  the cups, the collar's tiles and `binVolume`'s pockets are square. A bin that does not
+  ask for it is every shell it was, in the order it was, and its link has no new field. The audit builds light bins with every option
   and holds them closed, wound, on the plain foot's outside triangle for triangle, on the
   plain bin's outside crossways from 4.70 to the floor, hollow where the probes say, at
   least 1 mm thick (0.995 to the chords' sagitta), and weighed by `binVolume` within 1.5%
