@@ -265,7 +265,9 @@ test('a page from the server with no ETag to say which deploy it is gets its scr
 /* The server alone is for what a page runs or is styled by, its scripts and stylesheets,
    which have to be its own deploy. Everything else it asks for is the server's and then
    the cache's, as any other request is: the favicon the browser asks for once the page
-   has loaded, an image, a file the page fetches. A favicon from another deploy breaks
+   has loaded, an image, an icon. (A page does not fetch a file of its own any more: its
+   Content-Security-Policy gives it no connections, so an image and an icon stand for the
+   rest.) A favicon from another deploy breaks
    nothing, and failing it once the connection has gone only puts an error in the console.
    An image stands in for the favicon, whose request the test cannot time. The server here
    sends no ETag, so the page is one whose scripts the worker keeps to the server alone. */
@@ -285,8 +287,7 @@ test('a page from the server, once offline, still gets its favicon from the cach
       document.head.append(el);
     }), [tag, src]);
     expect(await load('img', '../favicon.svg')).toBe('loaded');
-    expect(await page.evaluate(() => fetch('../manifest.webmanifest').then((r) => r.ok, () => false)))
-      .toBe(true);
+    expect(await load('img', '../apple-touch-icon.png')).toBe('loaded');
     expect(errors).toEqual([]);
     // while a script it asks for is still the server's alone
     expect(await load('script', '../vendor/jszip.min.js')).toBe('failed');

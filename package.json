@@ -6,7 +6,7 @@
   "license": "AGPL-3.0-or-later",
   "scripts": {
     "build": "node build.js",
-    "test:fast": "node build.js --check && node test/ci-config.js && node test/fit-check.js && node test/stack-check.js && node test/hash-roundtrip.js && node test/plate-files.js && node test/drawers-file.js && node test/seo-check.js && node test/guide-facts.js && node test/indexnow-check.js && node test/app-check.js",
+    "test:fast": "node build.js --check && node test/ci-config.js && node test/fit-check.js && node test/stack-check.js && node test/hash-roundtrip.js && node test/plate-files.js && node test/drawers-file.js && node test/seo-check.js && node test/guide-facts.js && node test/indexnow-check.js && node test/app-check.js && node test/csp-check.js && node test/offsite-check.js && node test/vendor-check.js && node test/build-checks.js",
     "test": "npm run test:fast && node test/bin-audit.js && node test/plate-audit.js",
     "test:ui": "playwright test",
     "test:all": "npm test && npm run test:ui"
