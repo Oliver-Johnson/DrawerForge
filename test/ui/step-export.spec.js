@@ -94,6 +94,26 @@ test('a STEP download leaves the share link as it was', async ({ page }) => {
    one the union cannot yet settle (see the report on #25): it goes out as one solid per
    shell of the mesh, and the row and the README say to combine them, rather than a file
    that quietly arrives in pieces. */
+test('the ZIP row counts a lid that comes out as overlapping bodies, after the dialog is redrawn', async ({ page }) => {
+  test.setTimeout(120000);
+  await H.forgetSaved(page);
+  const errors = await H.openBins(page);
+  await H.dragCells(page, [0, 0], [5, 3]);                 // a 6x4x3
+  await page.locator('#lid').check();
+  await page.waitForTimeout(400);
+  expect(await page.evaluate(() => $('arcSegs').value)).toBe('12');
+  await page.locator('#openExport').click();
+  const zipBtn = page.locator('#exFiles [data-ex="stepzip"]');
+  const [z] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), zipBtn.click()]);
+  const zip = await JSZip.loadAsync(fs.readFileSync(await z.path()));
+  expect(await zip.file('README.txt').async('string')).toMatch(/lid-6x4-[a-z]+\.step: 5 bodies/);
+  await page.locator('#exportClose').click();
+  await page.locator('#openExport').click();
+  await expect(page.locator('#exFiles [data-ex="stepzip"]').locator('xpath=..').locator('.meta'))
+    .toContainText('1 part in overlapping bodies');
+  expect(errors).toEqual([]);
+});
+
 test('a part that does not union says so: on its row and in the README', async ({ page }) => {
   test.setTimeout(120000);
   await H.forgetSaved(page);

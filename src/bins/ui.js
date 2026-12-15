@@ -3955,7 +3955,18 @@ const typeLabel = (t) => `${t.b.u}×${t.b.v}×${t.b.hUnits}` +
    by a whole cell. Shaping the lid to the cells is a lid builder of its own, so carved
    bins are not offered one, and the panel says why. */
 const lidFits = (b) => hasLip(b) && !isCarved(b);
-const L_LID = (b) => lidPart(G, Object.assign({}, binCfg(b), { lidSides: b.lidSides }));
+/* One mesh per lid, kept like platesOf keeps divider plates: the Export dialog finds out
+   what the STEP ZIP wrote about a part by its mesh object (DF.stepKnown), so a lid built
+   afresh on every call was never found again and the ZIP row never counted it. */
+const lidsSeen = new Map();
+function L_LID(b) {
+  const cfg = Object.assign({}, binCfg(b), { lidSides: b.lidSides }), key = JSON.stringify(cfg);
+  if (!lidsSeen.has(key)) {
+    if (lidsSeen.size > 200) lidsSeen.clear();
+    lidsSeen.set(key, lidPart(G, cfg));
+  }
+  return lidsSeen.get(key);
+}
 /* Bin by bin, not type by type. A lid is not part of typeKey (the bin prints the same
    with or without one), and reading it off a type's first bin and counting the whole
    type left a lidded bin drawn after a plain one with no lid in any download, gave two

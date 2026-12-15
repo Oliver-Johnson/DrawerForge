@@ -7,7 +7,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-XBVVDcLjE+fD839jCEevRSFuLq8jY/Nn9XE6B2JgzvU=' 'sha256-4lp/lVbTQdkmslzWaUr1T4TMqid14UQiGIPuzMsamV4=' 'sha256-uPIDY1ZtyVmyPFnlLthMfmjR43w6pgX2trzIzWLQyPs=' 'sha256-s49AKAXX942F6YAar0q5NX30olnGu+65H0Y+PBPmljw=' 'sha256-zD0W9QEdq/TXfiMjRALLuOl9xLcVvmmF1pO+6ETx5fc=' 'sha256-1bCRyHaHMCbFia3omDUuSu7E0pr3YRlbeyeapxQzymo=' 'sha256-IuPD65fkGNqsxfeV6OlpzUSiReBXOK1kxizcBUuqqOU=' 'sha256-Lw1yHsY1r8lpANyD8TRUSwooYrsB2zO0coWbJ37csYA=' 'sha256-/YCmiHTcqDgc57MBlTEMpqO1MEZqs256F9J1oCqmP+E=' 'sha256-TCIJvnYOLubLzNP4Zql1go6mC+B7EPjPc+Kx+bw3sCQ=' 'sha256-VOPH9D1mET/YEkfubkBlFkPS2blaUZKG/doTF8laQXA='; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-XBVVDcLjE+fD839jCEevRSFuLq8jY/Nn9XE6B2JgzvU=' 'sha256-4lp/lVbTQdkmslzWaUr1T4TMqid14UQiGIPuzMsamV4=' 'sha256-uPIDY1ZtyVmyPFnlLthMfmjR43w6pgX2trzIzWLQyPs=' 'sha256-s49AKAXX942F6YAar0q5NX30olnGu+65H0Y+PBPmljw=' 'sha256-zD0W9QEdq/TXfiMjRALLuOl9xLcVvmmF1pO+6ETx5fc=' 'sha256-1bCRyHaHMCbFia3omDUuSu7E0pr3YRlbeyeapxQzymo=' 'sha256-IuPD65fkGNqsxfeV6OlpzUSiReBXOK1kxizcBUuqqOU=' 'sha256-Lw1yHsY1r8lpANyD8TRUSwooYrsB2zO0coWbJ37csYA=' 'sha256-/YCmiHTcqDgc57MBlTEMpqO1MEZqs256F9J1oCqmP+E=' 'sha256-V9hnJ1NgGF3Sm6Rq1TvNSFziWVzOL4Dym06NKXb0tFQ=' 'sha256-VOPH9D1mET/YEkfubkBlFkPS2blaUZKG/doTF8laQXA='; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gridfinity Bin Generator and Drawer Planner — Drawerforge</title>
 <meta name="description" content="Free Gridfinity bin generator. Lay bins out across a whole drawer, stack them in layers, set dividers, scoops, label shelves and open fronts, then export STL, STEP and pre-arranged 3MF print plates.">
@@ -19798,7 +19798,18 @@ const typeLabel = (t) => `${t.b.u}×${t.b.v}×${t.b.hUnits}` +
    by a whole cell. Shaping the lid to the cells is a lid builder of its own, so carved
    bins are not offered one, and the panel says why. */
 const lidFits = (b) => hasLip(b) && !isCarved(b);
-const L_LID = (b) => lidPart(G, Object.assign({}, binCfg(b), { lidSides: b.lidSides }));
+/* One mesh per lid, kept like platesOf keeps divider plates: the Export dialog finds out
+   what the STEP ZIP wrote about a part by its mesh object (DF.stepKnown), so a lid built
+   afresh on every call was never found again and the ZIP row never counted it. */
+const lidsSeen = new Map();
+function L_LID(b) {
+  const cfg = Object.assign({}, binCfg(b), { lidSides: b.lidSides }), key = JSON.stringify(cfg);
+  if (!lidsSeen.has(key)) {
+    if (lidsSeen.size > 200) lidsSeen.clear();
+    lidsSeen.set(key, lidPart(G, cfg));
+  }
+  return lidsSeen.get(key);
+}
 /* Bin by bin, not type by type. A lid is not part of typeKey (the bin prints the same
    with or without one), and reading it off a type's first bin and counting the whole
    type left a lidded bin drawn after a plain one with no lid in any download, gave two
