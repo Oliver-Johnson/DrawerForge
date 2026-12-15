@@ -26,7 +26,7 @@ const CORE = require(coreTmp);
    and fail in CI. They require only each other, so the committed copies go side by side
    in one temp folder. */
 fs.mkdirSync(path.join(tmp, 'tools'));
-for (const f of ['generated.js', 'seo.js', 'joints.js', 'printers.js', 'app.js'])
+for (const f of ['generated.js', 'seo.js', 'joints.js', 'printers.js', 'app.js', 'csp.js', 'offsite.js'])
   fs.writeFileSync(path.join(tmp, 'tools', f), g(`tools/${f}`));
 const generated = require(path.join(tmp, 'tools', 'generated.js'));
 const MARK = (name) => new RegExp(`[ \\t]*\\r?\\n?/\\*__${name}__\\*/[ \\t]*\\r?\\n?`);
