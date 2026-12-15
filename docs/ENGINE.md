@@ -1632,9 +1632,8 @@ currently installed):
     rounding them puts the middle one on the other side. On a face square to an axis it
     then lies back to back with the triangles beside it. A 42 mm dovetail plate with
     screws under a 4.108 mm head 2.755 deep (84 × 126 mm drawer, solid floor) had one on
-    A1's floor,
-    14 mm long and half a nanometre high (|cross| 7.7e-6, where float32's step is 3.8
-    nanometres), and read back with 3 folds.
+    A1's floor, 14 mm long and half a nanometre high (|cross| 7.7e-6, where float32's
+    step is 3.8 nanometres), and read back with 3 folds.
 
   So the finished piece is laid out once more for the file (`layFinished`, after
   `unfoldFinished`), where it has one of these and nowhere else. A line's corners run from
@@ -1666,12 +1665,11 @@ currently installed):
   folds is laid out again where it can be; where no layout holds it (three corners have
   only the one), it is a line as float32 sees it, every corner within 2^-20 of its
   largest coordinate (8 to 16 float32 steps there) of the line through its farthest two,
-  and its corners go
-  into the polygon across its long side as a line's do. It has area, and so a way round
-  of its own, so that polygon must run the edge the other way; on one face, the sliver
-  and that polygon cover the same ground as the polygon with the sliver's corner in its
-  edge, so the surface is the same surface. The dovetail's sliver goes into the floor
-  triangle across its long side, laid out from the sliver's corner.
+  and its corners go into the polygon across its long side as a line's do. It has area,
+  and so a way round of its own, so that polygon must run the edge the other way; on one
+  face, the sliver and that polygon cover the same ground as the polygon with the
+  sliver's corner in its edge, so the surface is the same surface. The dovetail's sliver
+  goes into the floor triangle across its long side, laid out from the sliver's corner.
 
   And where the polygon across a line that folds the file (or such a sliver) cannot take
   its corners, that polygon is carried on, corners and all, into the polygon across its
@@ -1717,7 +1715,11 @@ currently installed):
   1.6 million triangles) 95 to 100 ms of 7.1 to 7.4 s, and 11 ms of 740 on a 306 × 380 mm
   drawer of 4 pieces; the 4 × 4 roof plate above, with 32 faces to lay out, 54 ms. Where
   every cell has a roof to lay out it is about a tenth of the build: a review measured
-  1.9 s of 16 s on that roof at 576 cells.
+  1.9 s of 16 s on that roof at 576 cells. Asking float32 of every polygon (#117) is in
+  that scan: measured against main on a loaded machine, the 576-cell piece took 130 to
+  136 ms in it here and 105 to 134 there, of builds of about 10 s. Where something is
+  carried on it costs more: the dovetail under a 4.112 mm head, 85 to 103 ms against 41
+  to 44, of about 400.
 
   Swept against #115's head (cbea59b), every piece built on both in one process and
   compared to the bit, and counted in the mesh, in the STL read back, and in the 3MF as
