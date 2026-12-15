@@ -1773,8 +1773,20 @@ const LIGHT = {
 function lightCup(cfg) {
   const c = Object.assign({}, BIN_DEFAULTS, cfg || {});
   const s = c.shrink || 0, wall = Math.max(WALL_MIN, isFinite(c.wall) ? c.wall : BIN_DEFAULTS.wall);
-  const n = c.arcSegs || 12, P = SPEC.prof, zTop = SPEC.footH + BLOAT, zFloor = LIGHT.floor;
-  const inset = isHalfSize(halfSized(Object.assign({}, c))) ? QUARTER_IN : 0;
+  const n = c.arcSegs || 12, inset = isHalfSize(halfSized(Object.assign({}, c))) ? QUARTER_IN : 0;
+  /* Kept by what it depends on: the page asks for it for every light bin on every draw
+     (lightWhy, for the parts' keys), and a thick wall measures its way to t over a
+     hundred steps. Frozen, so no caller can change the one every other caller gets. */
+  const key = `${s} ${wall} ${n} ${inset}`;
+  if (!LIGHT_CUPS.has(key)) {
+    if (LIGHT_CUPS.size >= 64) LIGHT_CUPS.clear();
+    LIGHT_CUPS.set(key, lightCupFor(s, wall, n, inset));
+  }
+  return LIGHT_CUPS.get(key);
+}
+const LIGHT_CUPS = new Map();
+function lightCupFor(s, wall, n, inset) {
+  const P = SPEC.prof, zTop = SPEC.footH + BLOAT, zFloor = LIGHT.floor;
   /* The cavity as a corner foot sees it, centred on that foot: every foot's opening is
      the same, and a corner foot's has the cavity's straights and its corner nearest. */
   const iw = SPEC.half - s - wall - inset;
@@ -1809,7 +1821,9 @@ function lightCup(cfg) {
      straight reaches the top and the opening is no longer on the flare. */
   let cup = cupFor(Math.max(LIGHT.t, (wall + 3 * BLOAT + (Math.SQRT2 - 1) * Math.max(0, s)) / Math.SQRT2));
   while (!cup.fits && cup.at(zFloor) - inset >= LIGHT.open) cup = cupFor(cup.t + 0.05);
-  return cup.fits && cup.at(zFloor) - inset >= LIGHT.open ? cup : null;
+  if (!(cup.fits && cup.at(zFloor) - inset >= LIGHT.open)) return null;
+  Object.freeze(cup.levels);
+  return Object.freeze(cup);
 }
 /* Why a bin asking for the light base is built on a solid one, or '' when it is not:
    'solid' (no cavity to open into), 'carved', 'feet' (magnet or screw holes built in
