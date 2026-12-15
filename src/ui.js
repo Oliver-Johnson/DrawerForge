@@ -236,6 +236,9 @@ const roundMm = (n) => +n.toFixed(2);
    21 mm", which is a contradiction in the one line meant to explain the gap. The menu and
    the README quote the same figure, so a half cell has one size wherever the page says it. */
 const halfCellMm = () => Math.ceil(state.pitch / 2 * 100 - 1e-6) / 100;
+/* The narrowest edge cell (edgeStrips in core.js), quoted the same way and for the same
+   reason: half the pitch, and EDGE_MIN of it. */
+const edgeMinMm = () => Math.ceil(state.pitch * EDGE_MIN * 100 - 1e-6) / 100;
 /* The drawer's own measurements: the fields the unit switch in panel 01 converts. Every
    other number on the page — the bed, the pitch, magnet and screw sizes — stays in
    millimetres whatever the drawer was measured in, because millimetres are how every
@@ -353,7 +356,9 @@ function readControls() {
      computeLayout lays the strips of half cells for (halfStrips in core.js). A page from
      before it does not offer the value, so a link carrying it leaves that page's menu
      where it was (set() in loadFromHash) and the plate there has a solid margin. */
-  state.marginMode = mm === 'custom' ? 'custom' : mm === 'half' ? 'half' : 'auto';
+  /* 'edge' the same way, for the strips of edge cells (edgeStrips in core.js): a page from
+     before it has no such option either, and builds the plate a solid margin. */
+  state.marginMode = mm === 'custom' ? 'custom' : mm === 'half' ? 'half' : mm === 'edge' ? 'edge' : 'auto';
   state.noMargin = mm === 'none';
   state.connector = $('connector').value;
   state.keyType = KEY_CONN.includes(state.connector) ? state.connector : 'bowtie';
@@ -453,9 +458,10 @@ function readControls() {
     m.clear();
     for (const id of [...numIds, 'connClr']) if (read.has(id)) m.set(id, read.get(id));
   }
-  // half cells keep the alignment: it places what is left after them
-  $('alignRow').style.display = mm === 'auto' || mm === 'half' ? '' : 'none';
+  // half and edge cells keep the alignment: it places what is left after them
+  $('alignRow').style.display = mm === 'auto' || mm === 'half' || mm === 'edge' ? '' : 'none';
   $('halfHint').style.display = mm === 'half' ? '' : 'none';
+  $('edgeHint').style.display = mm === 'edge' ? '' : 'none';
   $('customMargins').style.display = mm === 'custom' ? '' : 'none';
   /* A half cell is half the pitch, and panel 06 can move the pitch: the menu said 21 mm
      whatever it was. Written only when it changes, so a screen reader is not told the
@@ -605,17 +611,25 @@ function recomputeLayout(ev) {
    out. With no strip each is the layout's own number, unchanged. */
 function solidMargins() {
   const h = state.pitch / 2;
-  return [layout.mL, layout.mR - layout.hX * h, layout.mF, layout.mB - layout.hY * h];
+  // a strip of edge cells is taken back out the same way, and only where there is one
+  const eX = layout.eX || 0, eY = layout.eY || 0;
+  return [layout.mL, eX ? layout.mR - eX : layout.mR - layout.hX * h,
+          layout.mF, eY ? layout.mB - eY : layout.mB - layout.hY * h];
 }
-// "a half column on the right and a half row at the back", or '' with neither
+/* "a half column on the right and a half row at the back", or '' with neither; with edge
+   cells, "a 34 mm edge column on the right and a 24 mm edge row at the back". */
+const mmText = (n) => `${+n.toFixed(2)} mm`;
 function halfStripText() {
   const parts = [];
   if (layout.hX) parts.push('a half column on the right');
+  if (layout.eX) parts.push(`a ${mmText(layout.eX)} edge column on the right`);
   if (layout.hY) parts.push('a half row at the back');
+  if (layout.eY) parts.push(`a ${mmText(layout.eY)} edge row at the back`);
   return parts.join(' and ');
 }
-// a piece's cells, "4 × 3", with a ½ on the side that carries a strip of half cells
-const cellsOf = (pc, sep = ' × ') => `${pc.nx}${pc.hR ? '½' : ''}${sep}${pc.ny}${pc.hB ? '½' : ''}`;
+/* a piece's cells, "4 × 3", with a ½ on the side that carries a strip of half cells, and
+   a + on the side that carries a strip of edge cells: "4+ × 3" */
+const cellsOf = (pc, sep = ' × ') => `${pc.nx}${pc.hR ? '½' : pc.eR ? '+' : ''}${sep}${pc.ny}${pc.hB ? '½' : pc.eB ? '+' : ''}`;
 
 /* The bed room a piece actually needs: its plate, plus the dovetail tabs that stick
    out past it. One function, because the export dialog reports the largest piece and
@@ -840,8 +854,8 @@ function warningsList() {
      "double-check the measurement" as the whole of what the tool knows. */
   /* Less any strip of half cells, which is that leftover put to use: with one in, what is
      left is under half a cell and there is nothing here to say. */
-  const remX = state.drawerW - layout.nx*state.pitch - layout.hX*state.pitch/2;
-  const remY = state.drawerD - layout.ny*state.pitch - layout.hY*state.pitch/2;
+  const remX = state.drawerW - layout.nx*state.pitch - layout.hX*state.pitch/2 - (layout.eX || 0);
+  const remY = state.drawerD - layout.ny*state.pitch - layout.hY*state.pitch/2 - (layout.eY || 0);
   const spare = [];
   if (remX > state.pitch * 0.75) spare.push(`${remX.toFixed(0)} mm across the width`);
   if (remY > state.pitch * 0.75) spare.push(`${remY.toFixed(0)} mm across the depth`);
@@ -861,6 +875,19 @@ function warningsList() {
         `${down(remY)} mm deep, and a half cell needs ${halfCellMm()} mm.` });
     else
       out.push({ t: 'Half cells take half-size bins only, and have no magnet or screw holes.' });
+  }
+  /* Edge cells asked for, the same way: no room says why in the drawer's figures, and with
+     any, what they take. A whole bin does not fit one, and a bin made for one is made for
+     this drawer: its feet are the edge cell's width, so it fits no other plate. */
+  if (state.marginMode === 'edge' && !tooSmall &&
+      !fieldErrors.has('drawerW') && !fieldErrors.has('drawerD')) {
+    const down = (n) => Math.floor(n * 100 + 1e-6) / 100;
+    if (!layout.eX && !layout.eY)
+      out.push({ t: `No room for edge cells: ${down(remX)} mm is left across and ` +
+        `${down(remY)} mm deep, and an edge cell needs ${edgeMinMm()} mm.` });
+    else
+      out.push({ t: `Edge cells take edge bins only, made on the Bins page for this drawer: ` +
+        `${halfStripText()}. They have no magnet or screw holes.` });
   }
   const keyedC = KEY_CONN.includes(state.connector);
   if ((keyedC && state.keyMount === 'floor' || state.connector === 'puzzle') && layout.pieces.length > 1) {
@@ -948,7 +975,7 @@ function drawMap() {
   const noGrid = noGridText();
   // first, because it is in the heading the map's height is measured against
   $('mapTail').textContent = noGrid ? '' :
-    `${cellsOf({ nx: layout.nx, ny: layout.ny, hR: layout.hX, hB: layout.hY })} ` +
+    `${cellsOf({ nx: layout.nx, ny: layout.ny, hR: layout.hX, hB: layout.hY, eR: layout.eX, eB: layout.eY })} ` +
     `cells · ${plural(layout.pieces.length, 'piece')}`;
   /* Beside the preview or above it, by the bins map's rules and through the same
      helper (see DF.stageRow in widgets.js for the two traps it exists to avoid). A
@@ -1060,7 +1087,12 @@ function drawMap() {
     if (layout.hX) for (let j = 0; j < layout.ny; j++) s += half(gx1, gy0 + j * pitch, hw, pitch);
     if (layout.hY) for (let i = 0; i < layout.nx; i++) s += half(gx0 + i * pitch, gy1, pitch, hw);
     if (layout.hX && layout.hY) s += half(gx1, gy1, hw, hw);
-    const gTop = gy1 + layout.hY * hw, gRight = gx1 + layout.hX * hw;
+    // edge cells the same, each at its own width (edgeStrips)
+    const eX = layout.eX || 0, eY = layout.eY || 0;
+    if (eX) for (let j = 0; j < layout.ny; j++) s += half(gx1, gy0 + j * pitch, eX, pitch);
+    if (eY) for (let i = 0; i < layout.nx; i++) s += half(gx0 + i * pitch, gy1, pitch, eY);
+    if (eX && eY) s += half(gx1, gy1, eX, eY);
+    const gTop = gy1 + (eY || layout.hY * hw), gRight = gx1 + (eX || layout.hX * hw);
 
     // grid lines + hit targets
     for (let i = 1; i < layout.nx; i++) {
@@ -2207,6 +2239,9 @@ function readmeText() {
   if (layout.hX || layout.hY)
     lines.push(`Half cells: ${halfStripText()} (${halfCellMm()} mm), for ` +
                'half-size bins only; no magnet or screw holes in them');
+  if (layout.eX || layout.eY)
+    lines.push(`Edge cells: ${halfStripText()}, for edge bins made for this drawer ` +
+               'on the Bins page; no magnet or screw holes in them');
   lines.push(`Split: ${splitName()} | Pieces: ${layout.pieces.length} in ${plural(rows, 'row band')}`);
   lines.push(`Connectors: ${state.connector}` + (state.connector === 'dovetail' ? ` (clearance ${state.tab.clr} mm/side)` : ''));
   if (state.magnets) lines.push(`Magnets: ${state.magnetD} x ${state.magnetH} mm, from ${state.magnetSide}`);

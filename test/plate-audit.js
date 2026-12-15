@@ -48,6 +48,12 @@ const { checkOrientation, orientationNote } = require('./orientation.js');
 const HALF_SPLIT = { drawerW: 192, drawerD: 194, bedW: 128, bedD: 128, marginMode: 'half',
                      strips: [1, 1] };
 const HALF_SMALL = { drawerW: 107, drawerD: 108, marginMode: 'half', strips: [1, 1] };
+/* And for the edge-cell cases (marginMode 'edge', issue #16): the same two drawers with
+   the leftover filled by edge cells of their own width, 30 and 25 mm and 27 and 33 mm.
+   `edges` is the widths each case expects, as `strips` is for half cells. */
+const EDGE_SPLIT = { drawerW: 198, drawerD: 193, bedW: 128, bedD: 128, marginMode: 'edge',
+                     edges: [30, 25] };
+const EDGE_SMALL = { drawerW: 111, drawerD: 117.4, marginMode: 'edge', edges: [27, 33] };
 
 const CASES = [
   { name: '1x1 solid', drawerW: 42, drawerD: 42 },
@@ -173,6 +179,45 @@ const CASES = [
   { name: 'half magnets+screws', ...HALF_SMALL, magnets: true, screws: true },
   { name: 'half magnets above', ...HALF_SMALL, magnets: true, magnetSide: 'top' },
   { name: 'half extra floor', ...HALF_SMALL, bottomPad: 2 },
+
+  /* --- edge cells: Leftover space set to fill with edge cells sized to fit ---
+   * The strips of half cells above at any width from half a cell to under a whole one
+   * (edgeStrips in core.js): the same column, row and corner, the same joints meeting
+   * them, the same mounts, the same skeleton and pad. Each case names the widths it
+   * expects in `edges`, and every edge socket is probed at its own size (stripSocketsCut). */
+  { name: 'edge column', drawerW: 195, drawerD: 170, marginMode: 'edge', edges: [27, 0] },
+  { name: 'edge row', drawerW: 170, drawerD: 204, marginMode: 'edge', edges: [0, 36] },
+  { name: 'edge both, rounded', drawerW: 191, drawerD: 207.6, marginMode: 'edge', edges: [23, 39],
+    outerRadius: 4 },
+  // the narrowest and the widest there are: half a cell, and a millimetre under a whole one
+  { name: 'edge 21 and 41', drawerW: 105, drawerD: 125.9, marginMode: 'edge', edges: [21, 41],
+    outerRadius: 4.88 },
+  // narrower than half a cell: none, and the plate is the solid margin it was
+  { name: 'edge, no room', drawerW: 104.5, drawerD: 170, marginMode: 'edge', edges: [0, 0] },
+  { name: 'edge small pitch, rounded', pitch: 14, drawerW: 49, drawerD: 52, marginMode: 'edge',
+    edges: [7, 10], outerRadius: 4.88, connector: 'none' },
+  // 0.05 mm past the strip joins the edge cell; 0.8 mm is placed by the alignment
+  { name: 'edge, sliver past', drawerW: 195.05, drawerD: 170, marginMode: 'edge', alignX: 'end',
+    edges: [27, 0] },
+  { name: 'edge, margin left', drawerW: 195.8, drawerD: 195.8, marginMode: 'edge', edges: [27, 27],
+    alignX: 'start', alignY: 'start' },
+  { name: 'edge split dovetail', ...EDGE_SPLIT },
+  { name: 'edge split no joint', ...EDGE_SPLIT, connector: 'none' },
+  { name: 'edge split bowtie', ...EDGE_SPLIT, connector: 'bowtie', keyType: 'bowtie' },
+  { name: 'edge split puzzlekey', ...EDGE_SPLIT, connector: 'puzzlekey', keyType: 'puzzlekey' },
+  { name: 'edge split snap', ...EDGE_SPLIT, connector: 'snap', keyType: 'snap' },
+  { name: 'edge split hclip', ...EDGE_SPLIT, connector: 'hclip' },
+  { name: 'edge split hclip top', ...EDGE_SPLIT, connector: 'hclip', keyInsert: 'top', opens: true },
+  { name: 'edge split snap top', ...EDGE_SPLIT, connector: 'snap', keyType: 'snap',
+    keyMount: 'wall', keyInsert: 'top', opens: true },
+  { name: 'edge split puzzle', ...EDGE_SPLIT, connector: 'puzzle' },
+  { name: 'edge staggered', ...EDGE_SPLIT, drawerW: 6 * 42 + 34, edges: [34, 25], splitMode: 'staggered' },
+  { name: 'edge split @6', ...EDGE_SPLIT, arcSegs: 6 },
+  { name: 'edge skeleton', drawerW: 198, drawerD: 193, marginMode: 'edge', edges: [30, 25],
+    plateStyle: 'skeleton', connector: 'none' },
+  { name: 'edge magnets+screws', ...EDGE_SMALL, magnets: true, screws: true },
+  { name: 'edge magnets above', ...EDGE_SMALL, magnets: true, magnetSide: 'top' },
+  { name: 'edge extra floor', ...EDGE_SMALL, bottomPad: 2 },
 
   /* Quarantined until now. The lobe's far pole points along the seam, the boundary
      between two cell regions runs down that same line, and both regions cut the same
@@ -368,6 +413,8 @@ const CASES = [
      sit on whole cells, so the strips do not meet them. */
   { name: 'half bosses+magnets', ...HALF_SMALL, magnets: true, baseMode: 'bosses',
     quarantine: 'bosses abut, not overlap' },
+  { name: 'edge bosses+magnets', ...EDGE_SMALL, magnets: true, baseMode: 'bosses',
+    quarantine: 'bosses abut, not overlap' },
 ];
 
 let bad = 0;
@@ -533,15 +580,19 @@ for (const cs of CASES) {
     if (!good) bad++;
   }
 
-  if (cfg.marginMode === 'half') {
-    const got = [L.hX, L.hY];
-    const want = cs.strips || [0, 0];
+  if (cfg.marginMode === 'half' || cfg.marginMode === 'edge') {
+    const edge = cfg.marginMode === 'edge', what = edge ? 'edge' : 'half';
+    const got = edge ? [L.eX, L.eY] : [L.hX, L.hY];
+    const want = (edge ? cs.edges : cs.strips) || [0, 0];
     const sockets = halfSocketsCut(cfg, L, pieces);
     const same = got[0] === want[0] && got[1] === want[1];
-    const good = same && sockets.cut === sockets.of && sockets.of > 0;
-    console.log(`${''.padEnd(24)} half cells: column ${got[0]}, row ${got[1]}` +
+    // a case that names no strip expects none, and so no sockets
+    const none = !want[0] && !want[1];
+    const good = same && sockets.cut === sockets.of && (none ? sockets.of === 0 : sockets.of > 0) &&
+                 (!edge || (!L.hX && !L.hY));
+    console.log(`${''.padEnd(24)} ${what} cells: column ${got[0]}, row ${got[1]}` +
                 `${same ? '' : `, NOT THE ${want[0]} AND ${want[1]} THE CASE NAMES`}; ` +
-                `${sockets.cut} of ${sockets.of} half sockets cut at their own size` +
+                `${sockets.cut} of ${sockets.of} ${what} sockets cut at their own size` +
                 `${sockets.fail.length ? '   NOT CUT: ' + sockets.fail.slice(0, 3).join('; ') : ''}`);
     if (!good) bad++;
     /* No magnet or screw holes in a half cell, and the whole cells keep theirs: a hole
@@ -551,7 +602,7 @@ for (const cs of CASES) {
       const h = holeSurfaces(cfg, L, pieces);
       const ok = h.half === 0 && h.wholeWith === h.whole && h.whole > 0;
       console.log(`${''.padEnd(24)} holes: ${h.wholeWith} of ${h.whole} whole cells, ` +
-                  `${h.half} surfaces inside ${h.halves} half cells${ok ? '' : '   HOLES WRONG'}`);
+                  `${h.half} surfaces inside ${h.halves} ${what} cells${ok ? '' : '   HOLES WRONG'}`);
       if (!ok) bad++;
     }
     /* A known leak with half cells has to be the same leak as without them: the same
@@ -562,7 +613,7 @@ for (const cs of CASES) {
       const autoPieces = autoL.pieces.map((pc) => G.buildPiece(autoCfg, autoL, pc).polys);
       const mine = boundaryShare(pieces), theirs = boundaryShare(autoPieces);
       console.log(`${''.padEnd(24)} as solid margin: ${theirs}` +
-                  `${mine === theirs ? ' — the same, so the half cells add none' : '   HALF CELLS ADD TO IT'}`);
+                  `${mine === theirs ? ` — the same, so the ${what} cells add none` : `   ${what.toUpperCase()} CELLS ADD TO IT`}`);
       if (mine !== theirs) bad++;
     }
   }
@@ -600,9 +651,11 @@ function halfSocketsCut(cfg, L, pieces) {
   L.pieces.forEach((pc, i) => {
     const cells = [];   // [centre x, centre y, half size x, half size y], piece-local
     const x0 = pc.mL + pc.nx * pitch, y0 = pc.mF + pc.ny * pitch;
-    if (pc.hR) for (let j = 0; j < pc.ny; j++) cells.push([x0 + half / 2, pc.mF + j * pitch + half, half / 2, half]);
-    if (pc.hB) for (let k = 0; k < pc.nx; k++) cells.push([pc.mL + k * pitch + half, y0 + half / 2, half, half / 2]);
-    if (pc.hR && pc.hB) cells.push([x0 + half / 2, y0 + half / 2, half / 2, half / 2]);
+    // a strip's width: half a pitch for half cells, its own for edge cells (edgeStrips)
+    const sR = pc.hR ? half : pc.eR || 0, sB = pc.hB ? half : pc.eB || 0;
+    if (sR) for (let j = 0; j < pc.ny; j++) cells.push([x0 + sR / 2, pc.mF + j * pitch + half, sR / 2, half]);
+    if (sB) for (let k = 0; k < pc.nx; k++) cells.push([pc.mL + k * pitch + half, y0 + sB / 2, half, sB / 2]);
+    if (sR && sB) cells.push([x0 + sR / 2, y0 + sB / 2, sR / 2, sB / 2]);
     if (!cells.length) return;
     const tris = G.polysToTriangles(pieces[i]);
     for (const [cx, cy, hx, hy] of cells) {
@@ -646,10 +699,23 @@ function holeSurfaces(cfg, L, pieces) {
                        if (zz <= 2.5) return 2.15; return 2.15 - (zz - 2.5); };
   const zs = [0.5, 1.0, 1.5, 2.0, 2.4, pad + 0.3, pad + 1.2, pad + 2.0];
   const out = { whole: 0, wholeWith: 0, halves: 0, half: 0 };
+  /* The plate's own rounded corners are not holes. A half cell always had margin past it,
+     but an edge cell fills the leftover to the millimetre, so the plate's corner arc can
+     run through one: within that corner's own radius of a corner of the piece, nothing
+     is counted. Each corner by its own radius (cornerRadii, as buildPiece's rOf reads it,
+     which builds no rounder than asked), so a plate with one round corner keeps the
+     other three counted; by the roundest of the four, a 4.5 mm corner had all four skip
+     their corner cells' hole surfaces. */
+  const rr = cfg.cornerRadii || {};
+  const rAt = (k) => (rr[k] !== undefined ? rr[k] : cfg.outerRadius || 0) + 0.3;
   L.pieces.forEach((pc, i) => {
     const sl = zs.map((z) => [z, slice(G.polysToTriangles(pieces[i]), z)]);
-    for (let a = 0; a < pc.nx + (pc.hR ? 1 : 0); a++) for (let b = 0; b < pc.ny + (pc.hB ? 1 : 0); b++) {
-      const hx = a === pc.nx ? P / 4 : P / 2, hy = b === pc.ny ? P / 4 : P / 2;
+    const PW = pc.mL + pc.nx * P + pc.mR, PD = pc.mF + pc.ny * P + pc.mB;
+    const byCorner = (x, y) => [[0, 0, 'll'], [PW, 0, 'lr'], [0, PD, 'ul'], [PW, PD, 'ur']]
+      .some(([qx, qy, k]) => Math.abs(x - qx) < rAt(k) && Math.abs(y - qy) < rAt(k));
+    const sR = pc.hR ? P / 2 : pc.eR || 0, sB = pc.hB ? P / 2 : pc.eB || 0;   // as halfSocketsCut
+    for (let a = 0; a < pc.nx + (sR ? 1 : 0); a++) for (let b = 0; b < pc.ny + (sB ? 1 : 0); b++) {
+      const hx = a === pc.nx ? sR / 2 : P / 2, hy = b === pc.ny ? sB / 2 : P / 2;
       const cx = pc.mL + a * P + hx, cy = pc.mF + b * P + hy;
       let c = 0;
       for (const [z, segs] of sl) {
@@ -657,6 +723,7 @@ function holeSurfaces(cfg, L, pieces) {
         for (const [p, q] of segs) {
           const mx = (p[0] + q[0]) / 2 - cx, my = (p[1] + q[1]) / 2 - cy;
           if (Math.abs(mx) > hx - 0.3 || Math.abs(my) > hy - 0.3) continue;
+          if (byCorner(mx + cx, my + cy)) continue;
           if (d !== null && Math.abs(mx) < hx - d + 0.2 && Math.abs(my) < hy - d + 0.2) continue;
           c++;
         }
@@ -4156,7 +4223,7 @@ console.log('\nevery parameter in DEFAULTS is read by somebody:');
      marginMode was read by every case in this file while only two of its values were
      ever built, and the third adds geometry of its own: a mode no case reaches is the
      configuration-with-no-case ENGINE.md §5 calls worse than a quarantined one. */
-  const MODES = ['auto', 'custom', 'half'];
+  const MODES = ['auto', 'custom', 'half', 'edge'];
   const unbuilt = MODES.filter((m) => !modesRead.has(m));
   console.log(`  marginMode: ${MODES.filter((m) => modesRead.has(m)).join(', ')} built` +
               (unbuilt.length ? `   NEVER BUILT: ${unbuilt.join(', ')}` : ''));

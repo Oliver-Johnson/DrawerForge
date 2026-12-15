@@ -47,6 +47,15 @@ console.log('round trip');
       ] }, { bins: [{ x: 0, y: 0, u: 2, v: 1, hUnits: 2, wall: 1.2, floorT: 1.2, divX: 0, divY: 0 }] }])],
       ['bs', packLayers([{ bins: [{ x: 0, y: 0, u: 2.5, v: 0.5, hUnits: 4, wall: 1.2, floorT: 1.2,
         divX: 0, divY: 0 }] }])], ['v', '2']]) },
+    /* Edge cells (issue #16): the plate's own `mm` key says so, and a bin on one is an
+       ordinary bin in the last column or row — 333 × 199 is 7 cells and a 39 mm edge
+       column, 4 and a 31 mm edge row — so the drawer carries nothing new. */
+    { name: 'Edge cells', hash: D.encodePairs([['w', '333'], ['d', '199'], ['mm', 'edge'],
+      ['ax', 'center'], ['ay', 'center'],
+      ['bl', packLayers([{ bins: [
+        { x: 7, y: 0, u: 1, v: 1, hUnits: 3, wall: 1.2, floorT: 1.2, divX: 0, divY: 0 },
+        { x: 5, y: 4, u: 3, v: 1, hUnits: 3, wall: 1.2, floorT: 1.2, divX: 2, divY: 0 },
+      ] }])], ['v', '2']]) },
     /* Bins on the light base carry a 27th field (#21), with the lip's 26th before it, on or
        off, and a loose bin can be one too. */
     { name: 'Light', hash: D.encodePairs([['w', '306'], ['d', '380'],
@@ -74,7 +83,11 @@ console.log('round trip');
   check('half-size bins come back at their half sizes and places',
     sizes(half.get('bl')) === '[[[0.5,0,1.5,1],[2,0.5,0.5,2.5]],[[0,0,2,1]]]' &&
     sizes(half.get('bs')) === '[[[0,0,2.5,0.5]]]', sizes(half.get('bl')) + ' ' + sizes(half.get('bs')));
-  const light = new URLSearchParams(back[4].hash);
+  const edged = new URLSearchParams(back[4].hash);
+  check('edge cells come back with their bins on them',
+    edged.get('mm') === 'edge' && sizes(edged.get('bl')) === '[[[7,0,1,1],[5,4,3,1]]]',
+    edged.get('mm') + ' ' + sizes(edged.get('bl')));
+  const light = new URLSearchParams(back[5].hash);
   const bases = (ls) => JSON.stringify(unpackLayers(ls).map((L) => L.bins.map((b) => [!!b.lightBase, b.lip])));
   check('light bins come back light, each keeping its own lip',
     bases(light.get('bl')) === '[[[true,true],[true,false],[false,true]]]' &&

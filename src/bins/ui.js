@@ -151,21 +151,72 @@ function plateCells(W, D) {
      whole cells, and its margins take the strip on the right and the back: asked as
      'auto', the drawer was drawn up to half a cell off where the plate sits in it. The
      strip is not offered to bins here yet, so to this page it is margin. */
+  /* A plate with EDGE cells (edgeStrips in core.js) is another matter: those are offered
+     to bins here, as a column at x = wx and a row at y = wy past the whole cells, each at
+     its own width (ex, ey, in millimetres), and nx and ny count them. Its margins are
+     what is left past them, so drawerBox puts the plate where it sits. Not on a grid cut
+     down to GRID_MAX, whose last cell is then not the plate's last. */
+  const mode = pm ? 'custom' : hashExtras.mm === 'half' ? 'half' : hashExtras.mm === 'edge' ? 'edge' : 'auto';
   const c = gridCells({ drawerW: W, drawerD: D, pitch: SPEC.pitch,
-    marginMode: pm ? 'custom' : hashExtras.mm === 'half' ? 'half' : 'auto',
+    marginMode: mode,
     alignX: hashExtras.ax, alignY: hashExtras.ay,
     mLeft: pm ? Math.min(pm.l, W) : 0, mRight: pm ? Math.min(pm.r, W) : 0,
     mFront: pm ? Math.min(pm.f, D) : 0, mBack: pm ? Math.min(pm.b, D) : 0 });
-  return { nx: Math.max(1, Math.min(GRID_MAX, c.nx)), ny: Math.max(1, Math.min(GRID_MAX, c.ny)),
-           mL: c.mL, mR: c.mR, mF: c.mF, mB: c.mB };
+  const wx = Math.max(1, Math.min(GRID_MAX, c.nx)), wy = Math.max(1, Math.min(GRID_MAX, c.ny));
+  const ex = c.eX && wx === c.nx ? c.eX : 0, ey = c.eY && wy === c.ny ? c.eY : 0;
+  return { nx: wx + (ex ? 1 : 0), ny: wy + (ey ? 1 : 0), wx, wy, ex, ey,
+           mL: c.mL, mR: c.mR - ex, mF: c.mF, mB: c.mB - ey };
 }
+/* Millimetres from the grid's front left corner to a cell line, x across or y deep (a
+   half allowed), with an edge column or row (plateCells) at its own width: the map, the
+   preview and the bins' sizes all measure the grid through these. With no edge cells
+   it is n × 42, exactly as it was. */
+const mmAlong = (n, w, e) => (e && n > w ? w * SPEC.pitch + (n - w) * e : n * SPEC.pitch);
+const mmX = (g, x) => mmAlong(x, g.wx, g.ex);
+const mmY = (g, y) => mmAlong(y, g.wy, g.ey);
+/* The same on the map, in its svg units, S to a whole cell: across from its left side to
+   line x, and up from its front to line y. And the way back, from a point on the map to
+   where it would be on a map of whole cells, which is what cellFromEvent reads steps off. */
+const mapX = (g, x) => (g.ex && x > g.wx ? g.wx * S + (x - g.wx) * g.ex / SPEC.pitch * S : x * S);
+const mapY = (g, y) => (g.ey && y > g.wy ? g.wy * S + (y - g.wy) * g.ey / SPEC.pitch * S : y * S);
+const evenX = (g, vx) => (g.ex && vx > g.wx * S ? g.wx * S + (vx - g.wx * S) * SPEC.pitch / g.ex : vx);
+// down from the top, where the back of the drawer is: an edge row is the top of the map
+const evenYDown = (g, vy) => {
+  if (!g.ey) return vy;
+  const eh = g.ey / SPEC.pitch * S;
+  return vy < eh ? vy * SPEC.pitch / g.ey : S + (vy - eh);
+};
+/* The edge cells a bin on a layer stands on, { ex, ey } in millimetres, or null for a bin
+   that stands on none: one whose last column is the plate's edge column (x + u = nx), or
+   whose back row is its edge row. A half-size bin, a carved one, or one off a whole cell is
+   never an edge bin (placeWhy refuses them there; one a link brings is flagged in Checks
+   and built as it says). Nor is a loose bin, which is on no plate, nor the new-bin
+   settings. The size it is built at follows from where it stands, as the map draws it:
+   the edge cell is the drawer's, so a bin made for it fits this drawer and no other. */
+function edgeCellOf(b, g = grid()) {
+  if (!b || b === scratch || b === state || !(g.ex || g.ey) || !onWhole(b.x) || !onWhole(b.y) ||
+      isHalfSize(b)) return null;
+  const ex = g.ex && b.x + b.u === g.nx ? g.ex : 0;
+  const ey = g.ey && b.y + b.v === g.ny ? g.ey : 0;
+  return ex || ey ? { ex, ey } : null;
+}
+/* "the 27 mm column on the right and the 31 mm row at the back", or with 'a', "a 27 mm
+   edge column on the right ...": a grid's edge cells, for Checks and the README; '' for
+   none. */
+const edgeCellsText = (g, a) => [g.ex ? `${a} ${+g.ex.toFixed(2)} mm ${a === 'a' ? 'edge ' : ''}column on the right` : '',
+  g.ey ? `${a} ${+g.ey.toFixed(2)} mm ${a === 'a' ? 'edge ' : ''}row at the back` : ''].filter(Boolean).join(' and ');
+/* "2", or for an edge bin "1+27mm": its whole cells, and the edge cell's width. */
+const spanText = (n, e) => (!e ? `${n}` : n > 1 ? `${n - 1}+${+e.toFixed(2)}mm` : `${+e.toFixed(2)}mm`);
+// a bin's size as the page writes it, "2×1", or "1+27mm×1" for an edge bin
+const sizeText = (b, sep = '×') => { const e = edgeCellOf(b);
+  return `${spanText(b.u, e && e.ex)}${sep}${spanText(b.v, e && e.ey)}`; };
 function grid() {
-  const { nx, ny } = plateCells(state.drawerW, state.drawerD);
+  const { nx, ny, wx, wy, ex, ey } = plateCells(state.drawerW, state.drawerD);
   const avail = state.drawerH - state.plateH;
   /* By the drawer-height check's own sum, rounding allowance and all: without it 69.1 mm
      less a 2.15 mm plate came to 8.999… units here, and the summary said 8 where Checks
      said 9. */
-  return { nx, ny, avail, maxUnits: Math.max(1, unitsUnder(avail)) };
+  return { nx, ny, wx, wy, ex, ey, avail, maxUnits: Math.max(1, unitsUnder(avail)) };
 }
 /* Whether the drawer leaves no room above the baseplate. A link can hand this page a
    baseplate as tall as the drawer or taller, and Checks, the panel and the README gave
@@ -176,7 +227,42 @@ const noRoomAbove = (g) => !(g.avail >= 0.05);
 const whyNoRoom = (also = () => '') => `the baseplate alone is ${+state.plateH.toFixed(2)} mm${also(state.plateH)} ` +
   `tall and the drawer's usable height is ${+state.drawerH.toFixed(2)} mm${also(state.drawerH)}`;
 const EDGES = ['f', 'b', 'l', 'r'];
-const binCfg = (b) => ({ u: b.u, v: b.v, hUnits: b.hUnits, wall: b.wall,
+/* An edge bin (edgeCellOf) goes to the engine as its span in cells, a fraction, with the
+   edge cell's width beside it (edgeX, edgeY: see edgeSized in bin.js). Every other bin is
+   the config it always was, and has neither key. */
+const binCfg = (b) => {
+  const c = Object.assign(binCfgPlain(b), edgeCfg(b));
+  /* And an edge bin's dividers no more than fit across what it is built at (mostDividers),
+     which the fields, Apply to all, Split, Fill the rest and a resize all hold a count to
+     (heldTo, spanBuilt). A whole bin moved onto the edge column, or a link, can still
+     bring more: 20 fixed dividers asked of a 21 mm edge bin, where 14 fit, stood in its
+     18 mm cavity as one block. It is built with what fits, and named so, and keeps what it
+     asks for, as one asking for more removable ones than fit does. */
+  if (c.edgeX) c.divX = Math.min(c.divX || 0, mostDividers(c.u, c.wall));
+  if (c.edgeY) c.divY = Math.min(c.divY || 0, mostDividers(c.v, c.wall));
+  return c;
+};
+const edgeCfg = (b) => {
+  const e = edgeCellOf(b);
+  if (!e) return {};
+  const P = SPEC.pitch, out = {};
+  if (e.ex) Object.assign(out, { u: b.u - 1 + e.ex / P, edgeX: e.ex });
+  if (e.ey) Object.assign(out, { v: b.v - 1 + e.ey / P, edgeY: e.ey });
+  return out;
+};
+/* The bin as it is built: its own settings with an edge bin's span and edge widths over
+   them (edgeCfg). For the engine's questions the page asks of a bin rather than of its
+   binCfg, so they are answered of the part that is printed: the floor screws would raise
+   (floorBuilt), and the size a bed has to take (spanBuilt). */
+const edgeBuilt = (b) => Object.assign({}, b, edgeCfg(b));
+/* The floor as built (builtFloorT in bin.js): screws raise a thinner one to 1.85 mm, but an
+   edge bin has no screw holes whatever its box says, so its floor is the one asked for.
+   Asked of the bin as it stood, one with Screws ticked on the edge column was said to have
+   its floor built 1.85 mm thick, and keyed and named apart from the same part without. */
+const floorBuilt = (b) => builtFloorT(edgeBuilt(b));
+// its span in cells as built, { u, v }: an edge bin's last cell is its edge cell's width
+const spanBuilt = (b) => { const c = edgeCfg(b); return { u: c.u || b.u, v: c.v || b.v }; };
+const binCfgPlain = (b) => ({ u: b.u, v: b.v, hUnits: b.hUnits, wall: b.wall,
                          floorT: b.floorT, divX: b.divX, divY: b.divY,
                          solid: b.solid, edges: b.edges,
                          /* the stacking lip is per bin, and on unless a bin says otherwise:
@@ -220,7 +306,7 @@ const binCfg = (b) => ({ u: b.u, v: b.v, hUnits: b.hUnits, wall: b.wall,
    the bin has a size of its own, so nothing here changes an answer under its key. */
 const keptDivs = new Map();
 const builtDivs = (b) => {
-  const c = Object.assign(binCfg(b), { u: b.u || 1, v: b.v || 1 });
+  const c = Object.assign(binCfg(b), { u: b.u || 1, v: b.v || 1 }, edgeCfg(b));
   const key = (b.u && b.v ? '' : '1x1 ') + JSON.stringify(c);
   let d = keptDivs.get(key);
   if (!d) {
@@ -343,6 +429,7 @@ const LIGHT_SAY = {
   rails: 'removable dividers\u2019 rails and plates stand on a flat floor',
   scoop: 'a scoop would have to bridge a hollow foot',
   wall: 'walls this thick leave no room for a hollow foot under them',
+  edge: 'a bin on an edge cell stands on narrowed feet, which the hollow cups are not made for',
 };
 /* Whether "every cell" puts more holes in this bin than "corners" does: not on a 1x1,
    whose four sites are all corners. Where it does not, the two are one part. */
@@ -644,10 +731,10 @@ function noteHintSay(b) {
   }[s.why] || '', ''];
 }
 
-const typeKey = (b) => `${b.u}x${b.v}x${b.hUnits}` +
+const typeKey = (b) => `${sizeText(b, 'x')}x${b.hUnits}` +
   /* The floor as built: screws raise a thinner one to the same 1.85, so two bins that
      differ only below that are one part. Without screws it is the floor as asked. */
-  (b.solid ? '-solid' : `-w${b.wall}-f${builtFloorT(b)}` +
+  (b.solid ? '-solid' : `-w${b.wall}-f${floorBuilt(b)}` +
    /* A railed bin and a fixed-divider bin of the same size are DIFFERENT parts — one
       has a wall across it and the other has rails and a loose plate. Without this they
       would share a type, and therefore one STL, and you would print the wrong one. */
@@ -693,7 +780,7 @@ const typeKey = (b) => `${b.u}x${b.v}x${b.hUnits}` +
 const slot = (n) => Math.round(n * 2);          // cells to half slots
 const onWhole = (n) => Number.isInteger(n);
 /* The holes a bin's feet really get: none on a half-size bin, whatever its boxes say. */
-const holesBuilt = (b) => !!(b.magnets || b.screws) && !feetHolesOff(b);
+const holesBuilt = (b) => !!(b.magnets || b.screws) && !feetHolesOff(b) && !edgeCellOf(b);
 // the half slots a bin covers, at its own position or at (x, y)
 function slotsOf(b, x = b.x, y = b.y) {
   const X = slot(x), Y = slot(y), out = [];
@@ -724,6 +811,14 @@ const stepOf = () => (halfSteps ? 0.5 : 1);
    on a half step every foot would straddle two. Giving it quarter feet there instead
    would change its file when it moved, and a bin already printed could not follow. */
 const WHOLE_ON_WHOLE = 'A whole-size bin sits on whole cells.';
+/* And the reason a bin is refused an edge cell (plateCells): a bin there is built to the
+   cell's width on an edge foot (edgeSized in bin.js), which a half-size bin's quarter feet
+   and a carved bin's whole-cell mask are not. */
+const EDGE_WHOLE = 'An edge cell takes a whole bin, built to its width: not a half-size or carved one.';
+// the refusals said out loud, under the map: the others are there to be seen on it
+const saidAloud = (why) => why === WHOLE_ON_WHOLE || why === EDGE_WHOLE;
+// whether a box reaches the edge column or row
+const onEdgeCells = (g, x, y, u, v) => (!!g.ex && x + u > g.wx) || (!!g.ey && y + v > g.wy);
 
 function occupancyOf(k) {
   const g = grid(), W = 2 * g.nx, D = 2 * g.ny;
@@ -775,6 +870,9 @@ function placeWhy(x, y, u, v, ignore) {
   const g = grid();
   if (x < 0 || y < 0 || x + u > g.nx || y + v > g.ny) return 'outside';
   if (!isHalfSize({ u, v }) && !(onWhole(x) && onWhole(y))) return WHOLE_ON_WHOLE;
+  // the bin being moved or resized, when it is one, may be carved
+  if (onEdgeCells(g, x, y, u, v) &&
+      (isHalfSize({ u, v }) || (ignore >= 0 && B()[ignore] && isCarved(B()[ignore])))) return EDGE_WHOLE;
   const occ = occupancy(), X = slot(x), Y = slot(y);
   for (let j = 0; j < slot(v); j++)
     for (let i = 0; i < slot(u); i++) {
@@ -788,6 +886,7 @@ function canPlace(x, y, u, v, ignore) { return !placeWhy(x, y, u, v, ignore); }
 function canPlaceBin(b, x, y, ignore) {
   const g = grid(), occ = occupancy();
   if (!isHalfSize(b) && !(onWhole(x) && onWhole(y))) return false;
+  if (onEdgeCells(g, x, y, b.u, b.v) && (isHalfSize(b) || isCarved(b))) return false;
   for (const [px, py] of slotsOf(b, x, y)) {
     if (px < 0 || py < 0 || px >= 2 * g.nx || py >= 2 * g.ny) return false;
     const o = occ[py][px];
@@ -839,7 +938,8 @@ function setFootprint(b, nu, nv) {
    neither takes a half-size bin in this version. Their buttons go grey and say why
    rather than vanish, so the feature does not look missing. */
 const SHAPE_OFF = 'Carve and Merge work in whole cells, so they are off for half-size bins.';
-const carveOff = (b) => !!b && isHalfSize(b);
+const SHAPE_OFF_EDGE = 'Carve and Merge work in whole cells, so they are off for bins on an edge cell.';
+const carveOff = (b) => !!b && (isHalfSize(b) || !!edgeCellOf(b));
 /* Cut a cell out of a bin, or put one back. Both maps carve — the drawer map by
    alt-click or carve mode, the focus map by a plain click — and the rule for what a
    click may do is subtle enough (never empty the bin; never take back a cell another
@@ -1076,8 +1176,9 @@ function revealSelected() {
   const svg = $('fillmap'), m = svg.getScreenCTM && svg.getScreenCTM();
   if (!m || !svg.getClientRects().length) return;
   const g = grid(), p = svg.createSVGPoint();
-  p.x = 0; p.y = (g.ny - b.y - b.v) * S; const top = p.matrixTransform(m).y;
-  p.y = (g.ny - b.y) * S; const bottom = p.matrixTransform(m).y;
+  const H = mapY(g, g.ny);
+  p.x = 0; p.y = H - mapY(g, b.y + b.v); const top = p.matrixTransform(m).y;
+  p.y = H - mapY(g, b.y); const bottom = p.matrixTransform(m).y;
   /* Where the sheet's top will be, not where it is: it is still sliding up at this point,
      and a transform moves the box getBoundingClientRect reports. It sits on the bottom of
      the window, so its height is enough. */
@@ -1171,7 +1272,7 @@ function applyFocus() {
   updateUndoButtons();
   if (!on) return;
   const b = fBin();
-  $('focusName').textContent = `${b.u}×${b.v}×${b.hUnits}` + (b.note ? ` — ${b.note}` : '');
+  $('focusName').textContent = `${sizeText(b)}×${b.hUnits}` + (b.note ? ` — ${b.note}` : '');
   $('focusWhere').textContent = scratch ? 'not in the drawer'
     : `column ${b.x + 1}, row ${b.y + 1}` + (layers.length > 1 ? `, layer ${cur + 1}` : '');
   /* Worked out every draw, so the answer is on the button before you press it rather
@@ -1408,6 +1509,7 @@ function setDividerLimit(id, cfg) {
       most = dividersBuilt(Object.assign({}, cfg, { [id]: most }))[id];
   }
   $(id).max = most;
+  return most;
 }
 
 function readControls() {
@@ -1526,7 +1628,7 @@ function readControls() {
         if (!sizeTyping()) { $('u').value = b.u; $('v').value = b.v; }
         else sizeHeld = { u: b.u, v: b.v };
       }
-      if (why === WHOLE_ON_WHOLE) sizeNote = why;
+      if (saidAloud(why)) sizeNote = why;
     }
   } else if (!scratch && held) {
     /* With no bin selected the fields are the size of the next one drawn, and what they
@@ -1539,8 +1641,14 @@ function readControls() {
   }
   /* Several bins take the same settings, so the smallest of them sets the limit: the
      dividers that fit a 1x1 are the most any of them can be given. */
-  const sizes = sel.length > 1 && !scratch ? sel.map((i) => B()[i]) : [t];
-  const minU = Math.min(...sizes.map((x) => x.u)), minV = Math.min(...sizes.map((x) => x.v));
+  /* Each at the span it is built at (spanBuilt), where it stands: an edge bin's last cell
+     is the edge cell's width, and a 20.5 mm one was let ask for the 31 a 1x1 takes, where
+     14 fit. The one bin selected is asked at the size the fields settle on, where it is. */
+  const at = !scratch && b && sel.length === 1 ? { x: b.x, y: b.y } : {};
+  const sizes = sel.length > 1 && !scratch ? sel.map((i) => B()[i]) : [Object.assign({}, at, { u: t.u, v: t.v })];
+  const minU = Math.min(...sizes.map((x) => spanBuilt(x).u)), minV = Math.min(...sizes.map((x) => spanBuilt(x).v));
+  // and as the link reader holds a count, which knows no edge cells (unpackBin): divCount
+  const askU = Math.min(...sizes.map((x) => x.u)), askV = Math.min(...sizes.map((x) => x.v));
   /* With nothing selected the fields are the next bin drawn, which is drawn with fixed
      dividers whatever the box says (it takes the count, not Removable), so they are held
      to what fixed ones allow. Held to the rails, the bin chosen a moment before left its
@@ -1563,17 +1671,26 @@ function readControls() {
     return own && asked > x && asked === own[id] ? Math.min(asked, most) : x;
   };
   // the smallest bin's footprint, with what this pass gives every bin it applies to
-  const lim = binCfg(Object.assign({}, t, { u: minU, v: minV, cells: null, divX: 0, divY: 0,
-                                            divRemovable: t.divRemovable && !!own }));
+  const limOf = (over) => binCfg(Object.assign({}, t, over,
+                                               { cells: null, divX: 0, divY: 0, divRemovable: t.divRemovable && !!own }));
+  /* With several bins selected and one an edge bin, the limit is each bin's own, where it
+     stands, and the smallest is the most. The smallest span as a bare fraction (0.93 for a
+     39 mm edge) reaches the engine with no edge width beside it, which reads it as a whole
+     cell: removable dividers were let ask for 10 across two 39 mm edge bins where one
+     takes 9, and both were built with 9. Any other selection is the one config it was. */
+  const lims = sel.length > 1 && !scratch && sizes.some((x) => edgeCellOf(x))
+    ? sizes.map((x) => limOf({ x: x.x, y: x.y, u: x.u, v: x.v }))
+    : [limOf(at.x !== undefined ? { x: at.x, y: at.y } : { u: minU, v: minV })];
   /* The count across is held with the plates along the field asks for, as the count along
      is with the ones across: plates along can leave a side wall no room for its finger
      slot, and the bin then has its lip, which holds the plates across to fewer. Held as
      if there were none, a 1x1x3 with a 0.4 mm wall, a left slot and one plate along was
      let ask for 11 across and built 10. */
-  setDividerLimit('divX', Object.assign({}, lim, { divY: divCount('divY', mostDividers(minV, t.wall)) }));
-  t.divX = divCount('divX', mostDividers(minU, t.wall));
-  setDividerLimit('divY', Object.assign(lim, { divX: t.divX }));
-  t.divY = divCount('divY', mostDividers(minV, t.wall));
+  $('divX').max = Math.min(...lims.map((lim) =>
+    setDividerLimit('divX', Object.assign({}, lim, { divY: divCount('divY', mostDividers(askV, t.wall)) }))));
+  t.divX = divCount('divX', mostDividers(askU, t.wall));
+  $('divY').max = Math.min(...lims.map((lim) => setDividerLimit('divY', Object.assign(lim, { divX: t.divX }))));
+  t.divY = divCount('divY', mostDividers(askV, t.wall));
   /* Show the value actually used once you have left the field: typed past a limit, the
      box would otherwise go on saying 100 while the bin is built at 10. Never under the
      caret, where emptying the box to type a new number would have it filled back in
@@ -1675,7 +1792,9 @@ function readControls() {
      them could take a hole — the whole ones among them still do. */
   const holed = target || Object.assign({}, state, t);
   const holesFor = sel.length > 1 && !scratch ? sel.map((i) => B()[i]) : [holed];
-  const holesOff = holesFor.every((x) => feetHolesOff(x)) ? feetHolesOff(holesFor[0]) : '';
+  // asked of the bin as built, so that one on an edge cell (edgeCfg) gets the edge reason
+  const offOf = (x) => feetHolesOff(Object.assign({}, x, edgeCfg(x)));
+  const holesOff = holesFor.every((x) => offOf(x)) ? offOf(holesFor[0]) : '';
   $('magnets').disabled = $('screws').disabled = !!holesOff;
   $('feetOff').textContent = holesOff;
   $('feetOff').style.display = holesOff ? '' : 'none';
@@ -1752,10 +1871,14 @@ function readControls() {
   $('mergeBins').style.display = many ? '' : 'none';
   $('mergeBins').disabled = mergeNo;
   $('mergeHint').style.display = many && !mergeNo ? '' : 'none';
-  $('shapeOff').textContent = SHAPE_OFF;
+  /* An edge bin's reason is its own: it is whole cells, but one of them is an edge cell,
+     which a mask does not count (edgeSized in bin.js). Only when the bins greyed are all
+     edge bins, so a half-size one keeps the words it had. */
+  const offOnes = (one ? [scratch || B()[selected]] : selAll().map((i) => B()[i])).filter(carveOff);
+  $('shapeOff').textContent = offOnes.length && offOnes.every((b) => !isHalfSize(b)) ? SHAPE_OFF_EDGE : SHAPE_OFF;
   $('shapeOff').style.display = carveNo || mergeNo ? '' : 'none';
   const selBin = selected >= 0 ? B()[selected] : null;
-  const needsSplit = !!selBin && !fitsBed(selBin.u, selBin.v) && !!splitPlan(selBin);
+  const needsSplit = !!selBin && !fitsBed(spanBuilt(selBin).u, spanBuilt(selBin).v) && !!splitPlan(selBin);
   $('splitFit').style.display = needsSplit ? '' : 'none';
   $('splitHint').style.display = needsSplit ? '' : 'none';
   if (needsSplit) {
@@ -1781,14 +1904,16 @@ function readControls() {
      except while they are being typed into, where rewriting the value under the
      caret turns "12" into "1". */
   const g = grid();
-  if (document.activeElement !== $('gridX')) $('gridX').value = g.nx;
-  if (document.activeElement !== $('gridY')) $('gridY').value = g.ny;
+  /* Whole cells: an edge cell is the leftover put to use, and typing n here asks for a
+     drawer of n whole cells, which has none (see the fields' input handler). */
+  if (document.activeElement !== $('gridX')) $('gridX').value = g.wx;
+  if (document.activeElement !== $('gridY')) $('gridY').value = g.wy;
   /* And they stop where the drawer does: the most cells is what a drawer at the cap holds
      once the plate's margins are off it, so the spinner stops where the written drawer
      stops growing (see the fields' input handler). It was GRID_MAX whatever the margins,
      which spun on past the room they leave. */
   const top = plateCells(DRAWER_MAX, DRAWER_MAX);
-  $('gridX').max = top.nx; $('gridY').max = top.ny;
+  $('gridX').max = top.wx; $('gridY').max = top.wy;
   stepsFollowLayout();
   /* Last, so it sees the selection this pass settled on — and so the one class that
      decides what focus hides is applied after every other visibility decision above,
@@ -2125,19 +2250,19 @@ function drawFocusMap() {
  * centre, in a frame turned a quarter anticlockwise when turn is set. */
 const LABEL = { CH: 0.62, ASC: 0.95, DESC: 0.27, GAP: 1.5,
                 size: { blabel: 12, bsize: 9.5, bsub: 9.5, bnote: 9 } };
-function binLabels(b) {
-  let roomW = b.u * S - 10, roomH = b.v * S - 8;     // the rect's 2 inset, plus clearance
-  const size = `${b.u}×${b.v}`;
+function binLabels(b, w = b.u * S, h = b.v * S) {
+  let roomW = w - 10, roomH = h - 8;     // the rect's 2 inset, plus clearance
+  const size = sizeText(b);
   const across = (str, cls, room) => str.length * LABEL.CH * LABEL.size[cls] <= room;
   let top = 'blabel', turn = false;
   if (!across(size, top, roomW)) {
     // turned, the line has the bin's width to stand in, edge to edge inside the outline
     const way = [['blabel', true], ['bsize', false], ['bsize', true]].find(([cls, t]) =>
-      across(size, cls, t ? b.v * S - 10 : roomW) &&
-      (LABEL.ASC + LABEL.DESC) * LABEL.size[cls] <= (t ? b.u : b.v) * S - 4);
+      across(size, cls, t ? h - 10 : roomW) &&
+      (LABEL.ASC + LABEL.DESC) * LABEL.size[cls] <= (t ? w : h) - 4);
     if (!way) return [];
     [top, turn] = way;
-    if (turn) [roomW, roomH] = [b.v * S - 10, b.u * S - 8];
+    if (turn) [roomW, roomH] = [h - 10, w - 8];
   }
   const fits = (str, cls) => across(str, cls, roomW);
   const lines = [{ cls: top, text: size, rank: 0 }];
@@ -2172,14 +2297,16 @@ function drawMap() {
      which mode it is in. */
   if (focused) { drawFocusMap(); return; }
   const g = grid(), svg = $('fillmap');
-  const W = g.nx * S, H = g.ny * S;
+  /* Laid out through mapX and mapY, which draw an edge column or row at its own width
+     (plateCells) and every whole cell S across, as the map always did. */
+  const X = (x) => mapX(g, x), W = X(g.nx), H = mapY(g, g.ny);
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
   /* Pair the map with the 3D view only when the grid is portrait or square. A wide
      drawer's map wants the full stage width, and halving it to sit beside the preview
      would make the thing you actually work in smaller — the opposite of the point. */
   const top = document.querySelector('.stagetop');
-  const wide = g.nx / g.ny > 1.15;
+  const wide = W / H > 1.15;
   top.classList.toggle('wide', wide);
 
   /* Size from the STAGE, never from the map's own container. The column width is set
@@ -2284,7 +2411,7 @@ function drawMap() {
   while (svg.firstChild) svg.removeChild(svg.firstChild);
   const el = (n, a) => { const e = document.createElementNS(SVGNS, n);
     for (const k in a) e.setAttribute(k, a[k]); return e; };
-  const sy = (y, v) => (g.ny - y - v) * S;
+  const sy = (y, v) => H - mapY(g, y + v);
 
   const occ = occupancy();
   const sup = support(cur);
@@ -2299,28 +2426,33 @@ function drawMap() {
         free: occ[2 * y + j][2 * x + i] === -1, dead: cur > 0 && !sup.ok[2 * y + j][2 * x + i] }));
       const same = q.every((s) => s.free === q[0].free && s.dead === q[0].dead);
       const free = q.some((s) => s.free && !s.dead), dead = same && q[0].dead;
-      const c = el('rect', { class: 'cell' + (free && !dead ? ' free' : '') + (dead ? ' dead' : ''),
-        x: x * S, y: sy(y, 1), width: S, height: S });
+      // an edge cell (plateCells) at its own width, and marked as one
+      const cw = X(x + 1) - X(x), ch = sy(y, 0) - sy(y, 1);
+      const c = el('rect', { class: 'cell' + (free && !dead ? ' free' : '') + (dead ? ' dead' : '') +
+        ((g.ex && x === g.wx) || (g.ey && y === g.wy) ? ' edgecell' : ''),
+        x: X(x), y: sy(y, 1), width: cw, height: ch });
       svg.appendChild(c);
       if (!same)
         for (const s of q.filter((s) => s.dead))
-          svg.appendChild(el('rect', { class: 'cell dead', x: x * S + s.i * H2,
-            y: sy(y, 1) + (1 - s.j) * H2, width: H2, height: H2 }));
+          svg.appendChild(el('rect', { class: 'cell dead', x: X(x) + s.i * cw / 2,
+            y: sy(y, 1) + (1 - s.j) * ch / 2, width: cw / 2, height: ch / 2 }));
     }
   /* Half steps draw a dashed line through the middle of every cell, both ways: the
      places a half-size bin can start. One path for the lot. */
   if (halfSteps) {
     let d = '';
-    for (let x = 0; x < g.nx; x++) d += `M${x * S + H2} 0V${H}`;
-    for (let y = 0; y < g.ny; y++) d += `M0 ${y * S + H2}H${W}`;
+    // through the whole cells only: an edge cell takes no half-size bin (placeWhy)
+    for (let x = 0; x < g.wx; x++) d += `M${x * S + H2} 0V${H}`;
+    const below = H - g.wy * S;          // under an edge row, which is the top of the map
+    for (let y = 0; y < g.wy; y++) d += `M0 ${below + y * S + H2}H${W}`;
     svg.appendChild(el('path', { class: 'midline', d }));
   }
 
   // ghost the layer below so you can line bins up with what supports them
   if (cur > 0)
     for (const b of layers[cur - 1].bins)
-      svg.appendChild(el('rect', { class: 'ghostbin', x: b.x * S + 3, y: sy(b.y, b.v) + 3,
-        width: b.u * S - 6, height: b.v * S - 6, rx: 5 }));
+      svg.appendChild(el('rect', { class: 'ghostbin', x: X(b.x) + 3, y: sy(b.y, b.v) + 3,
+        width: X(b.x + b.u) - X(b.x) - 6, height: sy(b.y, 0) - sy(b.y, b.v) - 6, rx: 5 }));
 
   const claims = { [cur]: layerClaims(cur) };
   B().forEach((b, i) => {
@@ -2330,9 +2462,11 @@ function drawMap() {
     const cells = binCells(b);
     const held = new Set(cells.map(([dx, dy]) => dx + ',' + dy));
     let r = null;
+    // the bin's box on the map, edge cells and all
+    const bw = X(b.x + b.u) - X(b.x), bh = sy(b.y, 0) - sy(b.y, b.v);
     if (!isCarved(b)) {
-      r = el('rect', { class: cls, x: b.x * S + 2, y: sy(b.y, b.v) + 2,
-                       width: b.u * S - 4, height: b.v * S - 4, rx: 5 });
+      r = el('rect', { class: cls, x: X(b.x) + 2, y: sy(b.y, b.v) + 2,
+                       width: bw - 4, height: bh - 4, rx: 5 });
       r.dataset.i = i; svg.appendChild(r);
     } else {
       /* A carved bin is drawn cell by cell with the border on exposed edges only,
@@ -2353,8 +2487,8 @@ function drawMap() {
         if (!held.has(dx + ',' + (dy + 1))) line(px + 1, py - 1, px + S - 1, py - 1);
       }
     }
-    const cx = (b.x + b.u / 2) * S, cy = sy(b.y, b.v) + b.v * S / 2;
-    for (const t of binLabels(b)) {
+    const cx = X(b.x) + bw / 2, cy = sy(b.y, b.v) + bh / 2;
+    for (const t of binLabels(b, bw, bh)) {
       const e = el('text', { class: t.cls, x: cx, y: cy + t.dy, 'text-anchor': 'middle' });
       if (t.turn) e.setAttribute('transform', `rotate(-90 ${cx} ${cy})`);
       e.textContent = t.text;
@@ -2364,10 +2498,10 @@ function drawMap() {
     // what makes it safe for the labels to shorten or drop a line in a small bin
     const tip = document.createElementNS(SVGNS, 'title');
     tip.textContent = (b.note ? b.note + ' — ' : '') +
-      `${b.u}×${b.v}, ${plural(b.hUnits, 'unit')} (${b.hUnits * SPEC.unitH} mm)`;
+      `${sizeText(b)}, ${plural(b.hUnits, 'unit')} (${b.hUnits * SPEC.unitH} mm)`;
     r.appendChild(tip);
     if (issues.length) {
-      const warn = el('text', { class: 'bwarn', x: b.x * S + 13, y: sy(b.y, b.v) + 20 });
+      const warn = el('text', { class: 'bwarn', x: X(b.x) + 13, y: sy(b.y, b.v) + 20 });
       warn.textContent = '⚠';
       const tip = document.createElementNS(SVGNS, 'title');
       tip.textContent = issues.join('; ');
@@ -2377,7 +2511,7 @@ function drawMap() {
     if (i === selected && selAll().length === 1)   // grips need one bin, not several
       for (const [hx, hy, key] of [[b.x, b.y, 'lf'], [b.x + b.u, b.y, 'rf'],
                                    [b.x, b.y + b.v, 'lb'], [b.x + b.u, b.y + b.v, 'rb']]) {
-        const h = el('rect', { class: 'grip', x: hx * S - 6, y: (g.ny - hy) * S - 6,
+        const h = el('rect', { class: 'grip', x: X(hx) - 6, y: sy(hy, 0) - 6,
                                width: 12, height: 12, rx: 3 });
         h.dataset.handle = key;
         svg.appendChild(h);
@@ -2388,11 +2522,7 @@ function drawMap() {
      bin has its own highlight and grips, and the arrows move it), and only shown while
      the map has the keyboard's focus (style.css), so a pointer user never sees it. */
   clampCursor();
-  if (selected < 0) {
-    const st = stepOf();
-    svg.appendChild(el('rect', { class: 'kcursor', x: kbX * S + 1, y: sy(kbY, st) + 1,
-      width: st * S - 2, height: st * S - 2, rx: 4 }));
-  }
+  if (selected < 0) svg.appendChild(el('rect', Object.assign({ class: 'kcursor' }, cursorBox(g), { rx: 4 })));
 
   /* Only a create drag has an anchor to rubber-band from. Drawing this for a resize
      or a move read x0/y0 off a drag that never set them, so every attribute came out
@@ -2400,7 +2530,7 @@ function drawMap() {
   if (drag && drag.mode === 'create') {
     const { x, y, u, v } = dragBox(drag);
     svg.appendChild(el('rect', { class: 'drag' + (canPlace(x, y, u, v, -1) ? '' : ' bad'),
-      x: x * S + 1, y: sy(y, v) + 1, width: u * S - 2, height: v * S - 2, rx: 5 }));
+      x: X(x) + 1, y: sy(y, v) + 1, width: X(x + u) - X(x) - 2, height: sy(y, 0) - sy(y, v) - 2, rx: 5 }));
   }
 
   /* To anything that cannot see it, the map is one image with no alt text — the whole
@@ -2411,13 +2541,15 @@ function drawMap() {
      not useful, and the piece table below already lists every one of them as real
      text a screen reader can navigate. */
   const listed = B().slice(0, 12).map((b) =>
-    `${b.u} by ${b.v}${isCarved(b) ? ' carved' : ''} at column ${b.x + 1}, row ${b.y + 1}`);
+    `${sizeText(b, ' by ')}${isCarved(b) ? ' carved' : ''} at column ${b.x + 1}, row ${b.y + 1}`);
   const more = B().length - listed.length;
   drawMapPrompt();
   svg.setAttribute('aria-label',
     `Drawer layout map, front of the drawer at the bottom. ` +
     `Layer ${cur + 1} of ${layers.length}, grid ${g.nx} by ${g.ny} cells ` +
     `in a ${state.drawerW} by ${state.drawerD} millimetre drawer. ` +
+    (g.ex || g.ey ? `The ${[g.ex ? `last column is ${+g.ex.toFixed(2)}` : '', g.ey ? `back row ${+g.ey.toFixed(2)}` : '']
+      .filter(Boolean).join(' and the ')} millimetres: edge cells. ` : '') +
     (B().length
       ? `${plural(B().length, 'bin')} on this layer: ` +
         listed.join('; ') + (more > 0 ? `; and ${more} more` : '') + '.'
@@ -2490,6 +2622,18 @@ function clampCursor() {
   const g = grid(), st = stepOf();
   kbX = Math.max(0, Math.min(g.nx - st, Math.floor(kbX / st + 1e-9) * st));
   kbY = Math.max(0, Math.min(g.ny - st, Math.floor(kbY / st + 1e-9) * st));
+  /* An edge cell is one step whatever the steps are, as it is to the pointer (cellFromEvent):
+     it takes a whole bin only, so the cursor stops at its start. On half steps it went on
+     to half way across a 21 mm edge column, where Enter could place nothing. */
+  if (g.ex && kbX > g.wx) kbX = g.wx;
+  if (g.ey && kbY > g.wy) kbY = g.wy;
+}
+/* The cursor's box on the map, one step square, or the whole edge cell it is in. */
+function cursorBox(g) {
+  const st = stepOf(), x1 = kbX + (g.ex && kbX >= g.wx ? 1 : st), y1 = kbY + (g.ey && kbY >= g.wy ? 1 : st);
+  const H = mapY(g, g.ny);
+  return { x: mapX(g, kbX) + 1, y: H - mapY(g, y1) + 1,
+           width: mapX(g, x1) - mapX(g, kbX) - 2, height: mapY(g, y1) - mapY(g, kbY) - 2 };
 }
 /* A live region says what changed, so the same words twice are said once: the second press
    at the edge of the drawer would be silent. A trailing no-break space is a change that is
@@ -2499,7 +2643,7 @@ const keySay = (t) => {
   r.textContent = t && r.textContent === t ? t + '\u00a0' : t;
 };
 const placeWords = (x, y) => `column ${x + 1}, row ${y + 1}`;
-const binWords = (b) => `${b.u} by ${b.v}${isCarved(b) ? ' carved' : ''} bin`;
+const binWords = (b) => `${sizeText(b, ' by ')}${isCarved(b) ? ' carved' : ''} bin`;
 const HOLDING = 'Arrows move it, Shift and arrows resize it, Delete removes it, Escape puts it down.';
 // what is under the cursor, in the words the map's own label uses for a bin
 function cursorWords() {
@@ -2513,8 +2657,8 @@ function cursorWords() {
 function showCursor() {
   const r = document.querySelector('#fillmap .kcursor');
   if (!r) return;
-  r.setAttribute('x', kbX * S + 1);
-  r.setAttribute('y', (grid().ny - kbY - stepOf()) * S + 1);
+  const box = cursorBox(grid());
+  for (const k of ['x', 'y', 'width', 'height']) r.setAttribute(k, box[k]);
 }
 function pickUp(i) {
   selExtra.clear(); selected = i;
@@ -2536,7 +2680,7 @@ function placeAtCursor() {
   clampCursor();
   const u = state.u, v = state.v, why = placeWhy(kbX, kbY, u, v, -1);
   if (why) {
-    mapSay(why === WHOLE_ON_WHOLE ? why : why === 'outside'
+    mapSay(saidAloud(why) ? why : why === 'outside'
       ? `A ${u}×${v} bin does not fit inside the drawer there.`
       : `Something is in the way of a ${u}×${v} bin there.`);
     return;
@@ -2556,7 +2700,8 @@ function openMenuFromKeys() {
   menuKeyAt = performance.now();
   if (!b) return closeMenu();
   const svg = $('fillmap'), g = grid(), p = svg.createSVGPoint();
-  p.x = (b.x + b.u / 2) * S; p.y = (g.ny - b.y - b.v / 2) * S;
+  p.x = (mapX(g, b.x) + mapX(g, b.x + b.u)) / 2;
+  p.y = mapY(g, g.ny) - (mapY(g, b.y) + mapY(g, b.y + b.v)) / 2;
   const q = p.matrixTransform(svg.getScreenCTM());
   hideTip();
   openMenu(q.x, q.y, cur, i);
@@ -2644,26 +2789,37 @@ function cellFromEvent(e) {
     vx = loc.x; vy = loc.y;
   } else {                                    // detached or display:none
     const r = svg.getBoundingClientRect();
-    vx = (e.clientX - r.left) / (r.width || 1) * g.nx * S;
-    vy = (e.clientY - r.top) / (r.height || 1) * g.ny * S;
+    vx = (e.clientX - r.left) / (r.width || 1) * mapX(g, g.nx);
+    vy = (e.clientY - r.top) / (r.height || 1) * mapY(g, g.ny);
   }
+  // read as on a map of whole cells, an edge cell (plateCells) counted as one
+  vx = evenX(g, vx); vy = evenYDown(g, vy);
   const sx = Math.max(0, Math.min(2 * g.nx - 1, Math.floor(vx / (S / 2))));
   const sy = Math.max(0, Math.min(2 * g.ny - 1, 2 * g.ny - 1 - Math.floor(vy / (S / 2))));
   const cell = { x: Math.floor(sx / 2), y: Math.floor(sy / 2) };
-  return { x: halfSteps ? sx / 2 : cell.x, y: halfSteps ? sy / 2 : cell.y,
+  /* An edge cell is one step whatever the steps are: it takes a whole bin only (placeWhy),
+     so half way across it is still the cell. */
+  const inEdgeX = !!g.ex && cell.x === g.wx, inEdgeY = !!g.ey && cell.y === g.wy;
+  return { x: halfSteps && !inEdgeX ? sx / 2 : cell.x, y: halfSteps && !inEdgeY ? sy / 2 : cell.y,
            slot: { x: sx, y: sy }, cell };
 }
 /* The box a create drag has swept, from the step it started in to the one under the
    pointer, both included. */
-const dragBox = (d) => ({ x: Math.min(d.x0, d.x1), y: Math.min(d.y0, d.y1),
-                          u: Math.abs(d.x1 - d.x0) + d.st, v: Math.abs(d.y1 - d.y0) + d.st });
+const dragBox = (d, g = grid()) => ({ x: Math.min(d.x0, d.x1), y: Math.min(d.y0, d.y1),
+  u: spanTo(d.x0, d.x1, d.st, g.wx, g.ex), v: spanTo(d.y0, d.y1, d.st, g.wy, g.ey) });
+/* The span from step a to step b, both included: a step each way, but where the far one is
+   an edge cell (at w, with e its width), that cell is one step whatever the steps are, as
+   cellFromEvent reads it, so the span takes all of it. On half steps a drag onto the edge
+   column came to a half more than its whole cells, a half-size bin, which an edge cell
+   refuses, and no bin could be drawn or stretched onto one. */
+const spanTo = (a, b, st, w, e) => Math.abs(a - b) + (e && Math.max(a, b) === w ? 1 : st);
 /* A new bin as the settings in panel 03 describe it, at x, y and this size. The release of
    a drag and Enter on the map both end here. Its dividers are held to the size it is drawn
    at, which a drag can make smaller than the one the settings describe: left to the pass
    that follows, the bin was filed with the count over its limit, and the first Undo gave
    that back (heldTo). */
-const binFromState = (x, y, u, v) => ({ x, y, u, v, hUnits: state.hUnits, wall: state.wall,
-  floorT: state.floorT, divX: heldTo(state.divX, u, state.wall), divY: heldTo(state.divY, v, state.wall),
+const binFromState = (x, y, u, v, sp = spanBuilt({ x, y, u, v })) => ({ x, y, u, v, hUnits: state.hUnits, wall: state.wall,
+  floorT: state.floorT, divX: heldTo(state.divX, sp.u, state.wall), divY: heldTo(state.divY, sp.v, state.wall),
   solid: state.solid, scoop: state.scoop, label: state.label,
   labelMode: state.labelMode, note: '',
   magnets: state.magnets, screws: state.screws, holesEvery: state.holesEvery,
@@ -2729,7 +2885,11 @@ function initMap() {
        is the one cell you cannot. */
     if (handle && !e.altKey && !carving && selected >= 0 && B()[selected]) {
       drawLanded();
-      const b = B()[selected], st = stepOf();
+      const b = B()[selected], st = stepOf(), gNow = grid();
+      /* A bin on an edge cell is a whole bin, so it is pulled a whole cell at a time on both
+         axes, as the arrow keys take it: half a cell is a size it refuses, along the edge
+         and across it (its far side stays on the edge cell). */
+      const eb = edgeCellOf(b), wholeX = !!eb, wholeY = !!eb;
       /* The anchor is the step at the far corner, which stays put. In half steps the
          grips resize in halves; in whole ones a half-size bin keeps its far edge where
          it is, and the near one follows the pointer in whole cells. The undo step is
@@ -2739,8 +2899,10 @@ function initMap() {
                /* the counts it was pressed with: held to each size the grip passes through,
                   and given back if it is pulled out again before it is let go */
                divX: b.divX, divY: b.divY,
-               ax: handle[0] === 'l' ? b.x + b.u - st : b.x,
-               ay: handle[1] === 'f' ? b.y + b.v - st : b.y,
+               /* an edge cell at the far side is one step whatever the steps are (spanTo) */
+               ax: handle[0] === 'l' ? b.x + b.u - (gNow.ex && b.x + b.u === gNow.nx ? 1 : wholeX ? 1 : st) : b.x,
+               ay: handle[1] === 'f' ? b.y + b.v - (gNow.ey && b.y + b.v === gNow.ny ? 1 : wholeY ? 1 : st) : b.y,
+               wholeX, wholeY,
                x1: c.x, y1: c.y };
       if (svg.setPointerCapture) svg.setPointerCapture(e.pointerId);
       return;
@@ -2810,7 +2972,7 @@ function initMap() {
        a carved shape a resize made half-size has gone for good, so that stays said while
        the bin is half-size: pulled back to a whole size in the same drag it is a plain
        rectangle, which may be carved, and the line went on saying it could not be. */
-    const say = (why) => mapSay(why === WHOLE_ON_WHOLE ? why
+    const say = (why) => mapSay(saidAloud(why) ? why
       : drag.dropped && isHalfSize(B()[drag.idx]) ? SHAPE_DROPPED_MAP : '');
     /* A move or a resize files its undo step with the layout as the press found it, at
        its first real change. Filed at the press, a click that only selected a bin was a
@@ -2840,8 +3002,11 @@ function initMap() {
       return;
     }
     // resize: the opposite corner stays put, this one follows the pointer
-    const nx = Math.min(c.x, drag.ax), ny = Math.min(c.y, drag.ay);
-    const nu = Math.abs(c.x - drag.ax) + drag.st, nv = Math.abs(c.y - drag.ay) + drag.st;
+    const cx = drag.wholeX ? Math.floor(c.x) : c.x, cy = drag.wholeY ? Math.floor(c.y) : c.y;
+    const nx = Math.min(cx, drag.ax), ny = Math.min(cy, drag.ay);
+    const g = grid();
+    const nu = spanTo(cx, drag.ax, drag.wholeX ? 1 : drag.st, g.wx, g.ex),
+          nv = spanTo(cy, drag.ay, drag.wholeY ? 1 : drag.st, g.wy, g.ey);
     if (nx === b.x && ny === b.y && nu === b.u && nv === b.v) return;
     const why = placeWhy(nx, ny, nu, nv, drag.idx);
     if (why) { say(why); return; }
@@ -2852,7 +3017,7 @@ function initMap() {
        gets one (pointercancel, a release in another window) would leave the bin over its
        limit, built, exported and saved so, and the release's own pass would file an undo
        step holding that bin. */
-    b.divX = heldTo(drag.divX, nu, b.wall); b.divY = heldTo(drag.divY, nv, b.wall);
+    b.divX = heldTo(drag.divX, spanBuilt(b).u, b.wall); b.divY = heldTo(drag.divY, spanBuilt(b).v, b.wall);
     say('');                                             // about the size it is now
     drag.moved = true;
     writeControls(b); drawMap();
@@ -2921,9 +3086,10 @@ $('fillRest').addEventListener('click', () => {
       // on upper layers, only place where the support underneath is level
       const probe = { x, y, u, v };
       if (cur > 0) { const st = seat(probe, cur); if (!st.flat || !st.solidBelow) continue; }
+      const sp = spanBuilt(probe);
       B().push({ x, y, u, v, hUnits: state.hUnits, wall: state.wall,
-                 floorT: state.floorT, divX: heldTo(state.divX, u, state.wall),
-                 divY: heldTo(state.divY, v, state.wall),
+                 floorT: state.floorT, divX: heldTo(state.divX, sp.u, state.wall),
+                 divY: heldTo(state.divY, sp.v, state.wall),
                  solid: state.solid, scoop: state.scoop, label: state.label,
                  labelMode: state.labelMode, note: '',
                  magnets: state.magnets, screws: state.screws, holesEvery: state.holesEvery,
@@ -2978,8 +3144,8 @@ $('splitFit').addEventListener('click', () => {
           .map(([x, y]) => [x - rx, y - ry]);
       if (half || cells.length)               // a piece the carve emptied is not a bin
         B().push(Object.assign({}, src, { x: ox, y: oy, u: uu, v: vv,
-                                          divX: heldTo(src.divX, uu, src.wall),
-                                          divY: heldTo(src.divY, vv, src.wall),
+                                          divX: heldTo(src.divX, spanBuilt({ x: ox, y: oy, u: uu, v: vv }).u, src.wall),
+                                          divY: heldTo(src.divY, spanBuilt({ x: ox, y: oy, u: uu, v: vv }).v, src.wall),
                                           cells: half || cells.length === uu * vv ? null : cells,
                                           edges: Object.assign({}, src.edges) }));
       ox += uu;
@@ -3033,10 +3199,10 @@ $('applyAll').addEventListener('click', () => {
   /* The source's own counts, held to its own size once: one already over its limit would
      otherwise hand its count as it stood to the bins before it in the list and the held
      one to those after, so every bin takes the same whichever order they sit in. */
-  const sx = heldTo(s.divX, s.u, s.wall), sy = heldTo(s.divY, s.v, s.wall);
+  const ss = spanBuilt(s), sx = heldTo(s.divX, ss.u, s.wall), sy = heldTo(s.divY, ss.v, s.wall);
   for (const b of B()) Object.assign(b, {
     hUnits: s.hUnits, wall: s.wall, floorT: s.floorT,
-    divX: heldTo(sx, b.u, s.wall), divY: heldTo(sy, b.v, s.wall),
+    divX: heldTo(sx, spanBuilt(b).u, s.wall), divY: heldTo(sy, spanBuilt(b).v, s.wall),
     solid: s.solid, scoop: s.scoop, label: s.label,
     labelMode: s.labelMode, magnets: !!s.magnets, screws: !!s.screws, holesEvery: !!s.holesEvery,
     insert: +s.insert || 0, insertDepth: +s.insertDepth || 0,
@@ -3225,6 +3391,10 @@ const halvesAtBothEnds = (at, n, parts) => parts.length === 1 && !onWhole(at) &&
 // fewest pieces that each fit; ties broken towards squarer pieces
 function splitPlan(b) {
   let best = null;
+  /* each piece as it is built: the last one across an edge bin stands on the edge cell, and
+     is that much narrower (spanBuilt) */
+  const e = edgeCellOf(b), P = SPEC.pitch;
+  const built = (ps, w) => (w ? ps.map((n, i) => (i === ps.length - 1 ? n - 1 + w / P : n)) : ps);
   for (let nx = 1; nx <= Math.ceil(b.u); nx++)
     for (let ny = 1; ny <= Math.ceil(b.v); ny++) {
       let xs = splitParts(b.x, b.u, nx), ys = splitParts(b.y, b.v, ny);
@@ -3237,7 +3407,7 @@ function splitPlan(b) {
         if (!piecesStand(b.x, xs, b.y, ys)) continue;
       }
       const pu = Math.max(...xs), pv = Math.max(...ys);
-      if (!fitsBed(pu, pv)) continue;
+      if (!fitsBed(Math.max(...built(xs, e && e.ex)), Math.max(...built(ys, e && e.ey)))) continue;
       const n = xs.length * ys.length, ar = Math.max(pu, pv) / Math.min(pu, pv);
       if (!best || n < best.n || (n === best.n && ar < best.ar))
         best = { nx: xs.length, ny: ys.length, n, ar, pu, pv, xs, ys };
@@ -3289,6 +3459,11 @@ function binIssues(b, k, claims) {
     out.push('sits outside the drawer grid');
     return out;
   }
+  /* A link can put a half-size or carved bin on an edge cell, which the map refuses
+     (placeWhy): the engine builds it as it says, on feet that are not the cell's. */
+  if (!loose && onEdgeCells(g, b.x, b.y, b.u, b.v) && (isHalfSize(b) || isCarved(b)))
+    out.push(`stands on an edge cell, which takes a whole bin built to its width — make it ` +
+      `${isHalfSize(b) ? 'a whole size' : 'uncarved'}, or move it off the edge cells`);
   if (!loose) {
     const cl = (claims && claims[k]) || layerClaims(k), others = new Set();
     for (const [x, y] of slotsOf(b)) {
@@ -3397,7 +3572,8 @@ function binIssues(b, k, claims) {
     out.push({ note: true, thin: true, t: `is only half a cell ${thin}. On a standard baseplate the bins ` +
       'beside it hold it in place; on its own it can slide about 21 mm in its socket' });
 
-  const fw = (b.u - 1) * SPEC.pitch + 2 * SPEC.half, fd = (b.v - 1) * SPEC.pitch + 2 * SPEC.half;
+  // at the size it is built (spanBuilt): an edge bin is narrower than its whole cells
+  const fw = footW(spanBuilt(b).u), fd = footW(spanBuilt(b).v);
   if (!((fw <= state.bedW && fd <= state.bedD) || (fd <= state.bedW && fw <= state.bedD)))
   {
     const sp = describeSplit(b);
@@ -3431,8 +3607,8 @@ function binIssues(b, k, claims) {
   /* A note, because the bin prints fine: the floor field goes on saying what was typed,
      and the floor that gets built is thicker, which is worth knowing before measuring
      what fits inside. */
-  if (b.screws && !b.solid && builtFloorT(b) > b.floorT)
-    out.push({ note: true, t: `has screw holes, so its floor is built ${builtFloorT(b)} mm thick rather than ` +
+  if (b.screws && holesBuilt(b) && !b.solid && floorBuilt(b) > b.floorT)
+    out.push({ note: true, t: `has screw holes, so its floor is built ${floorBuilt(b)} mm thick rather than ` +
       `${b.floorT} mm, to keep a skin over the end of each hole` });
   /* A bin of one cell stands on one foot that fills its floor. With two or more feet there
      is a V-shaped channel between each pair, and over it the floor is the only plastic: the
@@ -3441,8 +3617,8 @@ function binIssues(b, k, claims) {
      1.2. Less than three 0.2 mm layers of that can tear or print as a slit, and the floor field
      takes 0, so a note, as for the thin wall: it prints. Said once for all the bins with the
      same floor (warnings). */
-  if (!b.solid && builtFloorT(b) < 0.5 && binFeet(binCfg(b)).length > 1) {
-    const floor = +builtFloorT(b).toFixed(2);
+  if (!b.solid && floorBuilt(b) < 0.5 && binFeet(binCfg(b)).length > 1) {
+    const floor = +floorBuilt(b).toFixed(2);
     const seam = +(floorTop(binCfg(b)) - (SPEC.footH - BLOAT) + BLOAT).toFixed(2);
     out.push({ note: true, group: `thin-floor:${floor}`,
       t: `has a ${floor} mm floor, so between its feet it is only ${seam} mm of plastic, less than three 0.2 mm layers, ` +
@@ -3477,8 +3653,19 @@ function binIssues(b, k, claims) {
      insertIssues says that its dividers are left off; nor are its plates' notes below, as
      it has none (builtDivs). */
   const d = builtDivs(b);
-  const cfg = Object.assign(binCfg(b), { u: b.u || 1, v: b.v || 1 });
+  const cfg = Object.assign(binCfg(b), { u: b.u || 1, v: b.v || 1 }, edgeCfg(b));
   const short = [['divX', 'across', 'x'], ['divY', 'along', 'y']].filter(([k]) => d[k] < (b[k] || 0));
+  /* An edge bin asking for more fixed dividers than fit across it at its width is built
+     with the most that do (binCfg): a whole bin moved onto the edge column, or a link, can
+     ask for a whole cell's. A note, as for removable ones: it prints, with fewer. */
+  if (!b.divRemovable && edgeCellOf(b) && !builtSolid(cfg) && !isCarved(b) && !holesIn(b) && short.length) {
+    const sp = spanBuilt(b), wide = { x: footW(sp.u), y: footW(sp.v) };
+    out.push({ note: true, group: 'edge-divs',
+      t: `is built with ${short.map(([k, w], i) => `${d[k] || 'no'}${i ? '' : ` divider${d[k] === 1 ? '' : 's'}`} ${w}`).join(' and ')}, ` +
+         `not the ${short.map(([k]) => b[k]).join(' and ')} it asks for: no more fit across an edge bin ` +
+         short.map(([, , a]) => `${+wide[a].toFixed(2)} mm ${a === 'x' ? 'wide' : 'deep'}`).join(' and '),
+      many: (n, names) => `${n} edge bins are built with fewer dividers than they ask for, as no more fit across them at their width: ${names}` });
+  }
   if (b.divRemovable && !builtSolid(cfg) && !isCarved(b) && !holesIn(b) && short.length) {
     /* What brought each direction's count down (dividersWhy). The rails' own rules are
        said together as one note; what stands over a slot, the lip and the shelf, and what
@@ -3546,7 +3733,7 @@ function binIssues(b, k, claims) {
   /* How its plates go in, where that is not simply any plate in any slot: notes, because
      the bin prints, and what the plates' rows and their files' names say as well. */
   if (b.divRemovable && !b.solid && !isCarved(b) && (d.divX || d.divY)) {
-    const L = plateLayout(Object.assign(binCfg(b), { u: b.u || 1, v: b.v || 1 }), d);
+    const L = plateLayout(Object.assign(binCfg(b), { u: b.u || 1, v: b.v || 1 }, edgeCfg(b)), d);
     if (L.printed && L.pX.length && L.pY.length)
       out.push({ note: true, group: 'plates-cross',
         t: 'has removable dividers both ways, which halve together where they cross: put the plates across in first, slots up, then drop the plates along over them, slots down',
@@ -3855,6 +4042,16 @@ function warnings() {
      though the panel is text now (drawWarnings). To the thousandth, so that no pitch platePitch
      calls non-standard is named as 42; and one too small to show there is not called a
      0 mm grid. */
+  /* Edge cells (plateCells), said once for the drawer: what a bin there is built to, and
+     that it is this drawer's alone. Only once a bin stands on one; before that the grid
+     summary names them. */
+  if (g.ex || g.ey) {
+    const n = layers.reduce((a, L) => a + L.bins.filter((b) => edgeCellOf(b, g)).length, 0);
+    const cells = edgeCellsText(g, 'the');
+    if (n) out.push({ t: `${n === 1 ? 'One bin stands' : `${n} bins stand`} on the baseplate's edge cells, ` +
+      `${cells}, and ${n === 1 ? 'is' : 'are'} built to their width on narrower feet. ` +
+      `Edge bins are made for this drawer: they fit no other baseplate, and have no magnet or screw holes.` });
+  }
   const pp = platePitch();
   if (pp !== null) {
     const shown = isFinite(pp) ? +pp.toFixed(3) : 0;
@@ -3984,7 +4181,7 @@ function drawWarnings() {
 /* How a type reads in a list: its shape, and what you said goes in it. Distinct from
    typeName further down, which builds the STL FILENAME and must stay stable and
    filesystem-safe — a note with a slash in it has no business in a filename. */
-const typeLabel = (t) => `${t.b.u}×${t.b.v}×${t.b.hUnits}` +
+const typeLabel = (t) => `${sizeText(t.b)}×${t.b.hUnits}` +
   (t.b.solid ? ' solid' : '') + (insertText(t.b) ? `, ${insertText(t.b)}` : '') +
   (fingerText(t.b) ? `, ${fingerText(t.b)}` : '') + (lipOff(t.b) ? ', no stacking lip' : '') +
   (lightBuilt(t.b) ? ', light base' : '') +
@@ -4024,14 +4221,14 @@ function lidParts() {
     const bk = `${t.key}:${lidSideBits(b.lidSides)}`;
     if (!built.has(bk)) built.set(bk, L_LID(b));
     const L = built.get(bk);
-    const key = `${b.u}x${b.v}:${L.meta.sides.join('')}`;
+    const key = `${sizeText(b, 'x')}:${L.meta.sides.join('')}`;
     // measured off the mesh this build already made, once per kind of lid
     if (!m.has(key)) m.set(key, { key, b, meta: L.meta, vol: meshVolume(L.polys), qty: 0 });
     m.get(key).qty++;
   }
   return [...m.values()].sort((a, b) => b.qty - a.qty);
 }
-const lidName = (d) => `lid-${d.b.u}x${d.b.v}-${d.meta.sides.join('') || 'flat'}`;
+const lidName = (d) => `lid-${sizeText(d.b, 'x')}-${d.meta.sides.join('') || 'flat'}`;
 
 /* A bin's distinct plates, each with its mesh and how many the bin takes (dividerPlates),
    kept while the bin's settings are the same: the table, the plan, the preview and the
@@ -4204,9 +4401,16 @@ function refresh() {
   const inch = unit === 'in';
   const also = (mm) => inch ? ` / ${FIELDS.inchText(mm)} in` : '';
   const gw = g.nx * SPEC.pitch, gd = g.ny * SPEC.pitch;
+  /* With edge cells (plateCells) the whole cells, and the edge cells after them: a
+     "6 × 4" that is five whole columns and a 27 mm one is not six cells of 42 mm. */
+  const eTxt = [g.ex ? `a ${+g.ex.toFixed(2)} mm edge column` : '', g.ey ? `a ${+g.ey.toFixed(2)} mm edge row` : '']
+    .filter(Boolean).join(' and ');
+  const ew = mmX(g, g.nx), ed = mmY(g, g.ny);
   $('gridSummary').textContent =
-    `Grid: ${g.nx} × ${g.ny} cells` +
-    (inch ? ` (${gw} × ${gd} mm, ${FIELDS.inchText(gw)} × ${FIELDS.inchText(gd)} in)` : '') +
+    (eTxt ? `Grid: ${g.wx} × ${g.wy} cells, plus ${eTxt}` +
+      (inch ? ` (${+ew.toFixed(2)} × ${+ed.toFixed(2)} mm, ${FIELDS.inchText(ew)} × ${FIELDS.inchText(ed)} in)` : '')
+    : `Grid: ${g.nx} × ${g.ny} cells` +
+      (inch ? ` (${gw} × ${gd} mm, ${FIELDS.inchText(gw)} × ${FIELDS.inchText(gd)} in)` : '')) +
     /* With no room there is no tallest bin either, nor with room under a 1-unit bin and
        its lip: capUnits is never under 1, and it said "tallest single bin 1 units" there
        while Checks said no 1-unit bin fits. Where one unit is the tallest, it is "1 unit",
@@ -4218,8 +4422,10 @@ function refresh() {
   // and the half cell under the size fields, which said 21 mm whatever the drawer was in
   $('halfCellLen').textContent = `${SPEC.pitch / 2} mm${also(SPEC.pitch / 2)}`;
   const src = scratch || (selected >= 0 && B()[selected] ? B()[selected] : state);
+  // as built: an edge bin to the edge cell's width (binCfg)
+  const srcCfg = src === state ? src : binCfg(src);
   $('binSizeHint').textContent =
-    `${(src.u * SPEC.pitch - 0.5).toFixed(1)} × ${(src.v * SPEC.pitch - 0.5).toFixed(1)} × ${(src.hUnits * SPEC.unitH).toFixed(1)} mm` +
+    `${(srcCfg.u * SPEC.pitch - 0.5).toFixed(1)} × ${(srcCfg.v * SPEC.pitch - 0.5).toFixed(1)} × ${(src.hUnits * SPEC.unitH).toFixed(1)} mm` +
     (lipUp(src) ? ` (+${LIP_H.toFixed(2)} lip)` : '');
   drawHeight();
   // the speed menu's own entry says which kind of printer the list makes this one
@@ -4258,7 +4464,7 @@ function refresh() {
   $('typeRows').innerHTML = ts.map((t) => {
     const gm = geomFor(t.b);
     const g = gramsOf(gm.vol * t.qty);
-    return `<tr><td class="mono">${t.b.u}×${t.b.v}×${t.b.hUnits}${t.b.solid ? ' solid' : ''}${compartments(t.b) ? ` · ${compartments(t.b)} comp` : ''}` +
+    return `<tr><td class="mono">${sizeText(t.b)}×${t.b.hUnits}${t.b.solid ? ' solid' : ''}${compartments(t.b) ? ` · ${compartments(t.b)} comp` : ''}` +
       `${insertText(t.b) ? ` · ${asText(insertText(t.b))}` : ''}` +
       `${fingerText(t.b) ? ` · ${asText(fingerText(t.b))}` : ''}` +
       `${lipOff(t.b) ? ' · no stacking lip' : ''}` +
@@ -4624,7 +4830,7 @@ function addLooseParts(b) {
        it. Lambert like the bin, not wireframe: the point is to judge a real shape. */
     partMat = new THREE.MeshLambertMaterial({ color: 0xb9c6d4, side: THREE.DoubleSide });
   }
-  const binD = b.v * SPEC.pitch, binTop = b.hUnits * SPEC.unitH + LIP_H;
+  const binD = spanBuilt(b).v * SPEC.pitch, binTop = b.hUnits * SPEC.unitH + LIP_H;   // as built (spanBuilt)
 
   /* Laid flat, the way they print and the way they would sit on a bench. dividerPart
      builds them lying down already — span x tall on the bed, t thick — so no rotation
@@ -4706,8 +4912,9 @@ function drawerBox() {
   /* grid() forces at least one cell even in a drawer too small to hold one, so on
      that input the grid is bigger than the drawer. Clamp, or the walls close inside
      the bins and the picture is a lie in the other direction. */
-  const W = Math.max(state.drawerW, g.nx * SPEC.pitch);
-  const D = Math.max(state.drawerD, g.ny * SPEC.pitch);
+  const gw = mmX(g, g.nx), gd = mmY(g, g.ny);       // edge cells at their width (plateCells)
+  const W = Math.max(state.drawerW, gw);
+  const D = Math.max(state.drawerD, gd);
   /* The plate is drawn at the origin, and the drawer goes where the plate sits in it:
      its margins, custom or from its alignment, off the plate's edges (plateCells). It
      was centred whatever they said, so a plate with 20 mm on its left and 76 on its
@@ -4715,8 +4922,8 @@ function drawerBox() {
      as the clamp above: margins with no room for a cell would put walls through it. */
   const c = plateCells(state.drawerW, state.drawerD);
   const hold = (v, room) => Math.max(-room, Math.min(room, v));
-  const dx = hold((c.mR - c.mL) / 2, (W - g.nx * SPEC.pitch) / 2);
-  const dz = hold((c.mF - c.mB) / 2, (D - g.ny * SPEC.pitch) / 2);   // front is +z
+  const dx = hold((c.mR - c.mL) / 2, (W - gw) / 2);
+  const dz = hold((c.mF - c.mB) / 2, (D - gd) / 2);   // front is +z
   const side = Math.max(0, state.drawerH);
   return { W, D, dx, dz, side,
            // 0 means "same as the sides" — one fewer number to keep in step
@@ -4801,7 +5008,8 @@ function showScene() {
 function drawScene() {
   while (group.children.length) group.remove(group.children[0]);
   const g = grid();
-  const gw = g.nx * SPEC.pitch, gd = g.ny * SPEC.pitch;
+  // edge cells at their own width (plateCells), as the map draws them
+  const gw = mmX(g, g.nx), gd = mmY(g, g.ny);
 
   /* With nothing placed, the baseplate on its own is a featureless slab overflowing the
      panel in every direction — it looks like the renderer has failed rather than like an
@@ -4831,7 +5039,9 @@ function drawScene() {
      showing you. */
   if (fBin()) {
     const b = fBin();
-    group.add(plateOf(b.u * SPEC.pitch, b.v * SPEC.pitch));
+    // an edge bin's (edgeCellOf) to the edge cell's width
+    const e = edgeCellOf(b), P = SPEC.pitch;
+    group.add(plateOf(e && e.ex ? (b.u - 1) * P + e.ex : b.u * P, e && e.ey ? (b.v - 1) * P + e.ey : b.v * P));
     if (!matCache[cur]) matCache[cur] = new THREE.MeshLambertMaterial({
       color: MATS[cur % MATS.length], side: THREE.DoubleSide });
     /* Fading is about what is stacked ABOVE the layer being edited. Nothing is stacked
@@ -4865,8 +5075,8 @@ function drawScene() {
     for (const b of L.bins) {
       const m = new THREE.Mesh(geoOf(b), matCache[k]);
       m.userData.bin = b; m.userData.layer = k;
-      m.position.set((b.x + b.u / 2) * SPEC.pitch - gw / 2, seat(b, k).z,
-                     -((b.y + b.v / 2) * SPEC.pitch - gd / 2));
+      m.position.set((mmX(g, b.x) + mmX(g, b.x + b.u)) / 2 - gw / 2, seat(b, k).z,
+                     -((mmY(g, b.y) + mmY(g, b.y + b.v)) / 2 - gd / 2));
       group.add(m);
     }
   });
@@ -4925,7 +5135,7 @@ function sceneBox() {
   const box = new THREE.Box3().setFromObject(group)
     .union(new THREE.Box3().setFromObject(drawerGroup));
   if (box.isEmpty()) {
-    const g = grid(), hw = g.nx * SPEC.pitch / 2, hd = g.ny * SPEC.pitch / 2;
+    const g = grid(), hw = mmX(g, g.nx) / 2, hd = mmY(g, g.ny) / 2;
     box.set(new THREE.Vector3(-hw, -state.plateH, -hd),
             new THREE.Vector3(hw, state.hUnits * SPEC.unitH + LIP_H, hd));
   }
@@ -4965,7 +5175,7 @@ function render() {
 function showTip(e, b, k) {
   const el = $('tip');
   el.textContent = (b.note ? b.note + ' — ' : '') +
-    `${b.u}×${b.v}, ${plural(b.hUnits, 'unit')} (${b.hUnits * SPEC.unitH} mm)` +
+    `${sizeText(b)}, ${plural(b.hUnits, 'unit')} (${b.hUnits * SPEC.unitH} mm)` +
     (k !== undefined && layers.length > 1 ? ` · layer ${k + 1}` : '');
   el.style.display = 'block';
   const pad = 14;
@@ -5012,7 +5222,7 @@ const lipTag = (b) => (lipOff(b) ? '-nolip' : '');
 const lightTag = (b) => (lightBuilt(b) ? '-light' : '');
 function typeName(t) {
   const d = builtDivs(t.b);
-  return `bin-${t.b.u}x${t.b.v}x${t.b.hUnits}${t.b.solid ? '-solid' : ''}` +
+  return `bin-${sizeText(t.b, 'x')}x${t.b.hUnits}${t.b.solid ? '-solid' : ''}` +
          `${d.divX || d.divY ? `-${d.divX}x${d.divY}div` : ''}${lipTag(t.b)}${lightTag(t.b)}${insertTag(t.b)}` +
          `${fingerTag(t.b)}${holeTag(t.b)}${noteTag(t.b)}-qty${t.qty}`;
 }
@@ -5028,8 +5238,8 @@ function typeName(t) {
 const edgeOf = (b, k) => (b.edges && b.edges[k] !== undefined ? b.edges[k] : 1);
 const VARIANT_TAGS = [
   (b) => (b.solid || b.wall === BIN_DEFAULTS.wall ? '' : `wall${b.wall}`),
-  (b) => (b.solid || builtFloorT(b) === builtFloorT(Object.assign({}, b, { floorT: BIN_DEFAULTS.floorT }))
-    ? '' : `floor${builtFloorT(b)}`),
+  (b) => (b.solid || floorBuilt(b) === floorBuilt(Object.assign({}, b, { floorT: BIN_DEFAULTS.floorT }))
+    ? '' : `floor${floorBuilt(b)}`),
   // which walls, and how far: "low-f50" is the front at half height
   (b) => (b.solid || allFullEdges(b) ? ''
     : 'low-' + EDGES.filter((k) => edgeOf(b, k) < 1).map((k) => k + Math.round(edgeOf(b, k) * 100)).join('-')),
@@ -5145,6 +5355,9 @@ function layoutReadme() {
       ? 'Designed on its own. It is not placed in a drawer.'
       : `It belongs at column ${b.x + 1}, row ${b.y + 1} of a ${g.nx} x ${g.ny} grid` +
         (layers.length > 1 ? `, on layer ${cur + 1}.` : '.'));
+    const e = edgeCellOf(b, g);
+    if (e) L.push(`It is an edge bin, standing on ${edgeCellsText(e, 'the')} of the baseplate, built to ` +
+      `that width on a foot cut short to match: it fits this drawer's baseplate only.`);
     L.push('');
     L.push(...platesReadme(dividerParts()));
     L.push('PRINTING: flat as oriented, no supports. Check it seats in your baseplate');
@@ -5157,7 +5370,9 @@ function layoutReadme() {
   L.push('==========================================');
   L.push('https://drawerforge.co.uk');
   L.push('');
-  L.push(`Drawer: ${state.drawerW} x ${state.drawerD} mm | Grid: ${g.nx} x ${g.ny} cells @ ${SPEC.pitch} mm`);
+  L.push(`Drawer: ${state.drawerW} x ${state.drawerD} mm | Grid: ` + (g.ex || g.ey
+    ? `${g.wx} x ${g.wy} cells @ ${SPEC.pitch} mm, plus ${edgeCellsText(g, 'a')}`
+    : `${g.nx} x ${g.ny} cells @ ${SPEC.pitch} mm`));
   L.push(`Height above the baseplate: ${noRoomAbove(g) ? `none, as ${whyNoRoom()}` : `${g.avail.toFixed(1)} mm`}` +
     ` | tallest stack here: ${stackHeight().toFixed(1)} mm`);
   L.push(`Layers: ${layers.length}`);
@@ -5165,7 +5380,7 @@ function layoutReadme() {
   L.push('BINS TO PRINT:');
   for (const t of ts) {
     const gm = geomFor(t.b);
-    L.push(`  ${String(t.qty).padStart(3)} x  ${t.b.u}x${t.b.v}x${t.b.hUnits}` +
+    L.push(`  ${String(t.qty).padStart(3)} x  ${sizeText(t.b, 'x')}x${t.b.hUnits}` +
       `  (${gm.meta.W.toFixed(1)} x ${gm.meta.D.toFixed(1)} x ${gm.meta.totalH.toFixed(1)} mm${lipOff(t.b) ? '' : ' incl. lip'})` +
       `${t.b.solid ? '  solid' : ''}${compartments(t.b) ? `  ${compartments(t.b)} compartments` : ''}` +
       `${insertText(t.b) ? `  ${insertText(t.b)}` : ''}` +
@@ -5193,14 +5408,17 @@ function layoutReadme() {
        layout has ever written comes out the same to the byte. */
     const occ = occupancyOf(k);
     const half = binsHaveHalf(Ly.bins);
-    L.push(`LAYER ${k + 1} (front of the drawer at the bottom${half ? ', one letter per half cell' : ''}):`);
+    /* The edge cells get a letter each like any cell, so the map says which they are. */
+    const edges = [g.ex ? 'the last column' : '', g.ey ? 'the top row' : ''].filter(Boolean).join(' and ');
+    L.push(`LAYER ${k + 1} (front of the drawer at the bottom${half ? ', one letter per half cell' : ''}` +
+           `${edges ? `; ${edges} ${g.ex && g.ey ? 'are' : 'is'} the edge cells` : ''}):`);
     const tag = (i) => (i === -1 ? '.' : String.fromCharCode(65 + (i % 26)));
     for (let y = 2 * g.ny - 1; y >= 0; y -= half ? 1 : 2)
       L.push('  ' + (half ? occ[y].map((i) => tag(i) + ' ')
         : occ[y].filter((_, x) => x % 2 === 0).map((i) => (i === -1 ? ' . ' : tag(i) + '  '))).join('').trimEnd());
     Ly.bins.forEach((b, i) => {
       const tag = String.fromCharCode(65 + (i % 26));
-      L.push(`    ${tag} = ${b.u}x${b.v}x${b.hUnits}` + (b.note ? `  — ${b.note}` : ''));
+      L.push(`    ${tag} = ${sizeText(b, 'x')}x${b.hUnits}` + (b.note ? `  — ${b.note}` : ''));
     });
     L.push('');
   });
@@ -5442,7 +5660,13 @@ const heightCfg = (b) => Object.assign((+b.insert > 0 || fingersAsked(b)) && !b.
                             lip: b.lip !== false,
                             ...builtDivs(b === state ? Object.assign({}, b, { divRemovable: false }) : b),
                             u: b.u || 1, v: b.v || 1,
-                            cells: isHalfSize(b) ? null : b.cells || null });
+                            cells: isHalfSize(b) ? null : b.cells || null },
+                          /* an edge bin's span and edge widths over its whole size, as builtDivs
+                             puts them back: without them a 21 mm edge bin was asked as a whole
+                             one, with a slot where it has none and its floor raised by screws
+                             it does not get, and the panel said "no lip" of the bin printed
+                             with one */
+                          edgeCfg(b));
 const heightsOf = (b) => binHeights(Object.assign(heightCfg(b), { hUnits: b.hUnits }));
 /* Which length the field takes for this bin. Inside depth when that is the menu's choice
    and the bin has an inside; a solid block has none at any height, nor has a tray open
@@ -5542,10 +5766,11 @@ function bedFitText() {
   const bed = `${state.bedW} × ${state.bedD} mm bed`;
   const bins = scoped().map(({ b }) => b);
   if (!bins.length) return { cls: 'wait', t: 'No bins placed yet — drag across the drawer map to place one.' };
-  const wide = bins.filter((b) => !fitsBed(b.u, b.v));
+  // each at the size it is built (spanBuilt): an edge bin is that much narrower
+  const wide = bins.filter((b) => !fitsBed(spanBuilt(b).u, spanBuilt(b).v));
   const tall = bins.filter((b) => b.hUnits * SPEC.unitH + lipUp(b) > state.bedH + 0.001);
   if (!wide.length && !tall.length) {
-    const w = Math.max(...bins.map((b) => footW(b.u))), d = Math.max(...bins.map((b) => footW(b.v)));
+    const w = Math.max(...bins.map((b) => footW(spanBuilt(b).u))), d = Math.max(...bins.map((b) => footW(spanBuilt(b).v)));
     const h = Math.max(...bins.map((b) => b.hUnits * SPEC.unitH + lipUp(b)));
     return { cls: 'ok', t: `Everything fits your ${bed}. The largest bin is ` +
       `${Math.max(w, d).toFixed(0)} × ${Math.min(w, d).toFixed(0)} mm and the tallest ` +
@@ -5624,7 +5849,7 @@ function renderExport() {
     /* With every side unticked the lid is a flat plate, and "( sides) · 4.2 mm tall"
        described a part that does not exist. */
     for (const d of lidParts())
-      exRow(`Lid ${d.b.u}×${d.b.v}` + (!d.meta.sides.length ? ', flat — no skirt'
+      exRow(`Lid ${sizeText(d.b)}` + (!d.meta.sides.length ? ', flat — no skirt'
               : d.meta.sides.length < 4 ? ` (${d.meta.sides.join('')} sides)` : '') + ` × ${d.qty}`,
             `${d.meta.totalH.toFixed(1)} mm ` +
               (d.meta.sides.length ? 'tall, prints upside down' : 'thick') + ' · STL', 'STL',
@@ -6390,8 +6615,18 @@ document.addEventListener('keydown', (e) => {
       /* And over a whole size the bin may not take where it stands, to the half size
          beyond it, as Width and Depth step (sizeStep): 1.5 wide at column 1.5 goes to
          2.5 and to 0.5. Stopping on 2 or 1, refused, it could not be resized at all. */
-      const by = (n, d) => Math.max(Math.min(st, n), n + d * st);
-      let nu = by(b.u, dx), nv = by(b.v, dy);
+      const by = (n, d, s = st) => Math.max(Math.min(s, n), n + d * s);
+      /* An edge cell is one step whatever the steps are, as it is to the grips (spanTo):
+         a whole bin grows onto it, and shrinks off it, a whole cell at a time. On half
+         steps it went half way, to a half-size bin an edge cell refuses, and stopped. */
+      const g = grid();
+      /* A bin standing on an edge cell is a whole bin, and grows along it a whole cell at a
+         time: half a cell more is a size an edge bin refuses, every time (EDGE_WHOLE). */
+      const eb = edgeCellOf(b);
+      const stAt = (at, n, d, w, all, e, along) =>
+        (along ? 1 : e && onWhole(at) && ((d > 0 && at + n === w) || (d < 0 && at + n === all)) ? 1 : st);
+      let nu = by(b.u, dx, stAt(b.x, b.u, dx, g.wx, g.nx, g.ex, eb && eb.ey)),
+          nv = by(b.v, dy, stAt(b.y, b.v, dy, g.wy, g.ny, g.ey, eb && eb.ex));
       why = placeWhy(b.x, b.y, nu, nv, selected);
       if (why === WHOLE_ON_WHOLE && (by(nu, dx) !== nu || by(nv, dy) !== nv)) {
         nu = by(nu, dx); nv = by(nv, dy);
@@ -6400,13 +6635,13 @@ document.addEventListener('keydown', (e) => {
       if (!why) {
         pushUndo(); dropped = dropsShape(b, nu, nv); setFootprint(b, nu, nv);
         // held with the size, as a grip holds them, so the pass below files no step of its own
-        b.divX = heldTo(b.divX, nu, b.wall); b.divY = heldTo(b.divY, nv, b.wall);
+        b.divX = heldTo(b.divX, spanBuilt(b).u, b.wall); b.divY = heldTo(b.divY, spanBuilt(b).v, b.wall);
       }
     } else {
       why = placeWhy(b.x + dx * move, b.y + dy * move, b.u, b.v, selected);
       if (!why) { pushUndo(); b.x += dx * move; b.y += dy * move; }
     }
-    mapSay(why === WHOLE_ON_WHOLE ? why : dropped ? SHAPE_DROPPED_MAP : '');
+    mapSay(saidAloud(why) ? why : dropped ? SHAPE_DROPPED_MAP : '');
     writeControls(b); readControls(); drawMap(); refresh();
     keySay(why === 'outside' ? 'That is the edge of the drawer.'
       : why === 'clash' ? 'Something is in the way.'

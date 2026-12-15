@@ -497,6 +497,9 @@ footer .mono{font-family:var(--mono);font-size:11px}
 .mapprompt button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
 #fillmap .cell{fill:var(--panel2);stroke:var(--field-edge);stroke-width:1}
 #fillmap .cell.free:hover{fill:rgba(79,195,232,.14)}
+/* an edge cell (issue #16): the leftover past the whole cells, drawn at its own width and
+   dashed, as the Baseplates page draws its half and edge cells on the cut map */
+#fillmap .cell.edgecell{stroke-dasharray:4 3}
 #fillmap .bin{stroke:var(--cyan);stroke-width:2;fill:rgba(79,195,232,.20);cursor:pointer}
 #fillmap .bin.sel{fill:rgba(79,195,232,.42);stroke-width:3}
 #fillmap .bin.clash{stroke:var(--red);fill:rgba(255,107,107,.28)}
