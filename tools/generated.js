@@ -36,6 +36,7 @@ const seo = require('./seo.js');
 const joints = require('./joints.js');
 const printers = require('./printers.js');
 const app = require('./app.js');
+const csp = require('./csp.js');
 
 module.exports = function generated(html, G, page) {
   html = seo.share(html, page.out);     // favicon and link-preview image, every page
@@ -50,5 +51,7 @@ module.exports = function generated(html, G, page) {
   // the pitch comes from core.js for the same reason the joints do: it decides the counts
   if (html.includes('<!--__PRINTERTABLE__-->'))
     html = html.replace('<!--__PRINTERTABLE__-->', () => printers.guideRows(G.DEFAULTS.pitch));
-  return html;
+  /* Last, because the policy names each inline script by a hash of its text: any step
+     after this that touched a script would leave the page refusing its own code. */
+  return csp.add(html);
 };
