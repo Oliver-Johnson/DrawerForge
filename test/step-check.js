@@ -64,7 +64,7 @@ const nums = (s) => s.match(/-?\d+\.\d*(?:E[-+]?\d+)?/g).map(Number);
 const args = (body) => body.slice(body.indexOf('(') + 1, -1);
 
 /* ---- the solids, as a kernel would see them ----------------------------- */
-function solidsOf(ent, what, loose) {
+function solidsOf(ent, what, lim = { coplanar: 0, folds: 0 }, seen = { coplanar: 0, folds: 0 }) {
   const kind = (id) => (/^[A-Z_0-9]+/.exec(ent.get(id)) || [''])[0];   // a complex entity is '('
   const point = (id) => nums(args(ent.get(id)).replace(/^'[^']*',/, ''));
   const vertex = (id) => { check(kind(id) === 'VERTEX_POINT', `${what}: #${id} is not a vertex`); return refs(ent.get(id))[0]; };
@@ -128,12 +128,16 @@ function solidsOf(ent, what, loose) {
         f.d = d0;
       }
       const byId = new Map(faces.map((f) => [f.id, f]));
-      let coplanar = 0;
+      let coplanar = 0, folds = 0;
       for (const u of use.values()) {
-        const a = byId.get(u[0].f), b = byId.get(u[1].f);
-        if (a.n[0] * b.n[0] + a.n[1] * b.n[1] + a.n[2] * b.n[2] > 1 - 1e-12 && Math.abs(a.d - b.d) < 1e-6) coplanar++;
+        const a = byId.get(u[0].f), b = byId.get(u[1].f), dot = a.n[0] * b.n[0] + a.n[1] * b.n[1] + a.n[2] * b.n[2];
+        if (dot > 1 - 1e-12 && Math.abs(a.d - b.d) < 1e-6) coplanar++;
+        // two faces back to back on one plane: a folded sliver
+        if (dot < -1 + 1e-9 && Math.abs(a.d + b.d) < 1e-6) folds++;
       }
-      check(loose || coplanar === 0, `${what}: ${coplanar} edges have the same plane on both sides (unmerged)`);
+      check(coplanar <= lim.coplanar, `${what}: ${coplanar} edges have the same plane on both sides (unmerged; ${lim.coplanar} allowed)`);
+      check(folds <= lim.folds, `${what}: ${folds} edges fold one face back onto another (${lim.folds} allowed)`);
+      seen.coplanar += coplanar; seen.folds += folds;
       // the volume the shell encloses: each face's loops by Newell, times its plane's offset
       let v = 0;
       for (const f of faces) {
@@ -230,12 +234,15 @@ const PARTS = [
   { name: 'bin 1x1x4 AA holes, 8 segments (fans)', make: bin({ u: 1, v: 1, hUnits: 4, insert: 1, arcSegs: 8, holes: 4 }), one: true },
   // the light base (feat-21): every foot a hollow cup open into the cavity, not an open shell
   { name: 'bin 1x1x3 light base', make: bin({ u: 1, v: 1, hUnits: 3, lightBase: true }), one: true },
-  /* `loose`: the cups' shared underside is one plane that touches itself at points, and
-     stepMerged then keeps its triangles as they are. Still one closed solid of the right
-     volume, but not merged: a known limit of the merge, measured here, not hidden. */
-  { name: 'bin 2x2x3 light base', make: bin({ u: 2, v: 2, hUnits: 3, lightBase: true }), one: true, loose: true },
+  /* The union leaves tiny folded slivers (about 1.5e-4 mm², back to back with their
+     neighbours) on the cups' shared underside, so stepMerged keeps that plane's triangles
+     as they are: still one closed solid of the right volume, but not merged (issue #130).
+     Held to the numbers measured on 15 Dec 2026, so it can't get worse unseen and a fix
+     shows as lower counts. */
+  { name: 'bin 2x2x3 light base', make: bin({ u: 2, v: 2, hUnits: 3, lightBase: true }), one: true, ray: 0.1,
+    lim: { faces: 4940, coplanar: 4663, folds: 14 } },
   // the union can give up (a gap): then one solid per shell, every one closed, never an open shell
-  { name: 'bin 2x1x3 light base', make: bin({ u: 2, v: 1, hUnits: 3, lightBase: true }), loose: true, anyShells: true },
+  { name: 'bin 2x1x3 light base', make: bin({ u: 2, v: 1, hUnits: 3, lightBase: true }), anyShells: true },
   { name: 'plate bosses that abut', make: plate(Object.assign({ drawerW: 84, drawerD: 84, magnets: true, baseMode: 'bosses' }, ONE)), one: true },
 ];
 
@@ -245,13 +252,15 @@ for (const p of PARTS) {
   let r;
   try { r = G.stepFile(p.name, polys); } catch (e) { check(false, `${p.name}: ${e.message}`); continue; }
   const ent = parse(r.text, p.name);
-  const solids = solidsOf(ent, p.name, p.loose);
+  const seen = { coplanar: 0, folds: 0 };
+  const solids = solidsOf(ent, p.name, p.lim || { coplanar: 0, folds: 0 }, seen);
   const tris = G.polysToTriangles(polys).length;
   const vol = solids.reduce((a, s) => a + s.volume, 0);
   console.log(`${p.name.padEnd(32)} ${String(tris).padStart(6)} ${String(r.faces).padStart(6)} ${String(solids.length).padStart(7)}` +
               ` ${String(Math.round(r.text.length / 1024)).padStart(8)}   ${vol.toFixed(1)}`);
   check(solids.length === r.solids, `${p.name}: ${solids.length} solids in the file, ${r.solids} reported`);
-  if (!p.loose) check(r.faces < tris / 2, `${p.name}: ${r.faces} faces from ${tris} triangles: the flat regions were not merged`);
+  if (p.lim) console.log(`${''.padEnd(32)} held to its measured limit: ${r.faces} faces (${p.lim.faces} allowed), ${seen.coplanar} unmerged edges, ${seen.folds} folds`);
+  check(p.lim ? r.faces <= p.lim.faces : r.faces < tris / 2, `${p.name}: ${r.faces} faces from ${tris} triangles: the flat regions were not merged`);
   if (p.one) {
     check(r.fused && solids.length === 1, `${p.name}: ${solids.length} solids, not one (${r.why || 'fused'})`);
     check(!!p.voids === solids.some((s) => s.shells > 1), `${p.name}: voids ${p.voids ? 'expected' : 'not expected'}`);
