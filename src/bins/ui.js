@@ -230,7 +230,18 @@ const EDGES = ['f', 'b', 'l', 'r'];
 /* An edge bin (edgeCellOf) goes to the engine as its span in cells, a fraction, with the
    edge cell's width beside it (edgeX, edgeY: see edgeSized in bin.js). Every other bin is
    the config it always was, and has neither key. */
-const binCfg = (b) => Object.assign(binCfgPlain(b), edgeCfg(b));
+const binCfg = (b) => {
+  const c = Object.assign(binCfgPlain(b), edgeCfg(b));
+  /* And an edge bin's dividers no more than fit across what it is built at (mostDividers),
+     which the fields, Apply to all, Split, Fill the rest and a resize all hold a count to
+     (heldTo, spanBuilt). A whole bin moved onto the edge column, or a link, can still
+     bring more: 20 fixed dividers asked of a 21 mm edge bin, where 14 fit, stood in its
+     18 mm cavity as one block. It is built with what fits, and named so, and keeps what it
+     asks for, as one asking for more removable ones than fit does. */
+  if (c.edgeX) c.divX = Math.min(c.divX || 0, mostDividers(c.u, c.wall));
+  if (c.edgeY) c.divY = Math.min(c.divY || 0, mostDividers(c.v, c.wall));
+  return c;
+};
 const edgeCfg = (b) => {
   const e = edgeCellOf(b);
   if (!e) return {};
@@ -239,6 +250,18 @@ const edgeCfg = (b) => {
   if (e.ey) Object.assign(out, { v: b.v - 1 + e.ey / P, edgeY: e.ey });
   return out;
 };
+/* The bin as it is built: its own settings with an edge bin's span and edge widths over
+   them (edgeCfg). For the engine's questions the page asks of a bin rather than of its
+   binCfg, so they are answered of the part that is printed: the floor screws would raise
+   (floorBuilt), and the size a bed has to take (spanBuilt). */
+const edgeBuilt = (b) => Object.assign({}, b, edgeCfg(b));
+/* The floor as built (builtFloorT in bin.js): screws raise a thinner one to 1.85 mm, but an
+   edge bin has no screw holes whatever its box says, so its floor is the one asked for.
+   Asked of the bin as it stood, one with Screws ticked on the edge column was said to have
+   its floor built 1.85 mm thick, and keyed and named apart from the same part without. */
+const floorBuilt = (b) => builtFloorT(edgeBuilt(b));
+// its span in cells as built, { u, v }: an edge bin's last cell is its edge cell's width
+const spanBuilt = (b) => { const c = edgeCfg(b); return { u: c.u || b.u, v: c.v || b.v }; };
 const binCfgPlain = (b) => ({ u: b.u, v: b.v, hUnits: b.hUnits, wall: b.wall,
                          floorT: b.floorT, divX: b.divX, divY: b.divY,
                          solid: b.solid, edges: b.edges,
@@ -689,7 +712,7 @@ function noteHintSay(b) {
 const typeKey = (b) => `${sizeText(b, 'x')}x${b.hUnits}` +
   /* The floor as built: screws raise a thinner one to the same 1.85, so two bins that
      differ only below that are one part. Without screws it is the floor as asked. */
-  (b.solid ? '-solid' : `-w${b.wall}-f${builtFloorT(b)}` +
+  (b.solid ? '-solid' : `-w${b.wall}-f${floorBuilt(b)}` +
    /* A railed bin and a fixed-divider bin of the same size are DIFFERENT parts — one
       has a wall across it and the other has rails and a loose plate. Without this they
       would share a type, and therefore one STL, and you would print the wrong one. */
@@ -1589,8 +1612,14 @@ function readControls() {
   }
   /* Several bins take the same settings, so the smallest of them sets the limit: the
      dividers that fit a 1x1 are the most any of them can be given. */
-  const sizes = sel.length > 1 && !scratch ? sel.map((i) => B()[i]) : [t];
-  const minU = Math.min(...sizes.map((x) => x.u)), minV = Math.min(...sizes.map((x) => x.v));
+  /* Each at the span it is built at (spanBuilt), where it stands: an edge bin's last cell
+     is the edge cell's width, and a 20.5 mm one was let ask for the 31 a 1x1 takes, where
+     14 fit. The one bin selected is asked at the size the fields settle on, where it is. */
+  const at = !scratch && b && sel.length === 1 ? { x: b.x, y: b.y } : {};
+  const sizes = sel.length > 1 && !scratch ? sel.map((i) => B()[i]) : [Object.assign({}, at, { u: t.u, v: t.v })];
+  const minU = Math.min(...sizes.map((x) => spanBuilt(x).u)), minV = Math.min(...sizes.map((x) => spanBuilt(x).v));
+  // and as the link reader holds a count, which knows no edge cells (unpackBin): divCount
+  const askU = Math.min(...sizes.map((x) => x.u)), askV = Math.min(...sizes.map((x) => x.v));
   /* With nothing selected the fields are the next bin drawn, which is drawn with fixed
      dividers whatever the box says (it takes the count, not Removable), so they are held
      to what fixed ones allow. Held to the rails, the bin chosen a moment before left its
@@ -1613,17 +1642,17 @@ function readControls() {
     return own && asked > x && asked === own[id] ? Math.min(asked, most) : x;
   };
   // the smallest bin's footprint, with what this pass gives every bin it applies to
-  const lim = binCfg(Object.assign({}, t, { u: minU, v: minV, cells: null, divX: 0, divY: 0,
-                                            divRemovable: t.divRemovable && !!own }));
+  const lim = binCfg(Object.assign({}, t, at.x !== undefined ? { x: at.x, y: at.y } : { u: minU, v: minV },
+                                   { cells: null, divX: 0, divY: 0, divRemovable: t.divRemovable && !!own }));
   /* The count across is held with the plates along the field asks for, as the count along
      is with the ones across: plates along can leave a side wall no room for its finger
      slot, and the bin then has its lip, which holds the plates across to fewer. Held as
      if there were none, a 1x1x3 with a 0.4 mm wall, a left slot and one plate along was
      let ask for 11 across and built 10. */
-  setDividerLimit('divX', Object.assign({}, lim, { divY: divCount('divY', mostDividers(minV, t.wall)) }));
-  t.divX = divCount('divX', mostDividers(minU, t.wall));
+  setDividerLimit('divX', Object.assign({}, lim, { divY: divCount('divY', mostDividers(askV, t.wall)) }));
+  t.divX = divCount('divX', mostDividers(askU, t.wall));
   setDividerLimit('divY', Object.assign(lim, { divX: t.divX }));
-  t.divY = divCount('divY', mostDividers(minV, t.wall));
+  t.divY = divCount('divY', mostDividers(askV, t.wall));
   /* Show the value actually used once you have left the field: typed past a limit, the
      box would otherwise go on saying 100 while the bin is built at 10. Never under the
      caret, where emptying the box to type a new number would have it filled back in
@@ -1795,7 +1824,7 @@ function readControls() {
   $('shapeOff').textContent = offOnes.length && offOnes.every((b) => !isHalfSize(b)) ? SHAPE_OFF_EDGE : SHAPE_OFF;
   $('shapeOff').style.display = carveNo || mergeNo ? '' : 'none';
   const selBin = selected >= 0 ? B()[selected] : null;
-  const needsSplit = !!selBin && !fitsBed(selBin.u, selBin.v) && !!splitPlan(selBin);
+  const needsSplit = !!selBin && !fitsBed(spanBuilt(selBin).u, spanBuilt(selBin).v) && !!splitPlan(selBin);
   $('splitFit').style.display = needsSplit ? '' : 'none';
   $('splitHint').style.display = needsSplit ? '' : 'none';
   if (needsSplit) {
@@ -2438,11 +2467,7 @@ function drawMap() {
      bin has its own highlight and grips, and the arrows move it), and only shown while
      the map has the keyboard's focus (style.css), so a pointer user never sees it. */
   clampCursor();
-  if (selected < 0) {
-    const st = stepOf();
-    svg.appendChild(el('rect', { class: 'kcursor', x: X(kbX) + 1, y: sy(kbY, st) + 1,
-      width: X(kbX + st) - X(kbX) - 2, height: sy(kbY, 0) - sy(kbY, st) - 2, rx: 4 }));
-  }
+  if (selected < 0) svg.appendChild(el('rect', Object.assign({ class: 'kcursor' }, cursorBox(g), { rx: 4 })));
 
   /* Only a create drag has an anchor to rubber-band from. Drawing this for a resize
      or a move read x0/y0 off a drag that never set them, so every attribute came out
@@ -2542,6 +2567,18 @@ function clampCursor() {
   const g = grid(), st = stepOf();
   kbX = Math.max(0, Math.min(g.nx - st, Math.floor(kbX / st + 1e-9) * st));
   kbY = Math.max(0, Math.min(g.ny - st, Math.floor(kbY / st + 1e-9) * st));
+  /* An edge cell is one step whatever the steps are, as it is to the pointer (cellFromEvent):
+     it takes a whole bin only, so the cursor stops at its start. On half steps it went on
+     to half way across a 21 mm edge column, where Enter could place nothing. */
+  if (g.ex && kbX > g.wx) kbX = g.wx;
+  if (g.ey && kbY > g.wy) kbY = g.wy;
+}
+/* The cursor's box on the map, one step square, or the whole edge cell it is in. */
+function cursorBox(g) {
+  const st = stepOf(), x1 = kbX + (g.ex && kbX >= g.wx ? 1 : st), y1 = kbY + (g.ey && kbY >= g.wy ? 1 : st);
+  const H = mapY(g, g.ny);
+  return { x: mapX(g, kbX) + 1, y: H - mapY(g, y1) + 1,
+           width: mapX(g, x1) - mapX(g, kbX) - 2, height: mapY(g, y1) - mapY(g, kbY) - 2 };
 }
 /* A live region says what changed, so the same words twice are said once: the second press
    at the edge of the drawer would be silent. A trailing no-break space is a change that is
@@ -2565,9 +2602,8 @@ function cursorWords() {
 function showCursor() {
   const r = document.querySelector('#fillmap .kcursor');
   if (!r) return;
-  const g = grid();
-  r.setAttribute('x', mapX(g, kbX) + 1);
-  r.setAttribute('y', mapY(g, g.ny) - mapY(g, kbY + stepOf()) + 1);
+  const box = cursorBox(grid());
+  for (const k of ['x', 'y', 'width', 'height']) r.setAttribute(k, box[k]);
 }
 function pickUp(i) {
   selExtra.clear(); selected = i;
@@ -2714,15 +2750,21 @@ function cellFromEvent(e) {
 }
 /* The box a create drag has swept, from the step it started in to the one under the
    pointer, both included. */
-const dragBox = (d) => ({ x: Math.min(d.x0, d.x1), y: Math.min(d.y0, d.y1),
-                          u: Math.abs(d.x1 - d.x0) + d.st, v: Math.abs(d.y1 - d.y0) + d.st });
+const dragBox = (d, g = grid()) => ({ x: Math.min(d.x0, d.x1), y: Math.min(d.y0, d.y1),
+  u: spanTo(d.x0, d.x1, d.st, g.wx, g.ex), v: spanTo(d.y0, d.y1, d.st, g.wy, g.ey) });
+/* The span from step a to step b, both included: a step each way, but where the far one is
+   an edge cell (at w, with e its width), that cell is one step whatever the steps are, as
+   cellFromEvent reads it, so the span takes all of it. On half steps a drag onto the edge
+   column came to a half more than its whole cells, a half-size bin, which an edge cell
+   refuses, and no bin could be drawn or stretched onto one. */
+const spanTo = (a, b, st, w, e) => Math.abs(a - b) + (e && Math.max(a, b) === w ? 1 : st);
 /* A new bin as the settings in panel 03 describe it, at x, y and this size. The release of
    a drag and Enter on the map both end here. Its dividers are held to the size it is drawn
    at, which a drag can make smaller than the one the settings describe: left to the pass
    that follows, the bin was filed with the count over its limit, and the first Undo gave
    that back (heldTo). */
-const binFromState = (x, y, u, v) => ({ x, y, u, v, hUnits: state.hUnits, wall: state.wall,
-  floorT: state.floorT, divX: heldTo(state.divX, u, state.wall), divY: heldTo(state.divY, v, state.wall),
+const binFromState = (x, y, u, v, sp = spanBuilt({ x, y, u, v })) => ({ x, y, u, v, hUnits: state.hUnits, wall: state.wall,
+  floorT: state.floorT, divX: heldTo(state.divX, sp.u, state.wall), divY: heldTo(state.divY, sp.v, state.wall),
   solid: state.solid, scoop: state.scoop, label: state.label,
   labelMode: state.labelMode, note: '',
   magnets: state.magnets, screws: state.screws, holesEvery: state.holesEvery,
@@ -2787,7 +2829,7 @@ function initMap() {
        is the one cell you cannot. */
     if (handle && !e.altKey && !carving && selected >= 0 && B()[selected]) {
       drawLanded();
-      const b = B()[selected], st = stepOf();
+      const b = B()[selected], st = stepOf(), gNow = grid();
       /* The anchor is the step at the far corner, which stays put. In half steps the
          grips resize in halves; in whole ones a half-size bin keeps its far edge where
          it is, and the near one follows the pointer in whole cells. The undo step is
@@ -2797,8 +2839,9 @@ function initMap() {
                /* the counts it was pressed with: held to each size the grip passes through,
                   and given back if it is pulled out again before it is let go */
                divX: b.divX, divY: b.divY,
-               ax: handle[0] === 'l' ? b.x + b.u - st : b.x,
-               ay: handle[1] === 'f' ? b.y + b.v - st : b.y,
+               /* an edge cell at the far side is one step whatever the steps are (spanTo) */
+               ax: handle[0] === 'l' ? b.x + b.u - (gNow.ex && b.x + b.u === gNow.nx ? 1 : st) : b.x,
+               ay: handle[1] === 'f' ? b.y + b.v - (gNow.ey && b.y + b.v === gNow.ny ? 1 : st) : b.y,
                x1: c.x, y1: c.y };
       if (svg.setPointerCapture) svg.setPointerCapture(e.pointerId);
       return;
@@ -2899,7 +2942,8 @@ function initMap() {
     }
     // resize: the opposite corner stays put, this one follows the pointer
     const nx = Math.min(c.x, drag.ax), ny = Math.min(c.y, drag.ay);
-    const nu = Math.abs(c.x - drag.ax) + drag.st, nv = Math.abs(c.y - drag.ay) + drag.st;
+    const g = grid();
+    const nu = spanTo(c.x, drag.ax, drag.st, g.wx, g.ex), nv = spanTo(c.y, drag.ay, drag.st, g.wy, g.ey);
     if (nx === b.x && ny === b.y && nu === b.u && nv === b.v) return;
     const why = placeWhy(nx, ny, nu, nv, drag.idx);
     if (why) { say(why); return; }
@@ -2910,7 +2954,7 @@ function initMap() {
        gets one (pointercancel, a release in another window) would leave the bin over its
        limit, built, exported and saved so, and the release's own pass would file an undo
        step holding that bin. */
-    b.divX = heldTo(drag.divX, nu, b.wall); b.divY = heldTo(drag.divY, nv, b.wall);
+    b.divX = heldTo(drag.divX, spanBuilt(b).u, b.wall); b.divY = heldTo(drag.divY, spanBuilt(b).v, b.wall);
     say('');                                             // about the size it is now
     drag.moved = true;
     writeControls(b); drawMap();
@@ -2979,9 +3023,10 @@ $('fillRest').addEventListener('click', () => {
       // on upper layers, only place where the support underneath is level
       const probe = { x, y, u, v };
       if (cur > 0) { const st = seat(probe, cur); if (!st.flat || !st.solidBelow) continue; }
+      const sp = spanBuilt(probe);
       B().push({ x, y, u, v, hUnits: state.hUnits, wall: state.wall,
-                 floorT: state.floorT, divX: heldTo(state.divX, u, state.wall),
-                 divY: heldTo(state.divY, v, state.wall),
+                 floorT: state.floorT, divX: heldTo(state.divX, sp.u, state.wall),
+                 divY: heldTo(state.divY, sp.v, state.wall),
                  solid: state.solid, scoop: state.scoop, label: state.label,
                  labelMode: state.labelMode, note: '',
                  magnets: state.magnets, screws: state.screws, holesEvery: state.holesEvery,
@@ -3035,8 +3080,8 @@ $('splitFit').addEventListener('click', () => {
           .map(([x, y]) => [x - rx, y - ry]);
       if (half || cells.length)               // a piece the carve emptied is not a bin
         B().push(Object.assign({}, src, { x: ox, y: oy, u: uu, v: vv,
-                                          divX: heldTo(src.divX, uu, src.wall),
-                                          divY: heldTo(src.divY, vv, src.wall),
+                                          divX: heldTo(src.divX, spanBuilt({ x: ox, y: oy, u: uu, v: vv }).u, src.wall),
+                                          divY: heldTo(src.divY, spanBuilt({ x: ox, y: oy, u: uu, v: vv }).v, src.wall),
                                           cells: half || cells.length === uu * vv ? null : cells,
                                           edges: Object.assign({}, src.edges) }));
       ox += uu;
@@ -3090,10 +3135,10 @@ $('applyAll').addEventListener('click', () => {
   /* The source's own counts, held to its own size once: one already over its limit would
      otherwise hand its count as it stood to the bins before it in the list and the held
      one to those after, so every bin takes the same whichever order they sit in. */
-  const sx = heldTo(s.divX, s.u, s.wall), sy = heldTo(s.divY, s.v, s.wall);
+  const ss = spanBuilt(s), sx = heldTo(s.divX, ss.u, s.wall), sy = heldTo(s.divY, ss.v, s.wall);
   for (const b of B()) Object.assign(b, {
     hUnits: s.hUnits, wall: s.wall, floorT: s.floorT,
-    divX: heldTo(sx, b.u, s.wall), divY: heldTo(sy, b.v, s.wall),
+    divX: heldTo(sx, spanBuilt(b).u, s.wall), divY: heldTo(sy, spanBuilt(b).v, s.wall),
     solid: s.solid, scoop: s.scoop, label: s.label,
     labelMode: s.labelMode, magnets: !!s.magnets, screws: !!s.screws, holesEvery: !!s.holesEvery,
     insert: +s.insert || 0, insertDepth: +s.insertDepth || 0,
@@ -3281,6 +3326,10 @@ const halvesAtBothEnds = (at, n, parts) => parts.length === 1 && !onWhole(at) &&
 // fewest pieces that each fit; ties broken towards squarer pieces
 function splitPlan(b) {
   let best = null;
+  /* each piece as it is built: the last one across an edge bin stands on the edge cell, and
+     is that much narrower (spanBuilt) */
+  const e = edgeCellOf(b), P = SPEC.pitch;
+  const built = (ps, w) => (w ? ps.map((n, i) => (i === ps.length - 1 ? n - 1 + w / P : n)) : ps);
   for (let nx = 1; nx <= Math.ceil(b.u); nx++)
     for (let ny = 1; ny <= Math.ceil(b.v); ny++) {
       let xs = splitParts(b.x, b.u, nx), ys = splitParts(b.y, b.v, ny);
@@ -3293,7 +3342,7 @@ function splitPlan(b) {
         if (!piecesStand(b.x, xs, b.y, ys)) continue;
       }
       const pu = Math.max(...xs), pv = Math.max(...ys);
-      if (!fitsBed(pu, pv)) continue;
+      if (!fitsBed(Math.max(...built(xs, e && e.ex)), Math.max(...built(ys, e && e.ey)))) continue;
       const n = xs.length * ys.length, ar = Math.max(pu, pv) / Math.min(pu, pv);
       if (!best || n < best.n || (n === best.n && ar < best.ar))
         best = { nx: xs.length, ny: ys.length, n, ar, pu, pv, xs, ys };
@@ -3458,7 +3507,8 @@ function binIssues(b, k, claims) {
     out.push({ note: true, thin: true, t: `is only half a cell ${thin}. On a standard baseplate the bins ` +
       'beside it hold it in place; on its own it can slide about 21 mm in its socket' });
 
-  const fw = (b.u - 1) * SPEC.pitch + 2 * SPEC.half, fd = (b.v - 1) * SPEC.pitch + 2 * SPEC.half;
+  // at the size it is built (spanBuilt): an edge bin is narrower than its whole cells
+  const fw = footW(spanBuilt(b).u), fd = footW(spanBuilt(b).v);
   if (!((fw <= state.bedW && fd <= state.bedD) || (fd <= state.bedW && fw <= state.bedD)))
   {
     const sp = describeSplit(b);
@@ -3484,8 +3534,8 @@ function binIssues(b, k, claims) {
   /* A note, because the bin prints fine: the floor field goes on saying what was typed,
      and the floor that gets built is thicker, which is worth knowing before measuring
      what fits inside. */
-  if (b.screws && !b.solid && builtFloorT(b) > b.floorT)
-    out.push({ note: true, t: `has screw holes, so its floor is built ${builtFloorT(b)} mm thick rather than ` +
+  if (b.screws && holesBuilt(b) && !b.solid && floorBuilt(b) > b.floorT)
+    out.push({ note: true, t: `has screw holes, so its floor is built ${floorBuilt(b)} mm thick rather than ` +
       `${b.floorT} mm, to keep a skin over the end of each hole` });
   /* A bin of one cell stands on one foot that fills its floor. With two or more feet there
      is a V-shaped channel between each pair, and over it the floor is the only plastic: the
@@ -3494,8 +3544,8 @@ function binIssues(b, k, claims) {
      1.2. Less than three 0.2 mm layers of that can tear or print as a slit, and the floor field
      takes 0, so a note, as for the thin wall: it prints. Said once for all the bins with the
      same floor (warnings). */
-  if (!b.solid && builtFloorT(b) < 0.5 && binFeet(binCfg(b)).length > 1) {
-    const floor = +builtFloorT(b).toFixed(2);
+  if (!b.solid && floorBuilt(b) < 0.5 && binFeet(binCfg(b)).length > 1) {
+    const floor = +floorBuilt(b).toFixed(2);
     const seam = +(floorTop(binCfg(b)) - (SPEC.footH - BLOAT) + BLOAT).toFixed(2);
     out.push({ note: true, group: `thin-floor:${floor}`,
       t: `has a ${floor} mm floor, so between its feet it is only ${seam} mm of plastic, less than three 0.2 mm layers, ` +
@@ -3532,6 +3582,17 @@ function binIssues(b, k, claims) {
   const d = builtDivs(b);
   const cfg = Object.assign(binCfg(b), { u: b.u || 1, v: b.v || 1 }, edgeCfg(b));
   const short = [['divX', 'across', 'x'], ['divY', 'along', 'y']].filter(([k]) => d[k] < (b[k] || 0));
+  /* An edge bin asking for more fixed dividers than fit across it at its width is built
+     with the most that do (binCfg): a whole bin moved onto the edge column, or a link, can
+     ask for a whole cell's. A note, as for removable ones: it prints, with fewer. */
+  if (!b.divRemovable && edgeCellOf(b) && !builtSolid(cfg) && !isCarved(b) && !holesIn(b) && short.length) {
+    const sp = spanBuilt(b), wide = { x: footW(sp.u), y: footW(sp.v) };
+    out.push({ note: true, group: 'edge-divs',
+      t: `is built with ${short.map(([k, w], i) => `${d[k] || 'no'}${i ? '' : ` divider${d[k] === 1 ? '' : 's'}`} ${w}`).join(' and ')}, ` +
+         `not the ${short.map(([k]) => b[k]).join(' and ')} it asks for: no more fit across an edge bin ` +
+         short.map(([, , a]) => `${+wide[a].toFixed(2)} mm ${a === 'x' ? 'wide' : 'deep'}`).join(' and '),
+      many: (n, names) => `${n} edge bins are built with fewer dividers than they ask for, as no more fit across them at their width: ${names}` });
+  }
   if (b.divRemovable && !builtSolid(cfg) && !isCarved(b) && !holesIn(b) && short.length) {
     /* What brought each direction's count down (dividersWhy). The rails' own rules are
        said together as one note; what stands over a slot, the lip and the shelf, and what
@@ -4693,7 +4754,7 @@ function addLooseParts(b) {
        it. Lambert like the bin, not wireframe: the point is to judge a real shape. */
     partMat = new THREE.MeshLambertMaterial({ color: 0xb9c6d4, side: THREE.DoubleSide });
   }
-  const binD = b.v * SPEC.pitch, binTop = b.hUnits * SPEC.unitH + LIP_H;
+  const binD = spanBuilt(b).v * SPEC.pitch, binTop = b.hUnits * SPEC.unitH + LIP_H;   // as built (spanBuilt)
 
   /* Laid flat, the way they print and the way they would sit on a bench. dividerPart
      builds them lying down already — span x tall on the bed, t thick — so no rotation
@@ -5098,8 +5159,8 @@ function typeName(t) {
 const edgeOf = (b, k) => (b.edges && b.edges[k] !== undefined ? b.edges[k] : 1);
 const VARIANT_TAGS = [
   (b) => (b.solid || b.wall === BIN_DEFAULTS.wall ? '' : `wall${b.wall}`),
-  (b) => (b.solid || builtFloorT(b) === builtFloorT(Object.assign({}, b, { floorT: BIN_DEFAULTS.floorT }))
-    ? '' : `floor${builtFloorT(b)}`),
+  (b) => (b.solid || floorBuilt(b) === floorBuilt(Object.assign({}, b, { floorT: BIN_DEFAULTS.floorT }))
+    ? '' : `floor${floorBuilt(b)}`),
   // which walls, and how far: "low-f50" is the front at half height
   (b) => (b.solid || allFullEdges(b) ? ''
     : 'low-' + EDGES.filter((k) => edgeOf(b, k) < 1).map((k) => k + Math.round(edgeOf(b, k) * 100)).join('-')),
@@ -5493,7 +5554,13 @@ const heightCfg = (b) => Object.assign((+b.insert > 0 || fingersAsked(b)) && !b.
                             lip: b.lip !== false,
                             ...builtDivs(b === state ? Object.assign({}, b, { divRemovable: false }) : b),
                             u: b.u || 1, v: b.v || 1,
-                            cells: isHalfSize(b) ? null : b.cells || null });
+                            cells: isHalfSize(b) ? null : b.cells || null },
+                          /* an edge bin's span and edge widths over its whole size, as builtDivs
+                             puts them back: without them a 21 mm edge bin was asked as a whole
+                             one, with a slot where it has none and its floor raised by screws
+                             it does not get, and the panel said "no lip" of the bin printed
+                             with one */
+                          edgeCfg(b));
 const heightsOf = (b) => binHeights(Object.assign(heightCfg(b), { hUnits: b.hUnits }));
 /* Which length the field takes for this bin. Inside depth when that is the menu's choice
    and the bin has an inside; a solid block has none at any height, nor has a tray open
@@ -5593,10 +5660,11 @@ function bedFitText() {
   const bed = `${state.bedW} × ${state.bedD} mm bed`;
   const bins = scoped().map(({ b }) => b);
   if (!bins.length) return { cls: 'wait', t: 'No bins placed yet — drag across the drawer map to place one.' };
-  const wide = bins.filter((b) => !fitsBed(b.u, b.v));
+  // each at the size it is built (spanBuilt): an edge bin is that much narrower
+  const wide = bins.filter((b) => !fitsBed(spanBuilt(b).u, spanBuilt(b).v));
   const tall = bins.filter((b) => b.hUnits * SPEC.unitH + lipUp(b) > state.bedH + 0.001);
   if (!wide.length && !tall.length) {
-    const w = Math.max(...bins.map((b) => footW(b.u))), d = Math.max(...bins.map((b) => footW(b.v)));
+    const w = Math.max(...bins.map((b) => footW(spanBuilt(b).u))), d = Math.max(...bins.map((b) => footW(spanBuilt(b).v)));
     const h = Math.max(...bins.map((b) => b.hUnits * SPEC.unitH + lipUp(b)));
     return { cls: 'ok', t: `Everything fits your ${bed}. The largest bin is ` +
       `${Math.max(w, d).toFixed(0)} × ${Math.min(w, d).toFixed(0)} mm and the tallest ` +
@@ -6432,8 +6500,14 @@ document.addEventListener('keydown', (e) => {
       /* And over a whole size the bin may not take where it stands, to the half size
          beyond it, as Width and Depth step (sizeStep): 1.5 wide at column 1.5 goes to
          2.5 and to 0.5. Stopping on 2 or 1, refused, it could not be resized at all. */
-      const by = (n, d) => Math.max(Math.min(st, n), n + d * st);
-      let nu = by(b.u, dx), nv = by(b.v, dy);
+      const by = (n, d, s = st) => Math.max(Math.min(s, n), n + d * s);
+      /* An edge cell is one step whatever the steps are, as it is to the grips (spanTo):
+         a whole bin grows onto it, and shrinks off it, a whole cell at a time. On half
+         steps it went half way, to a half-size bin an edge cell refuses, and stopped. */
+      const g = grid();
+      const stAt = (at, n, d, w, all, e) =>
+        (e && onWhole(at) && ((d > 0 && at + n === w) || (d < 0 && at + n === all)) ? 1 : st);
+      let nu = by(b.u, dx, stAt(b.x, b.u, dx, g.wx, g.nx, g.ex)), nv = by(b.v, dy, stAt(b.y, b.v, dy, g.wy, g.ny, g.ey));
       why = placeWhy(b.x, b.y, nu, nv, selected);
       if (why === WHOLE_ON_WHOLE && (by(nu, dx) !== nu || by(nv, dy) !== nv)) {
         nu = by(nu, dx); nv = by(nv, dy);
@@ -6442,7 +6516,7 @@ document.addEventListener('keydown', (e) => {
       if (!why) {
         pushUndo(); dropped = dropsShape(b, nu, nv); setFootprint(b, nu, nv);
         // held with the size, as a grip holds them, so the pass below files no step of its own
-        b.divX = heldTo(b.divX, nu, b.wall); b.divY = heldTo(b.divY, nv, b.wall);
+        b.divX = heldTo(b.divX, spanBuilt(b).u, b.wall); b.divY = heldTo(b.divY, spanBuilt(b).v, b.wall);
       }
     } else {
       why = placeWhy(b.x + dx * move, b.y + dy * move, b.u, b.v, selected);

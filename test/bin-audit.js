@@ -885,6 +885,33 @@ console.log('\nedge bins stand on edge feet, against the spec:');
   }
 }
 
+/* An edge bin's span given as its whole count, with edgeX or edgeY beside it, is the same
+   bin as its fraction: the count's last cell is the edge cell. Read as a fraction, a whole
+   1 with a 21 mm edge (EDGE_MIN of a pitch) was 1 − 0.5, which rounds up, and the engine
+   built a bin 62.5 mm wide on two feet; the Bins page's height panel asked it that way and
+   said "no lip" of a 21 mm bin with a finger slot, which is printed with one (review B2).
+   Every width from 21 to 41 mm, across, deep and both, by its STL, its feet and its
+   heights. */
+console.log('\nan edge bin given as a whole count is the bin its fraction is:');
+{
+  const P = SPEC.pitch, stl = (c) => Buffer.from(G.stlBinary(buildBin(G, c).polys, 'b')).toString('base64');
+  const fails = [];
+  let n = 0;
+  for (let e = 21; e <= 41; e += 4) for (const [w, axes] of [[1, 'x'], [2, 'x'], [1, 'y'], [1, 'xy']]) {
+    const base = { hUnits: 3, fingerSlots: { f: true } };
+    const frac = Object.assign({}, base, { u: axes.includes('x') ? w - 1 + e / P : 1, v: axes.includes('y') ? w - 1 + e / P : 1 },
+      axes.includes('x') ? { edgeX: e } : {}, axes.includes('y') ? { edgeY: e } : {});
+    const whole = Object.assign({}, frac, { u: axes.includes('x') ? w : 1, v: axes.includes('y') ? w : 1 });
+    const name = `${w}${axes} at ${e} mm`;
+    n++;
+    if (stl(whole) !== stl(frac)) fails.push(`${name}: a different part`);
+    if (JSON.stringify(binFeet(whole)) !== JSON.stringify(binFeet(frac))) fails.push(`${name}: other feet`);
+    if (JSON.stringify(binHeights(whole)) !== JSON.stringify(binHeights(frac))) fails.push(`${name}: other heights`);
+  }
+  console.log(fails.length ? '  WRONG: ' + fails.slice(0, 6).join('; ') : `  ${n} edge bins, one part each way`);
+  if (fails.length) bad++;
+}
+
 /* A half-size bin builds no holes in its feet whatever it asks for: where one would meet
    the plate's magnet depends on where the bin sits on the half grid (feetHolesOff). The
    settings stay on the bin, and nothing about the part may change with them — not the

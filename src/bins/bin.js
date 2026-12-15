@@ -1222,8 +1222,14 @@ const isHalfSize = (c) => !isEdgeSized(c) && [c.u, c.v].some((n) => isFinite(n) 
 const isEdgeSized = (c) => !!c && (c.edgeX > 0 || c.edgeY > 0);
 function edgeSized(c) {
   const P = SPEC.pitch;
-  // whole cells on an axis with no edge cell, and the edge cell's fraction where there is
-  const span = (n, e) => (e > 0 ? Math.max(0, Math.round(n - e / P)) + e / P : Math.max(1, Math.round(n)));
+  /* whole cells on an axis with no edge cell, and the edge cell's fraction where there is.
+     The span is the page's fraction, whole cells less one plus e / P; but a whole count
+     with edgeX beside it (u = 1, edgeX = 21) is the bin's cells with the last of them the
+     edge cell, never a cell more: read as a fraction, 1 - 21/42 is 0.5, which rounds up,
+     and a 21 mm edge bin was built 62.5 mm wide on two feet. e / P is never whole (an
+     edge cell is at least half a pitch and under one), so a whole n is only ever a count. */
+  const span = (n, e) => (!(e > 0) ? Math.max(1, Math.round(n))
+    : (isWhole(n) ? Math.max(0, Math.round(n) - 1) : Math.max(0, Math.round(n - e / P))) + e / P);
   return Object.assign(c, { u: span(c.u, c.edgeX), v: span(c.v, c.edgeY), cells: null });
 }
 const QUARTER_IN = SPEC.pitch / 4;      // 10.5: a quarter foot is a whole one less this per side

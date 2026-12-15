@@ -701,14 +701,18 @@ function holeSurfaces(cfg, L, pieces) {
   const out = { whole: 0, wholeWith: 0, halves: 0, half: 0 };
   /* The plate's own rounded corners are not holes. A half cell always had margin past it,
      but an edge cell fills the leftover to the millimetre, so the plate's corner arc can
-     run through one: within the corner's radius of a corner of the piece, nothing is
-     counted. */
-  const rc = Math.max(cfg.outerRadius || 0, ...Object.values(cfg.cornerRadii || {})) + 0.3;
+     run through one: within that corner's own radius of a corner of the piece, nothing
+     is counted. Each corner by its own radius (cornerRadii, as buildPiece's rOf reads it,
+     which builds no rounder than asked), so a plate with one round corner keeps the
+     other three counted; by the roundest of the four, a 4.5 mm corner had all four skip
+     their corner cells' hole surfaces. */
+  const rr = cfg.cornerRadii || {};
+  const rAt = (k) => (rr[k] !== undefined ? rr[k] : cfg.outerRadius || 0) + 0.3;
   L.pieces.forEach((pc, i) => {
     const sl = zs.map((z) => [z, slice(G.polysToTriangles(pieces[i]), z)]);
     const PW = pc.mL + pc.nx * P + pc.mR, PD = pc.mF + pc.ny * P + pc.mB;
-    const byCorner = (x, y) => [[0, 0], [PW, 0], [0, PD], [PW, PD]]
-      .some(([qx, qy]) => Math.abs(x - qx) < rc && Math.abs(y - qy) < rc);
+    const byCorner = (x, y) => [[0, 0, 'll'], [PW, 0, 'lr'], [0, PD, 'ul'], [PW, PD, 'ur']]
+      .some(([qx, qy, k]) => Math.abs(x - qx) < rAt(k) && Math.abs(y - qy) < rAt(k));
     const sR = pc.hR ? P / 2 : pc.eR || 0, sB = pc.hB ? P / 2 : pc.eB || 0;   // as halfSocketsCut
     for (let a = 0; a < pc.nx + (sR ? 1 : 0); a++) for (let b = 0; b < pc.ny + (sB ? 1 : 0); b++) {
       const hx = a === pc.nx ? sR / 2 : P / 2, hy = b === pc.ny ? sB / 2 : P / 2;

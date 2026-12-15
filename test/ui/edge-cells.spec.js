@@ -257,3 +257,220 @@ test('bins: a plain drawer has no edge cells, and its link is what it was', asyn
   expect(readme).not.toMatch(/edge (cell|column|row|bin)/);
   expect(errors).toEqual([]);
 });
+
+/* Review round 2. Each part of a page that asked the engine about an edge bin asks it of
+ * the bin as built (binCfg, spanBuilt, floorBuilt): its floor, its heights, its
+ * dividers, its size on the bed. And the map's way back from a point to a cell (evenX,
+ * evenYDown) and the keyboard's cursor take an edge cell as one step.
+ *
+ * 357 × 357 is eight whole cells each way and 21 mm over, the narrowest edge cell
+ * (EDGE_MIN): a 21 mm edge column at x = 8 and a 21 mm edge row at y = 8, and a bin on
+ * either is 20.5 mm across it.
+ */
+const EDGE21 = 'w=357&d=357&mm=edge&ax=center&ay=center';
+const binFloor = (x, y, u, v, floor) =>
+  [x, y, u, v, 3, 1.2, floor, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 15].join('-');
+const binDivs = (x, y, u, v, divX) =>
+  [x, y, u, v, 3, 1.2, 1.2, divX, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 15].join('-');
+const selectBin = (page, i) => page.evaluate((i) => {
+  clearSel(); selected = i; writeControls(B()[i]); readControls(); drawMap(); refresh();
+}, i);
+
+test('bins: an edge bin with Screws ticked is built and described with the floor it gets', async ({ page }) => {
+  const errors = watch(page);
+  await H.forgetSaved(page);
+  // two 39 mm edge bins with a 1 mm floor, and a whole one beside them
+  await openBinsAt(page, `${EDGE}&bl=${binFloor(7, 0, 1, 1, 1)}_${binFloor(7, 1, 1, 1, 1)}_${binFloor(0, 0, 1, 1, 1)}&v=2`);
+  await page.evaluate(() => { B()[0].screws = true; B()[2].screws = true; refresh(); });
+  const s = await page.evaluate(() => ({
+    keys: B().map((b) => typeKey(b)), names: types().map((t) => fileName(t)),
+    floors: B().map((b) => floorBuilt(b)), notes: [...document.querySelectorAll('#warnings .w')]
+      .map((w) => w.textContent).filter((t) => /floor is built/.test(t)),
+  }));
+  // the edge bin has no screw holes (feetHolesOff), so its floor is the 1 mm asked for
+  expect(s.floors).toEqual([1, 1, 1.85]);
+  expect(s.keys[0], 'the screwed edge bin and the plain one are one part').toBe(s.keys[1]);
+  expect(s.names.sort()).toEqual(['bin-1x1x3-screws-qty1', 'bin-39mmx1x3-qty2']);
+  // Checks says it of the whole bin, whose holes are built, and not of the edge bin
+  expect(s.notes).toHaveLength(1);
+  expect(s.notes[0]).toBe('Layer 1, the 1×1 bin at column 1 row 1: has screw holes, so its floor is built 1.85 mm ' +
+    'thick rather than 1 mm, to keep a skin over the end of each hole.');
+  expect(errors).toEqual([]);
+});
+
+test('bins: an edge bin\'s heights are the bin as built, on a 21 mm edge cell', async ({ page }) => {
+  const errors = watch(page);
+  await H.forgetSaved(page);
+  await openBinsAt(page, `${EDGE21}&bl=${bin(8, 0, 1, 1)}&v=2`);
+  expect(await page.evaluate(() => (({ nx, wx, ex, ey }) => [nx, wx, ex, ey])(grid()))).toEqual([9, 8, 21, 21]);
+  await page.evaluate(() => { B()[0].fingerSlots = { f: true }; refresh(); });
+  await selectBin(page, 0);
+  const h = await page.evaluate(() => {
+    const b = B()[0], built = binHeights(Object.assign(binCfg(b), { hUnits: b.hUnits }));
+    return { panel: heightsOf(b), built, cfg: (({ u, edgeX }) => [u, edgeX])(heightCfg(b)),
+             slot: fingersBuilt(b), text: $('hResult').textContent };
+  });
+  // a 21 mm edge bin is 20.5 mm across, too narrow for its slot, so it keeps its lip
+  expect(h.cfg).toEqual([0.5, 21]);
+  expect(h.slot).toBe('');
+  expect(h.built.lipH).toBeGreaterThan(3);
+  expect(h.panel.lipH, 'the panel asks the bin as built').toBe(h.built.lipH);
+  expect(h.panel.top).toBe(h.built.top);
+  expect(h.panel.inside).toBe(h.built.inside);
+  expect(errors).toEqual([]);
+});
+
+test('bins: an edge bin\'s dividers are held to what fits across it as built', async ({ page }) => {
+  const errors = watch(page);
+  await H.forgetSaved(page);
+  // a 21 mm edge bin, one a link asks 20 dividers of, and a whole 1x1 asking 20
+  await openBinsAt(page, `${EDGE21}&bl=${bin(8, 0, 1, 1)}_${binDivs(8, 1, 1, 1, 20)}_${binDivs(0, 0, 1, 1, 20)}&v=2`);
+  const most = await page.evaluate(() => [mostDividers(0.5, 1.2), mostDividers(1, 1.2)]);
+  expect(most, 'fixture: 14 across 20.5 mm, 31 across a whole cell').toEqual([14, 31]);
+  // the field's limit is the edge bin's, and 20 typed is held to it
+  await selectBin(page, 0);
+  expect(await page.evaluate(() => $('divX').max)).toBe('14');
+  await H.setField(page, 'divX', 20);
+  expect(await page.evaluate(() => B()[0].divX)).toBe(14);
+  /* The one the link brought with 20 keeps asking for them, as a link is read (selecting it
+     does not rewrite its link), and is built with the 14 that fit, named so, and noted. */
+  await selectBin(page, 1);
+  const s = await page.evaluate(() => ({ asked: B()[1].divX, cfg: binCfg(B()[1]).divX, divs: builtDivs(B()[1]).divX,
+    names: types().map((t) => fileName(t)),
+    note: [...document.querySelectorAll('#warnings .w')].map((w) => w.textContent).filter((t) => /it asks for/.test(t)) }));
+  expect([s.asked, s.cfg, s.divs]).toEqual([20, 14, 14]);
+  expect(s.names.sort()).toEqual(['bin-1x1x3-20x0div-qty1', 'bin-21mmx1x3-14x0div-qty2']);
+  expect(s.note).toHaveLength(1);
+  expect(s.note[0]).toMatch(/: is built with 14 dividers across, not the 20 it asks for: no more fit across an edge bin 20\.5 mm wide\.$/);
+  // the same with both edge bins selected (which gives both the count shown): the smallest as built sets it
+  await page.evaluate(() => { clearSel(); selected = 0; selExtra.add(1); writeControls(B()[0]); readControls(); });
+  expect(await page.evaluate(() => $('divX').max)).toBe('14');
+  // Apply to all from the whole bin gives each the most it takes as built
+  await selectBin(page, 2);
+  await page.click('#applyAll');
+  expect(await page.evaluate(() => B().map((b) => b.divX))).toEqual([14, 14, 20]);
+  expect(errors).toEqual([]);
+});
+
+test('bins: an edge bin is measured for the bed as built', async ({ page }) => {
+  const errors = watch(page);
+  await H.forgetSaved(page);
+  // five whole cells and the 21 mm edge column: 230.5 mm, where six whole are 251.5
+  await openBinsAt(page, `${EDGE21}&bl=${bin(3, 0, 6, 1)}&v=2`);
+  await H.setField(page, 'bedW', 240);
+  await H.setField(page, 'bedD', 240);
+  await selectBin(page, 0);
+  const s = await page.evaluate(() => ({ hint: $('binSizeHint').textContent,
+    split: getComputedStyle($('splitFit')).display, bed: bedFitText().t,
+    big: [...document.querySelectorAll('#warnings .w')].some((w) => /too big for your/.test(w.textContent)) }));
+  expect(s.hint).toMatch(/^230\.5 × 41\.5/);
+  expect(s.split, 'no Split to fit for a bin that fits').toBe('none');
+  expect(s.big).toBe(false);
+  expect(s.bed).not.toMatch(/wider than|too big/);
+  expect(errors).toEqual([]);
+});
+
+/* A point on the map back to its cell, through the page's own drawing (mapX, mapY) and the
+   SVG's screen matrix: `fx`, `fy` are how far across cell (x, y) as drawn, from its left
+   and from its front. */
+async function pointIn(page, x, y, fx, fy) {
+  await H.mapInView(page);
+  return page.evaluate(({ x, y, fx, fy }) => {
+    const g = grid(), svg = $('fillmap'), p = svg.createSVGPoint();
+    p.x = mapX(g, x) + fx * (mapX(g, x + 1) - mapX(g, x));
+    p.y = mapY(g, g.ny) - (mapY(g, y) + fy * (mapY(g, y + 1) - mapY(g, y)));
+    const q = p.matrixTransform(svg.getScreenCTM());
+    return { x: q.x, y: q.y };
+  }, { x, y, fx, fy });
+}
+const cellOf = (page, p) => page.evaluate(({ x, y }) => {
+  const c = cellFromEvent({ clientX: x, clientY: y });
+  return [c.x, c.y, c.slot.x, c.slot.y];
+}, p);
+
+test('bins: a click on the line between the last whole cell and a 21 mm edge cell lands where it is drawn', async ({ page }) => {
+  const errors = watch(page);
+  await H.forgetSaved(page);
+  // whole bins in the last whole row and column, edge bins past them
+  await openBinsAt(page, `${EDGE21}&bl=${bin(0, 7, 1, 1)}_${bin(0, 8, 1, 1)}_${bin(7, 0, 1, 1)}_${bin(8, 0, 1, 1)}&v=2`);
+  // 0.3 of a cell in front of the edge row's line is the last whole row, not the edge row
+  const below = await pointIn(page, 0, 7, 0.6, 0.7);
+  expect(await cellOf(page, below)).toEqual([0, 7, 1, 15]);
+  await page.mouse.click(below.x, below.y);
+  await page.waitForTimeout(200);
+  expect(await page.evaluate(() => selected), 'the whole bin at row 8').toBe(0);
+  // and a quarter of the way into the edge row from its front is the edge row's front half slot
+  const edgeRow = await pointIn(page, 0, 8, 0.6, 0.25);
+  expect(await cellOf(page, edgeRow)).toEqual([0, 8, 1, 16]);
+  await page.mouse.click(edgeRow.x, edgeRow.y);
+  await page.waitForTimeout(200);
+  expect(await page.evaluate(() => selected), 'the edge bin at row 9').toBe(1);
+  // across: three quarters into the edge column is its right half slot, the edge column all the same
+  const edgeCol = await pointIn(page, 8, 0, 0.75, 0.6);
+  expect(await cellOf(page, edgeCol)).toEqual([8, 0, 17, 1]);
+  const lastWhole = await pointIn(page, 7, 0, 0.9, 0.6);
+  expect(await cellOf(page, lastWhole)).toEqual([7, 0, 15, 1]);
+  await page.mouse.click(edgeCol.x, edgeCol.y);
+  await page.waitForTimeout(200);
+  expect(await page.evaluate(() => selected), 'the edge bin in column 9').toBe(3);
+  /* And with half steps on, the edge cell is one whole step to a drag: down the edge
+     column, and from the last whole column onto it. Half a step there made a half-size
+     bin, which an edge cell refuses, so nothing could be drawn on one. */
+  await page.evaluate(() => { clearSel(); B().splice(0, B().length); drawMap(); refresh(); });
+  await page.click('#stepHalf');
+  const dragPts = async (a, b) => {
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move(b.x, b.y, { steps: 6 });
+    await page.mouse.up();
+    await page.waitForTimeout(250);
+  };
+  await dragPts(await pointIn(page, 8, 2, 0.2, 0.25), await pointIn(page, 8, 3, 0.9, 0.75));
+  expect(await binsNow(page)).toEqual([[8, 2, 1, 2]]);
+  await dragPts(await pointIn(page, 7, 5, 0.25, 0.25), await pointIn(page, 8, 5, 0.6, 0.75));
+  expect(await binsNow(page)).toEqual([[8, 2, 1, 2], [7, 5, 2, 1]]);
+  expect(await page.evaluate(() => types().map((t) => fileName(t)).sort()))
+    .toEqual(['bin-1+21mmx1x3-qty1', 'bin-21mmx2x3-qty1']);
+  // and Shift and an arrow take a picked-up bin off the edge cell, and back, a whole cell each
+  await page.keyboard.press('Shift+ArrowLeft');
+  expect((await binsNow(page))[1]).toEqual([7, 5, 1, 1]);
+  await page.keyboard.press('Shift+ArrowRight');
+  expect((await binsNow(page))[1]).toEqual([7, 5, 2, 1]);
+  expect(errors).toEqual([]);
+});
+
+test('bins: on half steps the keyboard\'s cursor takes an edge cell as one step', async ({ page }) => {
+  const errors = watch(page);
+  await H.forgetSaved(page);
+  await openBinsAt(page, `${EDGE21}&v=2`);
+  await page.click('#stepHalf');
+  // from the keyboard, as keyboard-map.spec does: Tab from the layer tabs onto the map
+  await page.focus('#layerTabs button');
+  for (let i = 0; i < 4 && await page.evaluate(() => document.activeElement.id) !== 'fillmap'; i++)
+    await page.keyboard.press('Tab');
+  expect(await page.evaluate(() => document.activeElement.id)).toBe('fillmap');
+  await page.evaluate(() => { kbX = 7.5; kbY = 7.5; drawMap(); });
+  await page.keyboard.press('ArrowRight');
+  expect(await page.evaluate(() => [kbX, kbY])).toEqual([8, 7.5]);
+  // past the start of the edge column there is nowhere to go: it is the edge of the drawer
+  await page.keyboard.press('ArrowRight');
+  expect(await page.evaluate(() => [kbX, kbY])).toEqual([8, 7.5]);
+  await expect(page.locator('#mapKeySay')).toContainText('That is the edge of the drawer.');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  expect(await page.evaluate(() => [kbX, kbY])).toEqual([8, 8]);
+  // the cursor is the edge cell's box, and Enter places a whole bin there
+  const box = await page.evaluate(() => { const r = document.querySelector('#fillmap .kcursor'), g = grid();
+    return [+r.getAttribute('width') + 2, mapX(g, 9) - mapX(g, 8)]; });
+  expect(box[0]).toBeCloseTo(box[1], 6);
+  await page.evaluate(() => { $('u').value = 1; $('v').value = 1; readControls(); });
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(200);
+  expect(await binsNow(page)).toEqual([[8, 8, 1, 1]]);
+  expect(await page.evaluate(() => types().map((t) => fileName(t)))).toEqual(['bin-21mmx21mmx3-qty1']);
+  // and back left, half a step at a time again
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('ArrowLeft');
+  expect(await page.evaluate(() => [kbX, kbY])).toEqual([7.5, 8]);
+  expect(errors).toEqual([]);
+});
