@@ -4073,5 +4073,206 @@ console.log('\nno stacking lip: a plain top edge at full height');
   console.log(`  ${n} bins built without a lip and with, each ${faults.length ? 'FAILED: ' + faults.join('; ') : 'closed, wound, at full height on the same base'}`);
 }
 
+/* The light base (lightBase, lightCup in bin.js, #21): every foot a hollow cup that opens
+   into the bin, through a collar built per foot from tiles.
+ *
+ * What has to hold, on every kind of bin it is built on:
+ *   - closed and wound, as every bin (checkManifold, checkOrientation: per-shell volume,
+ *     directed edges, coplanar folds);
+ *   - the outside of the feet is the plain foot's, TRIANGLE FOR TRIANGLE: every triangle of
+ *     the same bin on the solid base that lies under the feet's top (bar the slab's bottom,
+ *     which the light base has none of) is in the light bin's mesh, to the bit;
+ *   - nothing stands out through the outline above the feet (outsideBy), and the bin is
+ *     the size and the height it was;
+ *   - it is hollow: straight up from the bed at every foot's centre the mesh is met at the
+ *     bed and at the cup's floor, LIGHT.floor up, and at nothing else up to the floor's top, and
+ *     between two feet at the collar, from the slab's old bottom to the floor's top;
+ *   - its walls are no thinner than the two lines of a 0.4 mm nozzle the page asks of
+ *     every wall (0.8), and within a hundredth of LIGHT.t: measured on the mesh, from points
+ *     on every inner face of the corner foot under the slab's old bottom (its corners, its
+ *     edges' middles, its middle) to the plain foot's outer faces. The inside is the outside
+ *     moved in by t about the same corner centres, so on the corners an inner point stands
+ *     t from the outer arc, and a little less from the outer chord beside it: r(1 - cos) of
+ *     half a chord's angle, 0.003 mm where the foot's corner is 1.6 mm round at 12
+ *     segments, 0.008 at 8;
+ *   - it weighs what it is built of, and the light base takes off what the mesh loses.
+ * And a bin set to Light that something keeps solid (lightWhy) is the solid bin, to the
+ * byte, for the reason expected. */
+console.log('\nthe light base: hollow feet that open into the bin');
+{
+  const { lightWhy, lightCup, LIGHT } = require('../src/bins/bin.js');
+  const { enclosedVolume } = require('./enclosed-volume.js');
+  const BL = 0.05;
+  const triKey = (t) => t.map((p) => p.join(',')).join('|');
+  // the closest point of triangle abc to p (Ericson, Real-Time Collision Detection, 5.1.5)
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const add = (a, b, s) => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s];
+  const closest = (p, a, b, c) => {
+    const ab = sub(b, a), ac = sub(c, a), ap = sub(p, a);
+    const d1 = dot(ab, ap), d2 = dot(ac, ap);
+    if (d1 <= 0 && d2 <= 0) return a;
+    const bp = sub(p, b), d3 = dot(ab, bp), d4 = dot(ac, bp);
+    if (d3 >= 0 && d4 <= d3) return b;
+    const vc = d1 * d4 - d3 * d2;
+    if (vc <= 0 && d1 >= 0 && d3 <= 0) return add(a, ab, d1 / (d1 - d3));
+    const cp = sub(p, c), d5 = dot(ab, cp), d6 = dot(ac, cp);
+    if (d6 >= 0 && d5 <= d6) return c;
+    const vb = d5 * d2 - d1 * d6;
+    if (vb <= 0 && d2 >= 0 && d6 <= 0) return add(a, ac, d2 / (d2 - d6));
+    const va = d3 * d6 - d5 * d4;
+    if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) return add(b, sub(c, b), (d4 - d3) / ((d4 - d3) + (d5 - d6)));
+    const den = 1 / (va + vb + vc);
+    return add(add(a, ab, vb * den), ac, vc * den);
+  };
+  const dist = (p, t) => { const q = closest(p, t[0], t[1], t[2]); return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); };
+  const footTop = SPEC.footH + BL;
+  /* The thinnest the cup's wall is: from points on its inner faces, those of the light
+     bin's triangles under the feet's top that are not the plain foot's, about the first
+     foot, to the plain foot's outer faces there. */
+  const thinnest = (light, plainTris, foot, inset) => {
+    const near = (t) => t.every((q) => Math.abs(q[0] - foot.x) < 21.5 - inset && Math.abs(q[1] - foot.y) < 21.5 - inset);
+    // the plain foot's outer faces: its sweep, not its caps, nor anything of the body
+    const flat = (t, z) => t.every((q) => Math.abs(q[2] - z) < 1e-9);
+    const outer = plainTris.filter((t) => near(t) && t.every((q) => q[2] <= footTop + 1e-9) &&
+      !flat(t, 0) && !flat(t, footTop) && !flat(t, SPEC.footH - BL));
+    const plainSet = new Set(plainTris.map(triKey));
+    const inner = G.polysToTriangles(light.polys).filter((t) => near(t) && !plainSet.has(triKey(t)) &&
+      t.every((q) => q[2] < SPEC.footH - BL - 1e-6) && t.some((q) => q[2] > 1e-6));
+    let least = Infinity;
+    for (const t of inner) {
+      const pts = t.concat([[0, 1], [1, 2], [2, 0]].map(([i, j]) => t[i].map((w, k) => (w + t[j][k]) / 2)),
+                           [t[0].map((w, k) => (w + t[1][k] + t[2][k]) / 3)]);
+      for (const p of pts) for (const o of outer) least = Math.min(least, dist(p, o));
+    }
+    return { least, faces: inner.length };
+  };
+  const ROWS = [
+    // built on it, with each thing that leaves the floor to it
+    ['1x1x3', { u: 1, v: 1, hUnits: 3 }],
+    ['2x1x3', { u: 2, v: 1, hUnits: 3 }],
+    ['3x2x4', { u: 3, v: 2, hUnits: 4 }],
+    ['4x3x6', { u: 4, v: 3, hUnits: 6 }],
+    ['1x1x1', { u: 1, v: 1, hUnits: 1 }],
+    ['0.5x0.5x3, quarter feet', { u: 0.5, v: 0.5, hUnits: 3 }],
+    ['1.5x2.5x3, quarter feet', { u: 1.5, v: 2.5, hUnits: 3 }],
+    ['2.5x0.5x3, quarter feet', { u: 2.5, v: 0.5, hUnits: 3 }],
+    ['1x1x3, 0.4 mm walls', { u: 1, v: 1, hUnits: 3, wall: 0.4 }],
+    ['2x2x3, 3 mm walls', { u: 2, v: 2, hUnits: 3, wall: 3 }],
+    ['2x1x4, 5 mm walls', { u: 2, v: 1, hUnits: 4, wall: 5 }],
+    ['1x1x6, 10 mm walls', { u: 1, v: 1, hUnits: 6, wall: 10 }],
+    ['0.5x1x3, 5 mm walls, quarter feet', { u: 0.5, v: 1, hUnits: 3, wall: 5 }],
+    ['2x2x3, floor 0', { u: 2, v: 2, hUnits: 3, floorT: 0 }],
+    ['2x1x3, floor 0.1', { u: 2, v: 1, hUnits: 3, floorT: 0.1 }],
+    ['1x1x4, floor 6', { u: 1, v: 1, hUnits: 4, floorT: 6 }],
+    ['2x1x3, 12 mm label shelf', { u: 2, v: 1, hUnits: 3, label: 12 }],
+    ['1.5x1x3, note raised on its shelf', { u: 1.5, v: 1, hUnits: 3, label: 12, labelMode: 1, note: 'M3 screws' }],
+    ['2x1x4, finger slots front and back', { u: 2, v: 1, hUnits: 4, fingerSlots: { f: true, b: true } }],
+    ['3x2x4, a finger slot in all four walls', { u: 3, v: 2, hUnits: 4, fingerSlots: { f: true, b: true, l: true, r: true } }],
+    ['2x1x4, back slot over a 12 mm shelf', { u: 2, v: 1, hUnits: 4, label: 12, fingerSlots: { b: true } }],
+    ['3x2x4, front half, sides low', { u: 3, v: 2, hUnits: 4, edges: { f: 0.5, b: 1, l: 0.25, r: 0.25 } }],
+    ['2x1x3, a tray, every wall open', { u: 2, v: 1, hUnits: 3, edges: { f: 0, b: 0, l: 0, r: 0 } }],
+    ['2x2x3, no stacking lip', { u: 2, v: 2, hUnits: 3, lip: false }],
+    ['1x1x3, a lid asked for', { u: 1, v: 1, hUnits: 3, lid: true }],
+    ['2x1x3, smoothness 8', { u: 2, v: 1, hUnits: 3, arcSegs: 8 }],
+    ['2x2x3, smoothness 24', { u: 2, v: 2, hUnits: 3, arcSegs: 24 }],
+    ['2x2x3, 0.3 mm extra clearance', { u: 2, v: 2, hUnits: 3, shrink: 0.3 }],
+    ['1x1x3, 0.4 mm walls, 0.5 clearance, 24', { u: 1, v: 1, hUnits: 3, wall: 0.4, shrink: 0.5, arcSegs: 24 }],
+    // asking for what it does not get leaves the floor to it all the same
+    ['0.5x1x3, magnets asked (half size: none)', { u: 0.5, v: 1, hUnits: 3, magnets: true, screws: true }],
+    ['1x1x3, scoop asked, front open', { u: 1, v: 1, hUnits: 3, scoop: 8, edges: { f: 0, b: 1, l: 1, r: 1 } }],
+    ['1x1x3, dividers asked, floor fills it', { u: 1, v: 1, hUnits: 1, floorT: 3, divX: 2 }, 'solid'],
+    // kept on the solid base, for the reason expected, as the solid bin to the byte
+    ['2x1x3, a fixed divider', { u: 2, v: 1, hUnits: 3, divX: 1 }, 'dividers'],
+    ['2x2x3, removable 1 x 1', { u: 2, v: 2, hUnits: 3, divX: 1, divY: 1, divRemovable: true }, 'rails'],
+    ['2x1x3, an 8 mm scoop', { u: 2, v: 1, hUnits: 3, scoop: 8 }, 'scoop'],
+    ['1x1x3, magnet holes', { u: 1, v: 1, hUnits: 3, magnets: true }, 'feet'],
+    ['2x1x3, screw holes', { u: 2, v: 1, hUnits: 3, screws: true }, 'feet'],
+    ['1x1x4, AA holes across the floor', { u: 1, v: 1, hUnits: 4, insert: 1 }, 'insert'],
+    ['carved L', { u: 2, v: 2, hUnits: 3, cells: [[0, 0], [1, 0], [0, 1]] }, 'carved'],
+    ['1x1x3, solid', { u: 1, v: 1, hUnits: 3, solid: true }, 'solid'],
+    ['0.5x0.5x3, 10 mm walls', { u: 0.5, v: 0.5, hUnits: 3, wall: 10 }, 'wall'],
+  ];
+  const faults = [];
+  let built = 0, kept = 0, thinMin = Infinity, ratioLo = Infinity, ratioHi = 0;
+  for (const [name, base, why = ''] of ROWS) {
+    const cfg = Object.assign({ lightBase: true }, base), bad1 = [];
+    const light = buildBin(G, cfg), plain = buildBin(G, base);
+    const got = lightWhy(cfg);
+    if (got !== why) bad1.push(`kept solid for '${got}', expected '${why}'`);
+    if (!!light.meta.light !== !why) bad1.push(`meta.light ${light.meta.light}`);
+    const man = G.checkManifold(light.polys), ori = checkOrientation(light.polys);
+    if (man.bad) bad1.push(`${man.bad} bad edges`);
+    if (!ori.ok) bad1.push(orientationNote(ori));
+    if (why) {
+      const same = Buffer.compare(Buffer.from(G.stlBinary(light.polys, 'b')), Buffer.from(G.stlBinary(plain.polys, 'b'))) === 0;
+      if (!same) bad1.push('not the solid bin to the byte');
+      const wv = binVolume(cfg, 0.15), pv = binVolume(base, 0.15);
+      if (wv.raw !== pv.raw || wv.filament !== pv.filament) bad1.push('not weighed as the solid bin');
+      kept++;
+      console.log(`  ${name.padEnd(42)} ${bad1.length ? 'FAILED — ' + bad1.join('; ') : `kept solid (${why}), the solid bin to the byte`}`);
+      if (bad1.length) faults.push(name);
+      continue;
+    }
+    built++;
+    // the outside of the feet, triangle for triangle
+    const lightSet = new Set(G.polysToTriangles(light.polys).map(triKey));
+    const plainTris = G.polysToTriangles(plain.polys);
+    const under = plainTris.filter((t) => t.every((q) => q[2] <= SPEC.footH + 1e-9) &&
+      !t.every((q) => Math.abs(q[2] - (SPEC.footH - BL)) < 1e-9));
+    const missing = under.filter((t) => !lightSet.has(triKey(t))).length;
+    if (!under.length || missing) bad1.push(`${missing} of the plain feet's ${under.length} outer triangles missing`);
+    // the size, the height and the outline above the feet
+    const dims = (r) => { let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (const p of r.polys) for (const v of p.verts) { x0 = Math.min(x0, v[0]); x1 = Math.max(x1, v[0]);
+        y0 = Math.min(y0, v[1]); y1 = Math.max(y1, v[1]); z0 = Math.min(z0, v[2]); z1 = Math.max(z1, v[2]); }
+      return [x1 - x0, y1 - y0, z0, z1].map((w) => w.toFixed(4)).join(); };
+    if (dims(light) !== dims(plain)) bad1.push(`size ${dims(light)} against ${dims(plain)}`);
+    if (light.meta.totalH !== plain.meta.totalH || light.meta.floorZ !== plain.meta.floorZ)
+      bad1.push(`heights ${light.meta.totalH}/${light.meta.floorZ} against ${plain.meta.totalH}/${plain.meta.floorZ}`);
+    const out = outsideBy(light, cfg);
+    if (out > 0.001) bad1.push(`outside the outline by ${out.toFixed(3)} mm`);
+    // hollow: the bed and the cup's floor at every foot's centre, and nothing else below the top
+    const at = prober(light.polys), feet = binFeet(cfg), floorTopZ = light.meta.floorZ + BL;
+    for (const f of feet) {
+      // up to the floor's top: over it a label shelf may stand, and its letters
+      const z = at(f.x + 0.0137, f.y + 0.0219).filter((w) => w < floorTopZ + 0.01);
+      if (z.length !== 2 || Math.abs(z[0]) > 1e-6 || Math.abs(z[1] - LIGHT.floor) > 1e-6) {
+        bad1.push(`foot at ${f.x},${f.y} reads ${z.map((w) => w.toFixed(3)).join(', ')}, wanted 0 and ${LIGHT.floor}`);
+        break;
+      }
+    }
+    // ...and the collar between two feet, where there are two side by side
+    const pair = feet.find((f) => feet.some((g) => Math.abs(g.x - f.x - 42 + 2 * f.inset) < 1e-6 && g.y === f.y));
+    if (pair) {
+      const z = at(pair.x + 21 - pair.inset + 0.0137, pair.y + 0.0219).filter((w) => w < floorTopZ + 0.01);
+      if (z.length !== 2 || Math.abs(z[0] - (SPEC.footH - BL)) > 1e-6 || Math.abs(z[1] - floorTopZ) > 1e-6)
+        bad1.push(`between feet reads ${z.map((w) => w.toFixed(3)).join(', ')}, wanted ${SPEC.footH - BL} and ${floorTopZ.toFixed(3)}`);
+    }
+    // the thinnest wall, on the corner foot
+    const t = thinnest(light, plainTris, feet[0], feet[0].inset);
+    const cup = lightCup(cfg);
+    thinMin = Math.min(thinMin, t.least);
+    if (!t.faces || t.least < Math.max(0.8, LIGHT.t - 0.01)) bad1.push(`a wall ${t.least.toFixed(3)} mm thin (${t.faces} inner faces)`);
+    // the weight is the plastic, and the light base takes off what the mesh loses
+    const mesh = enclosedVolume(light.polys), meshP = enclosedVolume(plain.polys);
+    const est = binVolume(cfg, 0.15).raw, estP = binVolume(base, 0.15).raw;
+    const ratio = est / mesh;
+    ratioLo = Math.min(ratioLo, ratio); ratioHi = Math.max(ratioHi, ratio);
+    if (Math.abs(ratio - 1) > 0.015) bad1.push(`weighs ${ratio.toFixed(4)} of its mesh`);
+    if (Math.abs((estP - est) - (meshP - mesh)) > Math.max(0.01 * (meshP - mesh), 5))
+      bad1.push(`takes ${(estP - est).toFixed(0)} mm³ off where the mesh loses ${(meshP - mesh).toFixed(0)}`);
+    console.log(`  ${name.padEnd(42)} ${bad1.length ? 'FAILED — ' + bad1.join('; ')
+      : `hollow, cup ${cup.t.toFixed(2)} (walls >= ${t.least.toFixed(3)}), ${((meshP - mesh) / 1000).toFixed(2)} cm³ less, weighed ${ratio.toFixed(4)}`}`);
+    if (bad1.length) faults.push(name);
+    fs.writeFileSync(path.join(outDir, `bin-light-${name.replace(/[^a-z0-9.]+/gi, '-').replace(/-+$/, '')}.stl`),
+                     Buffer.from(G.stlBinary(light.polys, name)));
+  }
+  console.log(`  ${built} built light, ${kept} kept solid: ` + (faults.length ? `FAILED: ${faults.join('; ')}`
+    : `every one closed and wound, the feet's outside the plain one's, walls at least ${thinMin.toFixed(3)} mm, ` +
+      `weighed ${ratioLo.toFixed(4)} to ${ratioHi.toFixed(4)} of the mesh`));
+  if (faults.length) bad++;
+}
+
 console.log(bad ? `\n${bad} case(s) FAILED` : '\nall cases clean');
 process.exit(bad ? 1 : 0);

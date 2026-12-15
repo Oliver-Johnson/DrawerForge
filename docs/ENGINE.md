@@ -338,6 +338,26 @@ construction plus overlapping shells, so none of §2 is reachable. Keep it that 
   no slots built gets the same split lists and holes it always had, so it is byte for
   byte what it was, and weighs what it did. The audit reads every slot's bottom and sides
   off both faces of the mesh, and weighs slotted bins against what their meshes enclose.
+- **The light base** (`lightBase`, issue #21) hollows the feet without cutting them. Each
+  foot is one closed shell (`lightFoot`): the plain foot's rings, unchanged, swept up and
+  capped underneath; an annulus at footH + BLOAT in to the cup's top ring; the cup's rings
+  swept back down; its floor capped facing up. The cup's rings are roundRects with the
+  foot's vertex count on the spec profile offset in by t square to each face, so they
+  pair index for index and nothing reaches earTriangulate (`lightCup`). The slab over the
+  feet becomes a collar of one convex tile per foot, built the way `holeTiles` builds a
+  block of holes (checkerboard overlaps, `tileLoops`, `wallRing`), whose opening sits a
+  BLOAT outside the cup's top ring; and the wall ring starts at the slab's old bottom
+  (footH − BLOAT) so the strip between the tiles and the outline is wall. t is LIGHT.t up
+  to a 1.26 mm wall and grows with the wall and the clearance, measured, until the
+  opening sits a BLOAT inside the cavity; where that leaves the cup's floor under
+  LIGHT.open each side, the bin keeps its solid base. So do a solid block, a carved shape,
+  magnet and screw holes, holes across the floor, fixed and removable dividers and a
+  built scoop (`lightWhy`, which the page shows in Checks), all of which need the floor
+  or the foot whole. A bin that does not ask for it is every shell it was, in the order
+  it was, and its link has no new field. The audit builds light bins with every option
+  and holds them closed, wound, on the plain foot's outside triangle for triangle, hollow
+  where the probes say, at least LIGHT.t thick (0.995 to the chords' sagitta), and
+  weighed by `binVolume` within 1.5% of their meshes.
 - **No wall, and nothing standing on a bin's floor, starts on the plane the feet end on.**
   The feet's shells end in caps at footH + BLOAT (4.80), and a wall that starts there lies
   face to face with them. The floor clamp in `floorTop` keeps the slab's top off that
