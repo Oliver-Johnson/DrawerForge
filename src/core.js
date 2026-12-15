@@ -1756,10 +1756,16 @@ function pieceColumn(s) {
  * everything that sizes a piece — the bed check, the split search, the outline — they are
  * margin, which is the width they take; only buildPiece and the cut map look inside. A
  * caller quoting the solid margin takes them back out. hX and hY are 0 in every other
- * mode, and that mode's numbers are the ones it always gave. */
+ * mode, and that mode's numbers are the ones it always gave.
+ *
+ * marginMode 'edge' is the same with a strip of EDGE cells instead (see edgeStrips): eX
+ * and eY are their widths in millimetres, the leftover to the millimetre below, or 0
+ * where there is none, and they are counted into mR and mB as a half strip is. The two
+ * modes are one or the other, so hX and hY are 0 with edge cells and eX and eY 0 in
+ * every other mode. */
 function gridCells(p) {
   const pitch = p.pitch;
-  let nx, ny, mL, mR, mF, mB, hX = 0, hY = 0;
+  let nx, ny, mL, mR, mF, mB, hX = 0, hY = 0, eX = 0, eY = 0;
   if (p.marginMode === 'custom') {
     mL = p.mLeft; mR = p.mRight; mF = p.mFront; mB = p.mBack;
     nx = Math.max(1, Math.floor((p.drawerW - mL - mR) / pitch + 1e-6));
@@ -1773,6 +1779,9 @@ function gridCells(p) {
     if (p.marginMode === 'half') {
       ({ hX, hY } = halfStrips(remX, remY, pitch));
       remX -= hX * pitch/2; remY -= hY * pitch/2;
+    } else if (p.marginMode === 'edge') {
+      ({ eX, eY } = edgeStrips(remX, remY, pitch));
+      remX -= eX; remY -= eY;
     }
     mL = p.alignX === 'start' ? remX : p.alignX === 'end' ? 0 : remX/2;
     mR = remX - mL;
@@ -1781,8 +1790,10 @@ function gridCells(p) {
     // added only where there is a strip, so a plate without one keeps its exact margins
     if (hX) mR += pitch/2;
     if (hY) mB += pitch/2;
+    if (eX) mR += eX;
+    if (eY) mB += eY;
   }
-  return { nx, ny, mL, mR, mF, mB, hX, hY };
+  return { nx, ny, mL, mR, mF, mB, hX, hY, eX, eY };
 }
 /* Whether the leftover past the whole cells takes a half cell: a column of them on the
  * right if remX is half a pitch or more, a row along the back if remY is. Each answer is
@@ -1807,11 +1818,33 @@ function halfStrips(remX, remY, pitch) {
   const fits = (rem) => rem >= pitch/2 - 1e-6 ? 1 : 0;
   return { hX: fits(remX), hY: fits(remY) };
 }
+/* The edge cells the leftover past the whole cells takes (issue #16, step 3): a column of
+ * them on the right as wide as remX, and a row along the back as deep as remY, each to
+ * the whole millimetre below, so a bin made for one has a size that can be written down
+ * and a drawer typed in inches does not give a 23.37 mm cell. What that leaves, under a
+ * millimetre, the alignment places as it places any margin. The right and the back for
+ * the reasons half cells go there (halfStrips): nothing else on the Bins page moves.
+ *
+ * None narrower than half a pitch, EDGE_MIN of it. The socket is the spec profile on a
+ * narrower rounded rectangle, the same distance in from every side, and the foot of the
+ * bin made for it is a whole foot with its straight sides shortened by the same amount, so
+ * every clearance a whole foot has it keeps (test/fit-check.js measures it at several
+ * widths); but a bin under 20.5 mm across is one the bins engine has never been audited
+ * at — its lip, scoop, label and dividers start at a half cell — so the strip starts
+ * there too. Narrower leftover stays margin, and Checks says so. Never as wide as a
+ * pitch: remX is under one, or gridCells would have counted another whole cell.
+ * The 1e-6 is gridCells' own floor tolerance, as in halfStrips. */
+const EDGE_MIN = 0.5;
+function edgeStrips(remX, remY, pitch) {
+  const min = pitch * EDGE_MIN;
+  const fit = (rem) => (rem < min - 1e-6 ? 0 : Math.max(min, Math.floor(rem + 1e-6)));
+  return { eX: fit(remX), eY: fit(remY) };
+}
 /* General layout: horizontal bands (rowCuts) and per-band column cuts (colCuts[b]).
    splitMode: 'balanced' | 'staggered' | 'manual' (manual uses provided cuts). */
 function computeLayout(p) {
   const pitch = p.pitch;
-  const { nx, ny, mL, mR, mF, mB, hX, hY } = gridCells(p);
+  const { nx, ny, mL, mR, mF, mB, hX, hY, eX, eY } = gridCells(p);
   const maxCellsX = Math.max(1, Math.floor(p.bedW / pitch));
   const maxCellsY = Math.max(1, Math.floor(p.bedD / pitch));
 
@@ -1912,6 +1945,8 @@ function computeLayout(p) {
            gridCells): every piece along the right edge carries its stretch of the half
            column, and every piece along the back its stretch of the half row. */
         hR: segEnds[s] === nx && hX === 1, hB: bandEnds[b] === ny && hY === 1,
+        // and of a strip of edge cells (edgeStrips): its width, or 0
+        eR: segEnds[s] === nx ? eX : 0, eB: bandEnds[b] === ny ? eY : 0,
       });
     }
   }
@@ -1939,7 +1974,7 @@ function computeLayout(p) {
       }
     }
   }
-  return { nx, ny, mL, mR, mF, mB, hX, hY, rowCuts, colCuts, pieces, seams,
+  return { nx, ny, mL, mR, mF, mB, hX, hY, eX, eY, rowCuts, colCuts, pieces, seams,
            bands: nBands, gridW: nx*pitch, gridD: ny*pitch,
            maxCellsX, maxCellsY };
 }
@@ -3748,9 +3783,19 @@ function buildPiece(cfg, layout, piece, onStatus) {
   const rcHalf = Math.min(cfg.socketRadius, pitch / 4 - cfg.topCutoff - 0.01);
   const rMaxHalf = Math.max(0, Math.min(rMax, ((cfg.topCutoff + rcHalf) * Math.SQRT2
                                                - rcHalf - WALL) / (Math.SQRT2 - 1)));
+  /* An edge cell's (edgeStrips) the same way, from its own short side: half its width,
+     where a half cell's is a quarter pitch. At the back right corner the cell is both
+     strips', and its short side the shorter of the two. */
+  const rMaxShort = (hs) => {
+    const rc = Math.min(cfg.socketRadius, hs - cfg.topCutoff - 0.01);
+    return Math.max(0, Math.min(rMax, ((cfg.topCutoff + rc) * Math.SQRT2 - rc - WALL) / (Math.SQRT2 - 1)));
+  };
+  const eR = piece.eR || 0, eB = piece.eB || 0;
+  const edgeAt = { ll: 0, lr: eR, ur: eR && eB ? Math.min(eR, eB) : eR || eB, ul: eB };
   const halfAt = { ll: false, lr: !!piece.hR, ur: !!(piece.hR || piece.hB), ul: !!piece.hB };
   const rOf = (k) => Math.max(0, Math.min(rr[k] !== undefined ? rr[k] : cfg.outerRadius,
-                                          halfAt[k] ? rMaxHalf : rMax, half));
+                                          halfAt[k] ? rMaxHalf : edgeAt[k] ? rMaxShort(edgeAt[k] / 2) : rMax,
+                                          half));
   const NARC = 10;
   /* A corner of the WHOLE plate, not of the piece: only the piece that owns it gets the
      arc, and the other three of its corners stay square so it still butts up against its
@@ -3797,7 +3842,10 @@ function buildPiece(cfg, layout, piece, onStatus) {
      pitch past the last whole cell, and the region it closes off is a cell rather than
      margin. The margin after it is what mR or mB holds beyond the strip, and gets a
      region of its own only when there is room for one, as a plate's margin does (below). */
-  const hxR = piece.hR ? 1 : 0, hyB = piece.hB ? 1 : 0;
+  const hxR = piece.hR || eR ? 1 : 0, hyB = piece.hB || eB ? 1 : 0;
+  /* The strip's width: half a pitch for half cells, an edge cell's own (edgeStrips) for
+     those, which are built exactly as a half cell is at their own width. */
+  const sR = piece.hR ? half : eR, sB = piece.hB ? half : eB;
   const BLOAT = 0.05;
   /* Where a margin's region meets the cells beside it. Both are built BLOAT past the cut
    * so the two shells overlap, and that is only an overlap while the band it makes holds
@@ -3853,8 +3901,8 @@ function buildPiece(cfg, layout, piece, onStatus) {
     }
   };
   // the last cell's far side, a strip of half cells' when there is one
-  const lastX = gx0 + piece.nx*pitch + (hxR ? half : 0);
-  const lastY = gy0 + piece.ny*pitch + (hyB ? half : 0);
+  const lastX = gx0 + piece.nx*pitch + (hxR ? sR : 0);
+  const lastY = gy0 + piece.ny*pitch + (hyB ? sB : 0);
   const outX = outline.map((p) => p[0]), outY = outline.map((p) => p[1]);
   let cutL = clearCut(piece.mL, 0, outX), cutF = clearCut(piece.mF, 0, outY);
   let cutR = clearCut(lastX, W, outX), cutB = clearCut(lastY, D, outY);
@@ -3883,11 +3931,11 @@ function buildPiece(cfg, layout, piece, onStatus) {
   }
   const xs = [0]; if (cutL !== null) xs.push(cutL);
   for (let i = 1; i <= piece.nx; i++) xs.push(gx0 + i*pitch);
-  if (hxR) xs.push(gx0 + piece.nx*pitch + half);
+  if (hxR) xs.push(gx0 + piece.nx*pitch + sR);
   if (cutR !== null) { xs[xs.length-1] = cutR; xs.push(W); } else xs[xs.length-1] = W;
   const ys = [0]; if (cutF !== null) ys.push(cutF);
   for (let j = 1; j <= piece.ny; j++) ys.push(gy0 + j*pitch);
-  if (hyB) ys.push(gy0 + piece.ny*pitch + half);
+  if (hyB) ys.push(gy0 + piece.ny*pitch + sB);
   if (cutB !== null) { ys[ys.length-1] = cutB; ys.push(D); } else ys[ys.length-1] = D;
   const cellXi = cutL !== null ? 1 : 0;           // index offset of first cell column
   const cellYi = cutF !== null ? 1 : 0;
@@ -3899,8 +3947,8 @@ function buildPiece(cfg, layout, piece, onStatus) {
      is still judged whole or not on the region it had, and hollowed only that far:
      skeletonCellRegion builds the rest of it solid to the bed, as the margin was. */
   const wasL = piece.mL > 0.01 ? piece.mL : null, wasF = piece.mF > 0.01 ? piece.mF : null;
-  const wasR = (hxR ? piece.mR - half > 0.1 : piece.mR > 0.01) ? lastX : null;
-  const wasB = (hyB ? piece.mB - half > 0.1 : piece.mB > 0.01) ? lastY : null;
+  const wasR = (hxR ? piece.mR - sR > 0.1 : piece.mR > 0.01) ? lastX : null;
+  const wasB = (hyB ? piece.mB - sB > 0.1 : piece.mB > 0.01) ? lastY : null;
 
   /* Shells, kept apart rather than poured into one soup, because the top-insert pass
      below has to subtract from each one on its own — a subtraction is only defined
@@ -4261,10 +4309,11 @@ function buildPiece(cfg, layout, piece, onStatus) {
         shells.push(cellFastener ? settle({ box: [x0, y0, x1, y1], i: shells.length }, slab) : slab);
         continue;
       }
-      // in the half column, the half row, or both (the quarter cell at the back right)
+      // in the half column, the half row, or both (the quarter cell at the back right);
+      // or the same in a strip of edge cells, sR and sB wide
       const halfX = ci === piece.nx, halfY = cj === piece.ny;
-      const cx = gx0 + ci*pitch + (halfX ? half/2 : half);
-      const cy = gy0 + cj*pitch + (halfY ? half/2 : half);
+      const cx = gx0 + ci*pitch + (halfX ? sR/2 : half);
+      const cy = gy0 + cj*pitch + (halfY ? sB/2 : half);
       /* Skeleton only where there is nothing that needs the material back.
        *
        * The shell removes the bulk below z 2.5 — which is exactly the wall band every
@@ -4387,7 +4436,7 @@ function buildPiece(cfg, layout, piece, onStatus) {
         ? skeletonCellRegion(clipped, prof, cx, cy, H, cfg.arcSegs || 6,
                              Math.max(0.4, cfg.skin || 0.8), open)
         : directCellRegion(clipped, prof, cx, cy, H, pad, cfg.arcSegs || 6,
-                           halfX || halfY ? [halfX ? half/2 : half, halfY ? half/2 : half] : undefined,
+                           halfX || halfY ? [halfX ? sR/2 : half, halfY ? sB/2 : half] : undefined,
                            avoid.length ? avoid : undefined);
       const fastenerCut = (region, cut) => {
         let next = csgSubtract(region, cut);
@@ -6237,7 +6286,7 @@ const DEFAULTS = {
 };
 
 if (typeof module !== 'undefined') {
-  module.exports = { computeLayout, gridCells, halfStrips, pieceConnectors, keysMeet, jointsThatFit, buildPiece, buildTestTile, buildFitSample, jointKind, keyOutline, buildKey, puzzleShape, keyHalf, hclipPrm, snapTopClip, snapTopParts, snapTopPrm, keySiteOps, topPocketCup, snapTopPocket, build3mfXML, packPlates, optimizeForPlates, transformPolys, stlBinary, checkManifold, openEdges, DEFAULTS, csgSubtract, csgUnion, extrudePoly, socketCutter, polysToTriangles,
+  module.exports = { computeLayout, gridCells, halfStrips, edgeStrips, EDGE_MIN, pieceConnectors, keysMeet, jointsThatFit, buildPiece, buildTestTile, buildFitSample, jointKind, keyOutline, buildKey, puzzleShape, keyHalf, hclipPrm, snapTopClip, snapTopParts, snapTopPrm, keySiteOps, topPocketCup, snapTopPocket, build3mfXML, packPlates, optimizeForPlates, transformPolys, stlBinary, checkManifold, openEdges, DEFAULTS, csgSubtract, csgUnion, extrudePoly, socketCutter, polysToTriangles,
     platePad, cornerBosses, mountLimits, MOUNT_BORE, pieceColumn, compositions, PLATE_RANGES, PLATE_MAX_CELLS, PLATE_MAX_PIECES, MOUNT_SKIN,
     connClrCeiling, fitClearances, PRINT_LAYER,
     // shared mesh primitives — also used by the bins tool

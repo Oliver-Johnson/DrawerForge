@@ -144,11 +144,13 @@ if (window.matchMedia && matchMedia('(max-width: 980px)').matches)
       <select id="marginMode">
         <option value="auto">Fill with solid margin (alignment below)</option>
         <option value="half">Fill with half cells where they fit (21 mm)</option>
+        <option value="edge">Fill with edge cells sized to fit</option>
         <option value="none">Leave as gap (plate = grid only)</option>
         <option value="custom">Custom per side…</option>
       </select>
     </label>
     <div class="hint" id="halfHint" style="display:none">Half cells go along the right side and the back, wherever there is room for one. The alignment below places what is left after them.</div>
+    <div class="hint" id="edgeHint" style="display:none">Edge cells go along the right side and the back, as wide as the space left over there, to the millimetre below, and no narrower than half a cell. They take bins made to match on the Bins page, for this drawer only. The alignment below places what is left after them.</div>
     <div class="row" id="alignRow">
       <label class="f"><b>Align width</b>
         <select id="alignX"><option value="center">Centre</option><option value="start">Right (margin left)</option><option value="end">Left (margin right)</option></select></label>

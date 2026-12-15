@@ -513,6 +513,9 @@ footer .mono{font-family:var(--mono);font-size:11px}
 .mapprompt button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
 #fillmap .cell{fill:var(--panel2);stroke:var(--field-edge);stroke-width:1}
 #fillmap .cell.free:hover{fill:rgba(79,195,232,.14)}
+/* an edge cell (issue #16): the leftover past the whole cells, drawn at its own width and
+   dashed, as the Baseplates page draws its half and edge cells on the cut map */
+#fillmap .cell.edgecell{stroke-dasharray:4 3}
 #fillmap .bin{stroke:var(--cyan);stroke-width:2;fill:rgba(79,195,232,.20);cursor:pointer}
 #fillmap .bin.sel{fill:rgba(79,195,232,.42);stroke-width:3}
 #fillmap .bin.clash{stroke:var(--red);fill:rgba(255,107,107,.28)}
@@ -1167,11 +1170,13 @@ body.binfocus.focuscarve .stagetop{grid-template-columns:auto minmax(340px,1fr)}
       <select id="marginMode">
         <option value="auto">Fill with solid margin (alignment below)</option>
         <option value="half">Fill with half cells where they fit (21 mm)</option>
+        <option value="edge">Fill with edge cells sized to fit</option>
         <option value="none">Leave as gap (plate = grid only)</option>
         <option value="custom">Custom per side…</option>
       </select>
     </label>
     <div class="hint" id="halfHint" style="display:none">Half cells go along the right side and the back, wherever there is room for one. The alignment below places what is left after them.</div>
+    <div class="hint" id="edgeHint" style="display:none">Edge cells go along the right side and the back, as wide as the space left over there, to the millimetre below, and no narrower than half a cell. They take bins made to match on the Bins page, for this drawer only. The alignment below places what is left after them.</div>
     <div class="row" id="alignRow">
       <label class="f"><b>Align width</b>
         <select id="alignX"><option value="center">Centre</option><option value="start">Right (margin left)</option><option value="end">Left (margin right)</option></select></label>
@@ -3258,10 +3263,16 @@ function pieceColumn(s) {
  * everything that sizes a piece — the bed check, the split search, the outline — they are
  * margin, which is the width they take; only buildPiece and the cut map look inside. A
  * caller quoting the solid margin takes them back out. hX and hY are 0 in every other
- * mode, and that mode's numbers are the ones it always gave. */
+ * mode, and that mode's numbers are the ones it always gave.
+ *
+ * marginMode 'edge' is the same with a strip of EDGE cells instead (see edgeStrips): eX
+ * and eY are their widths in millimetres, the leftover to the millimetre below, or 0
+ * where there is none, and they are counted into mR and mB as a half strip is. The two
+ * modes are one or the other, so hX and hY are 0 with edge cells and eX and eY 0 in
+ * every other mode. */
 function gridCells(p) {
   const pitch = p.pitch;
-  let nx, ny, mL, mR, mF, mB, hX = 0, hY = 0;
+  let nx, ny, mL, mR, mF, mB, hX = 0, hY = 0, eX = 0, eY = 0;
   if (p.marginMode === 'custom') {
     mL = p.mLeft; mR = p.mRight; mF = p.mFront; mB = p.mBack;
     nx = Math.max(1, Math.floor((p.drawerW - mL - mR) / pitch + 1e-6));
@@ -3275,6 +3286,9 @@ function gridCells(p) {
     if (p.marginMode === 'half') {
       ({ hX, hY } = halfStrips(remX, remY, pitch));
       remX -= hX * pitch/2; remY -= hY * pitch/2;
+    } else if (p.marginMode === 'edge') {
+      ({ eX, eY } = edgeStrips(remX, remY, pitch));
+      remX -= eX; remY -= eY;
     }
     mL = p.alignX === 'start' ? remX : p.alignX === 'end' ? 0 : remX/2;
     mR = remX - mL;
@@ -3283,8 +3297,10 @@ function gridCells(p) {
     // added only where there is a strip, so a plate without one keeps its exact margins
     if (hX) mR += pitch/2;
     if (hY) mB += pitch/2;
+    if (eX) mR += eX;
+    if (eY) mB += eY;
   }
-  return { nx, ny, mL, mR, mF, mB, hX, hY };
+  return { nx, ny, mL, mR, mF, mB, hX, hY, eX, eY };
 }
 /* Whether the leftover past the whole cells takes a half cell: a column of them on the
  * right if remX is half a pitch or more, a row along the back if remY is. Each answer is
@@ -3309,11 +3325,33 @@ function halfStrips(remX, remY, pitch) {
   const fits = (rem) => rem >= pitch/2 - 1e-6 ? 1 : 0;
   return { hX: fits(remX), hY: fits(remY) };
 }
+/* The edge cells the leftover past the whole cells takes (issue #16, step 3): a column of
+ * them on the right as wide as remX, and a row along the back as deep as remY, each to
+ * the whole millimetre below, so a bin made for one has a size that can be written down
+ * and a drawer typed in inches does not give a 23.37 mm cell. What that leaves, under a
+ * millimetre, the alignment places as it places any margin. The right and the back for
+ * the reasons half cells go there (halfStrips): nothing else on the Bins page moves.
+ *
+ * None narrower than half a pitch, EDGE_MIN of it. The socket is the spec profile on a
+ * narrower rounded rectangle, the same distance in from every side, and the foot of the
+ * bin made for it is a whole foot with its straight sides shortened by the same amount, so
+ * every clearance a whole foot has it keeps (test/fit-check.js measures it at several
+ * widths); but a bin under 20.5 mm across is one the bins engine has never been audited
+ * at — its lip, scoop, label and dividers start at a half cell — so the strip starts
+ * there too. Narrower leftover stays margin, and Checks says so. Never as wide as a
+ * pitch: remX is under one, or gridCells would have counted another whole cell.
+ * The 1e-6 is gridCells' own floor tolerance, as in halfStrips. */
+const EDGE_MIN = 0.5;
+function edgeStrips(remX, remY, pitch) {
+  const min = pitch * EDGE_MIN;
+  const fit = (rem) => (rem < min - 1e-6 ? 0 : Math.max(min, Math.floor(rem + 1e-6)));
+  return { eX: fit(remX), eY: fit(remY) };
+}
 /* General layout: horizontal bands (rowCuts) and per-band column cuts (colCuts[b]).
    splitMode: 'balanced' | 'staggered' | 'manual' (manual uses provided cuts). */
 function computeLayout(p) {
   const pitch = p.pitch;
-  const { nx, ny, mL, mR, mF, mB, hX, hY } = gridCells(p);
+  const { nx, ny, mL, mR, mF, mB, hX, hY, eX, eY } = gridCells(p);
   const maxCellsX = Math.max(1, Math.floor(p.bedW / pitch));
   const maxCellsY = Math.max(1, Math.floor(p.bedD / pitch));
 
@@ -3414,6 +3452,8 @@ function computeLayout(p) {
            gridCells): every piece along the right edge carries its stretch of the half
            column, and every piece along the back its stretch of the half row. */
         hR: segEnds[s] === nx && hX === 1, hB: bandEnds[b] === ny && hY === 1,
+        // and of a strip of edge cells (edgeStrips): its width, or 0
+        eR: segEnds[s] === nx ? eX : 0, eB: bandEnds[b] === ny ? eY : 0,
       });
     }
   }
@@ -3441,7 +3481,7 @@ function computeLayout(p) {
       }
     }
   }
-  return { nx, ny, mL, mR, mF, mB, hX, hY, rowCuts, colCuts, pieces, seams,
+  return { nx, ny, mL, mR, mF, mB, hX, hY, eX, eY, rowCuts, colCuts, pieces, seams,
            bands: nBands, gridW: nx*pitch, gridD: ny*pitch,
            maxCellsX, maxCellsY };
 }
@@ -5250,9 +5290,19 @@ function buildPiece(cfg, layout, piece, onStatus) {
   const rcHalf = Math.min(cfg.socketRadius, pitch / 4 - cfg.topCutoff - 0.01);
   const rMaxHalf = Math.max(0, Math.min(rMax, ((cfg.topCutoff + rcHalf) * Math.SQRT2
                                                - rcHalf - WALL) / (Math.SQRT2 - 1)));
+  /* An edge cell's (edgeStrips) the same way, from its own short side: half its width,
+     where a half cell's is a quarter pitch. At the back right corner the cell is both
+     strips', and its short side the shorter of the two. */
+  const rMaxShort = (hs) => {
+    const rc = Math.min(cfg.socketRadius, hs - cfg.topCutoff - 0.01);
+    return Math.max(0, Math.min(rMax, ((cfg.topCutoff + rc) * Math.SQRT2 - rc - WALL) / (Math.SQRT2 - 1)));
+  };
+  const eR = piece.eR || 0, eB = piece.eB || 0;
+  const edgeAt = { ll: 0, lr: eR, ur: eR && eB ? Math.min(eR, eB) : eR || eB, ul: eB };
   const halfAt = { ll: false, lr: !!piece.hR, ur: !!(piece.hR || piece.hB), ul: !!piece.hB };
   const rOf = (k) => Math.max(0, Math.min(rr[k] !== undefined ? rr[k] : cfg.outerRadius,
-                                          halfAt[k] ? rMaxHalf : rMax, half));
+                                          halfAt[k] ? rMaxHalf : edgeAt[k] ? rMaxShort(edgeAt[k] / 2) : rMax,
+                                          half));
   const NARC = 10;
   /* A corner of the WHOLE plate, not of the piece: only the piece that owns it gets the
      arc, and the other three of its corners stay square so it still butts up against its
@@ -5299,7 +5349,10 @@ function buildPiece(cfg, layout, piece, onStatus) {
      pitch past the last whole cell, and the region it closes off is a cell rather than
      margin. The margin after it is what mR or mB holds beyond the strip, and gets a
      region of its own only when there is room for one, as a plate's margin does (below). */
-  const hxR = piece.hR ? 1 : 0, hyB = piece.hB ? 1 : 0;
+  const hxR = piece.hR || eR ? 1 : 0, hyB = piece.hB || eB ? 1 : 0;
+  /* The strip's width: half a pitch for half cells, an edge cell's own (edgeStrips) for
+     those, which are built exactly as a half cell is at their own width. */
+  const sR = piece.hR ? half : eR, sB = piece.hB ? half : eB;
   const BLOAT = 0.05;
   /* Where a margin's region meets the cells beside it. Both are built BLOAT past the cut
    * so the two shells overlap, and that is only an overlap while the band it makes holds
@@ -5355,8 +5408,8 @@ function buildPiece(cfg, layout, piece, onStatus) {
     }
   };
   // the last cell's far side, a strip of half cells' when there is one
-  const lastX = gx0 + piece.nx*pitch + (hxR ? half : 0);
-  const lastY = gy0 + piece.ny*pitch + (hyB ? half : 0);
+  const lastX = gx0 + piece.nx*pitch + (hxR ? sR : 0);
+  const lastY = gy0 + piece.ny*pitch + (hyB ? sB : 0);
   const outX = outline.map((p) => p[0]), outY = outline.map((p) => p[1]);
   let cutL = clearCut(piece.mL, 0, outX), cutF = clearCut(piece.mF, 0, outY);
   let cutR = clearCut(lastX, W, outX), cutB = clearCut(lastY, D, outY);
@@ -5385,11 +5438,11 @@ function buildPiece(cfg, layout, piece, onStatus) {
   }
   const xs = [0]; if (cutL !== null) xs.push(cutL);
   for (let i = 1; i <= piece.nx; i++) xs.push(gx0 + i*pitch);
-  if (hxR) xs.push(gx0 + piece.nx*pitch + half);
+  if (hxR) xs.push(gx0 + piece.nx*pitch + sR);
   if (cutR !== null) { xs[xs.length-1] = cutR; xs.push(W); } else xs[xs.length-1] = W;
   const ys = [0]; if (cutF !== null) ys.push(cutF);
   for (let j = 1; j <= piece.ny; j++) ys.push(gy0 + j*pitch);
-  if (hyB) ys.push(gy0 + piece.ny*pitch + half);
+  if (hyB) ys.push(gy0 + piece.ny*pitch + sB);
   if (cutB !== null) { ys[ys.length-1] = cutB; ys.push(D); } else ys[ys.length-1] = D;
   const cellXi = cutL !== null ? 1 : 0;           // index offset of first cell column
   const cellYi = cutF !== null ? 1 : 0;
@@ -5401,8 +5454,8 @@ function buildPiece(cfg, layout, piece, onStatus) {
      is still judged whole or not on the region it had, and hollowed only that far:
      skeletonCellRegion builds the rest of it solid to the bed, as the margin was. */
   const wasL = piece.mL > 0.01 ? piece.mL : null, wasF = piece.mF > 0.01 ? piece.mF : null;
-  const wasR = (hxR ? piece.mR - half > 0.1 : piece.mR > 0.01) ? lastX : null;
-  const wasB = (hyB ? piece.mB - half > 0.1 : piece.mB > 0.01) ? lastY : null;
+  const wasR = (hxR ? piece.mR - sR > 0.1 : piece.mR > 0.01) ? lastX : null;
+  const wasB = (hyB ? piece.mB - sB > 0.1 : piece.mB > 0.01) ? lastY : null;
 
   /* Shells, kept apart rather than poured into one soup, because the top-insert pass
      below has to subtract from each one on its own — a subtraction is only defined
@@ -5763,10 +5816,11 @@ function buildPiece(cfg, layout, piece, onStatus) {
         shells.push(cellFastener ? settle({ box: [x0, y0, x1, y1], i: shells.length }, slab) : slab);
         continue;
       }
-      // in the half column, the half row, or both (the quarter cell at the back right)
+      // in the half column, the half row, or both (the quarter cell at the back right);
+      // or the same in a strip of edge cells, sR and sB wide
       const halfX = ci === piece.nx, halfY = cj === piece.ny;
-      const cx = gx0 + ci*pitch + (halfX ? half/2 : half);
-      const cy = gy0 + cj*pitch + (halfY ? half/2 : half);
+      const cx = gx0 + ci*pitch + (halfX ? sR/2 : half);
+      const cy = gy0 + cj*pitch + (halfY ? sB/2 : half);
       /* Skeleton only where there is nothing that needs the material back.
        *
        * The shell removes the bulk below z 2.5 — which is exactly the wall band every
@@ -5889,7 +5943,7 @@ function buildPiece(cfg, layout, piece, onStatus) {
         ? skeletonCellRegion(clipped, prof, cx, cy, H, cfg.arcSegs || 6,
                              Math.max(0.4, cfg.skin || 0.8), open)
         : directCellRegion(clipped, prof, cx, cy, H, pad, cfg.arcSegs || 6,
-                           halfX || halfY ? [halfX ? half/2 : half, halfY ? half/2 : half] : undefined,
+                           halfX || halfY ? [halfX ? sR/2 : half, halfY ? sB/2 : half] : undefined,
                            avoid.length ? avoid : undefined);
       const fastenerCut = (region, cut) => {
         let next = csgSubtract(region, cut);
@@ -7739,7 +7793,7 @@ const DEFAULTS = {
 };
 
 if (typeof module !== 'undefined') {
-  module.exports = { computeLayout, gridCells, halfStrips, pieceConnectors, keysMeet, jointsThatFit, buildPiece, buildTestTile, buildFitSample, jointKind, keyOutline, buildKey, puzzleShape, keyHalf, hclipPrm, snapTopClip, snapTopParts, snapTopPrm, keySiteOps, topPocketCup, snapTopPocket, build3mfXML, packPlates, optimizeForPlates, transformPolys, stlBinary, checkManifold, openEdges, DEFAULTS, csgSubtract, csgUnion, extrudePoly, socketCutter, polysToTriangles,
+  module.exports = { computeLayout, gridCells, halfStrips, edgeStrips, EDGE_MIN, pieceConnectors, keysMeet, jointsThatFit, buildPiece, buildTestTile, buildFitSample, jointKind, keyOutline, buildKey, puzzleShape, keyHalf, hclipPrm, snapTopClip, snapTopParts, snapTopPrm, keySiteOps, topPocketCup, snapTopPocket, build3mfXML, packPlates, optimizeForPlates, transformPolys, stlBinary, checkManifold, openEdges, DEFAULTS, csgSubtract, csgUnion, extrudePoly, socketCutter, polysToTriangles,
     platePad, cornerBosses, mountLimits, MOUNT_BORE, pieceColumn, compositions, PLATE_RANGES, PLATE_MAX_CELLS, PLATE_MAX_PIECES, MOUNT_SKIN,
     connClrCeiling, fitClearances, PRINT_LAYER,
     // shared mesh primitives — also used by the bins tool
@@ -10054,6 +10108,9 @@ const roundMm = (n) => +n.toFixed(2);
    21 mm", which is a contradiction in the one line meant to explain the gap. The menu and
    the README quote the same figure, so a half cell has one size wherever the page says it. */
 const halfCellMm = () => Math.ceil(state.pitch / 2 * 100 - 1e-6) / 100;
+/* The narrowest edge cell (edgeStrips in core.js), quoted the same way and for the same
+   reason: half the pitch, and EDGE_MIN of it. */
+const edgeMinMm = () => Math.ceil(state.pitch * EDGE_MIN * 100 - 1e-6) / 100;
 /* The drawer's own measurements: the fields the unit switch in panel 01 converts. Every
    other number on the page — the bed, the pitch, magnet and screw sizes — stays in
    millimetres whatever the drawer was measured in, because millimetres are how every
@@ -10171,7 +10228,9 @@ function readControls() {
      computeLayout lays the strips of half cells for (halfStrips in core.js). A page from
      before it does not offer the value, so a link carrying it leaves that page's menu
      where it was (set() in loadFromHash) and the plate there has a solid margin. */
-  state.marginMode = mm === 'custom' ? 'custom' : mm === 'half' ? 'half' : 'auto';
+  /* 'edge' the same way, for the strips of edge cells (edgeStrips in core.js): a page from
+     before it has no such option either, and builds the plate a solid margin. */
+  state.marginMode = mm === 'custom' ? 'custom' : mm === 'half' ? 'half' : mm === 'edge' ? 'edge' : 'auto';
   state.noMargin = mm === 'none';
   state.connector = $('connector').value;
   state.keyType = KEY_CONN.includes(state.connector) ? state.connector : 'bowtie';
@@ -10271,9 +10330,10 @@ function readControls() {
     m.clear();
     for (const id of [...numIds, 'connClr']) if (read.has(id)) m.set(id, read.get(id));
   }
-  // half cells keep the alignment: it places what is left after them
-  $('alignRow').style.display = mm === 'auto' || mm === 'half' ? '' : 'none';
+  // half and edge cells keep the alignment: it places what is left after them
+  $('alignRow').style.display = mm === 'auto' || mm === 'half' || mm === 'edge' ? '' : 'none';
   $('halfHint').style.display = mm === 'half' ? '' : 'none';
+  $('edgeHint').style.display = mm === 'edge' ? '' : 'none';
   $('customMargins').style.display = mm === 'custom' ? '' : 'none';
   /* A half cell is half the pitch, and panel 06 can move the pitch: the menu said 21 mm
      whatever it was. Written only when it changes, so a screen reader is not told the
@@ -10423,17 +10483,25 @@ function recomputeLayout(ev) {
    out. With no strip each is the layout's own number, unchanged. */
 function solidMargins() {
   const h = state.pitch / 2;
-  return [layout.mL, layout.mR - layout.hX * h, layout.mF, layout.mB - layout.hY * h];
+  // a strip of edge cells is taken back out the same way, and only where there is one
+  const eX = layout.eX || 0, eY = layout.eY || 0;
+  return [layout.mL, eX ? layout.mR - eX : layout.mR - layout.hX * h,
+          layout.mF, eY ? layout.mB - eY : layout.mB - layout.hY * h];
 }
-// "a half column on the right and a half row at the back", or '' with neither
+/* "a half column on the right and a half row at the back", or '' with neither; with edge
+   cells, "a 34 mm edge column on the right and a 24 mm edge row at the back". */
+const mmText = (n) => `${+n.toFixed(2)} mm`;
 function halfStripText() {
   const parts = [];
   if (layout.hX) parts.push('a half column on the right');
+  if (layout.eX) parts.push(`a ${mmText(layout.eX)} edge column on the right`);
   if (layout.hY) parts.push('a half row at the back');
+  if (layout.eY) parts.push(`a ${mmText(layout.eY)} edge row at the back`);
   return parts.join(' and ');
 }
-// a piece's cells, "4 × 3", with a ½ on the side that carries a strip of half cells
-const cellsOf = (pc, sep = ' × ') => `${pc.nx}${pc.hR ? '½' : ''}${sep}${pc.ny}${pc.hB ? '½' : ''}`;
+/* a piece's cells, "4 × 3", with a ½ on the side that carries a strip of half cells, and
+   a + on the side that carries a strip of edge cells: "4+ × 3" */
+const cellsOf = (pc, sep = ' × ') => `${pc.nx}${pc.hR ? '½' : pc.eR ? '+' : ''}${sep}${pc.ny}${pc.hB ? '½' : pc.eB ? '+' : ''}`;
 
 /* The bed room a piece actually needs: its plate, plus the dovetail tabs that stick
    out past it. One function, because the export dialog reports the largest piece and
@@ -10658,8 +10726,8 @@ function warningsList() {
      "double-check the measurement" as the whole of what the tool knows. */
   /* Less any strip of half cells, which is that leftover put to use: with one in, what is
      left is under half a cell and there is nothing here to say. */
-  const remX = state.drawerW - layout.nx*state.pitch - layout.hX*state.pitch/2;
-  const remY = state.drawerD - layout.ny*state.pitch - layout.hY*state.pitch/2;
+  const remX = state.drawerW - layout.nx*state.pitch - layout.hX*state.pitch/2 - (layout.eX || 0);
+  const remY = state.drawerD - layout.ny*state.pitch - layout.hY*state.pitch/2 - (layout.eY || 0);
   const spare = [];
   if (remX > state.pitch * 0.75) spare.push(`${remX.toFixed(0)} mm across the width`);
   if (remY > state.pitch * 0.75) spare.push(`${remY.toFixed(0)} mm across the depth`);
@@ -10679,6 +10747,19 @@ function warningsList() {
         `${down(remY)} mm deep, and a half cell needs ${halfCellMm()} mm.` });
     else
       out.push({ t: 'Half cells take half-size bins only, and have no magnet or screw holes.' });
+  }
+  /* Edge cells asked for, the same way: no room says why in the drawer's figures, and with
+     any, what they take. A whole bin does not fit one, and a bin made for one is made for
+     this drawer: its feet are the edge cell's width, so it fits no other plate. */
+  if (state.marginMode === 'edge' && !tooSmall &&
+      !fieldErrors.has('drawerW') && !fieldErrors.has('drawerD')) {
+    const down = (n) => Math.floor(n * 100 + 1e-6) / 100;
+    if (!layout.eX && !layout.eY)
+      out.push({ t: `No room for edge cells: ${down(remX)} mm is left across and ` +
+        `${down(remY)} mm deep, and an edge cell needs ${edgeMinMm()} mm.` });
+    else
+      out.push({ t: `Edge cells take edge bins only, made on the Bins page for this drawer: ` +
+        `${halfStripText()}. They have no magnet or screw holes.` });
   }
   const keyedC = KEY_CONN.includes(state.connector);
   if ((keyedC && state.keyMount === 'floor' || state.connector === 'puzzle') && layout.pieces.length > 1) {
@@ -10766,7 +10847,7 @@ function drawMap() {
   const noGrid = noGridText();
   // first, because it is in the heading the map's height is measured against
   $('mapTail').textContent = noGrid ? '' :
-    `${cellsOf({ nx: layout.nx, ny: layout.ny, hR: layout.hX, hB: layout.hY })} ` +
+    `${cellsOf({ nx: layout.nx, ny: layout.ny, hR: layout.hX, hB: layout.hY, eR: layout.eX, eB: layout.eY })} ` +
     `cells · ${plural(layout.pieces.length, 'piece')}`;
   /* Beside the preview or above it, by the bins map's rules and through the same
      helper (see DF.stageRow in widgets.js for the two traps it exists to avoid). A
@@ -10878,7 +10959,12 @@ function drawMap() {
     if (layout.hX) for (let j = 0; j < layout.ny; j++) s += half(gx1, gy0 + j * pitch, hw, pitch);
     if (layout.hY) for (let i = 0; i < layout.nx; i++) s += half(gx0 + i * pitch, gy1, pitch, hw);
     if (layout.hX && layout.hY) s += half(gx1, gy1, hw, hw);
-    const gTop = gy1 + layout.hY * hw, gRight = gx1 + layout.hX * hw;
+    // edge cells the same, each at its own width (edgeStrips)
+    const eX = layout.eX || 0, eY = layout.eY || 0;
+    if (eX) for (let j = 0; j < layout.ny; j++) s += half(gx1, gy0 + j * pitch, eX, pitch);
+    if (eY) for (let i = 0; i < layout.nx; i++) s += half(gx0 + i * pitch, gy1, pitch, eY);
+    if (eX && eY) s += half(gx1, gy1, eX, eY);
+    const gTop = gy1 + (eY || layout.hY * hw), gRight = gx1 + (eX || layout.hX * hw);
 
     // grid lines + hit targets
     for (let i = 1; i < layout.nx; i++) {
@@ -11998,6 +12084,9 @@ function readmeText() {
   if (layout.hX || layout.hY)
     lines.push(`Half cells: ${halfStripText()} (${halfCellMm()} mm), for ` +
                'half-size bins only; no magnet or screw holes in them');
+  if (layout.eX || layout.eY)
+    lines.push(`Edge cells: ${halfStripText()}, for edge bins made for this drawer ` +
+               'on the Bins page; no magnet or screw holes in them');
   lines.push(`Split: ${splitName()} | Pieces: ${layout.pieces.length} in ${plural(rows, 'row band')}`);
   lines.push(`Connectors: ${state.connector}` + (state.connector === 'dovetail' ? ` (clearance ${state.tab.clr} mm/side)` : ''));
   if (state.magnets) lines.push(`Magnets: ${state.magnetD} x ${state.magnetH} mm, from ${state.magnetSide}`);
