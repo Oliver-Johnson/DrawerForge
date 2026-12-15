@@ -342,6 +342,12 @@ test('bins: an edge bin\'s dividers are held to what fits across it as built', a
   expect(s.names.sort()).toEqual(['bin-1x1x3-20x0div-qty1', 'bin-21mmx1x3-14x0div-qty2']);
   expect(s.note).toHaveLength(1);
   expect(s.note[0]).toMatch(/: is built with 14 dividers across, not the 20 it asks for: no more fit across an edge bin 20\.5 mm wide\.$/);
+  /* Apply to all from the edge bin a link gave 20: the source's own count is held to its own
+     size as built, so the whole bin takes 14 too, not the 20 the source stood with. */
+  await selectBin(page, 1);
+  await page.click('#applyAll');
+  expect(await page.evaluate(() => B().map((b) => b.divX))).toEqual([14, 14, 14]);
+  await page.evaluate(() => { B()[1].divX = 20; B()[2].divX = 20; });
   // the same with both edge bins selected (which gives both the count shown): the smallest as built sets it
   await page.evaluate(() => { clearSel(); selected = 0; selExtra.add(1); writeControls(B()[0]); readControls(); });
   expect(await page.evaluate(() => $('divX').max)).toBe('14');
@@ -349,6 +355,20 @@ test('bins: an edge bin\'s dividers are held to what fits across it as built', a
   await selectBin(page, 2);
   await page.click('#applyAll');
   expect(await page.evaluate(() => B().map((b) => b.divX))).toEqual([14, 14, 20]);
+  /* Fill the rest and a bin drawn by a drag are made from the settings, 20 across, and hold
+     it to the size they are built at: the 72 bins that are whole across keep 20, the 9 in the
+     edge column (the corner too) get 14. */
+  await page.evaluate(() => { clearSel(); B().splice(0, B().length); drawMap(); refresh(); });
+  await H.setField(page, 'divX', 20);
+  await page.click('#fillRest');
+  await page.waitForTimeout(250);
+  const filled = await page.evaluate(() => B().map((b) => [b.x === 8, b.divX]));
+  expect(filled).toHaveLength(81);
+  expect(filled.filter(([edge]) => edge).map(([, d]) => d), 'edge bins').toEqual(Array(9).fill(14));
+  expect(filled.filter(([edge]) => !edge).map(([, d]) => d), 'whole bins').toEqual(Array(72).fill(20));
+  await page.evaluate(() => { clearSel(); B().splice(0, B().length); drawMap(); refresh(); });
+  await drag(page, [8, 2], [8, 3]);
+  expect(await page.evaluate(() => B().map((b) => [b.x, b.y, b.u, b.v, b.divX]))).toEqual([[8, 2, 1, 2, 14]]);
   expect(errors).toEqual([]);
 });
 
@@ -367,6 +387,54 @@ test('bins: an edge bin is measured for the bed as built', async ({ page }) => {
   expect(s.split, 'no Split to fit for a bin that fits').toBe('none');
   expect(s.big).toBe(false);
   expect(s.bed).not.toMatch(/wider than|too big/);
+  /* Split plans measure the last piece as built too: 6 whole cells and the 21 mm edge are
+     272.5 mm, which a 280 bed takes as one piece (it is 292.5 mm at whole size), and a 180
+     bed takes as 4 and 3 cells, 167.5 and 104.5 mm. */
+  await page.evaluate(() => { clearSel(); B().splice(0, B().length); B().push(
+    { x: 2, y: 0, u: 7, v: 1, hUnits: 3, wall: 1.2, floorT: 1.2, divX: 0, divY: 0, solid: 0, scoop: 0, label: 0,
+      labelMode: 0, note: '', magnets: false, screws: false, holesEvery: false, insert: 0, insertDepth: 0,
+      fingerSlots: {}, lip: true, edges: {} }); });
+  await H.setField(page, 'bedW', 280);
+  await H.setField(page, 'bedD', 280);
+  expect(await page.evaluate(() => splitPlan(B()[0]).xs), 'one piece').toEqual([7]);
+  await H.setField(page, 'bedW', 180);
+  await H.setField(page, 'bedD', 180);
+  expect(await page.evaluate(() => splitPlan(B()[0]).xs)).toEqual([4, 3]);
+  /* Split holds each piece's dividers to its size as built: 95 across 7 cells, 84 across the
+     3 that end on the edge, and 95 across the 4 whole ones. */
+  await page.evaluate(() => { B()[0].divX = 95; });
+  await selectBin(page, 0);
+  await page.click('#splitFit');
+  expect(await page.evaluate(() => B().map((b) => [b.x, b.u, b.divX]))).toEqual([[2, 4, 95], [6, 3, 84]]);
+  expect(errors).toEqual([]);
+});
+
+test('bins: several 39 mm edge bins selected, removable dividers have the limit of one', async ({ page }) => {
+  const errors = watch(page);
+  await H.forgetSaved(page);
+  // two 39 mm edge bins, one above the other, in the column past seven whole cells
+  await openBinsAt(page, `${EDGE}&bl=${bin(7, 0, 1, 1)}_${bin(7, 1, 1, 1)}&v=2`);
+  await selectBin(page, 0);
+  await page.evaluate(() => { document.getElementById('divRemovable').click(); readControls(); });
+  const one = await page.evaluate(() => +$('divX').max);
+  expect(one, 'one selected: what fits as rails across 39 mm').toBe(9);
+  await page.evaluate(() => { clearSel(); selected = 0; selExtra.add(1); writeControls(B()[0]); readControls(); });
+  expect(await page.evaluate(() => [selAll().length, +$('divX').max]), 'both selected: the same, not a whole cell\'s 10').toEqual([2, one]);
+  expect(errors).toEqual([]);
+});
+
+test('bins: Shift and an arrow on an edge bin hold its dividers to its width as built', async ({ page }) => {
+  const errors = watch(page);
+  await H.forgetSaved(page);
+  // a 21 mm edge bin a link gave 20 dividers across, which it is built with 14 of
+  await openBinsAt(page, `${EDGE21}&bl=${binDivs(8, 0, 1, 1, 20)}&v=2`);
+  await selectBin(page, 0);
+  expect(await page.evaluate(() => [B()[0].divX, mostDividers(1, 1.2)]), 'fixture: asked 20, a whole cell takes 31').toEqual([20, 31]);
+  await page.focus('#fillmap');
+  await page.keyboard.press('Shift+ArrowUp');
+  /* grown a cell along the column, it is held to the 14 that fit across 20.5 mm, as a grip
+     holds it, and not to the 31 of a whole cell */
+  expect(await page.evaluate(() => [B()[0].u, B()[0].v, B()[0].divX])).toEqual([1, 2, 14]);
   expect(errors).toEqual([]);
 });
 
@@ -436,6 +504,33 @@ test('bins: a click on the line between the last whole cell and a 21 mm edge cel
   expect((await binsNow(page))[1]).toEqual([7, 5, 1, 1]);
   await page.keyboard.press('Shift+ArrowRight');
   expect((await binsNow(page))[1]).toEqual([7, 5, 2, 1]);
+  /* A grip on half steps is the same: the right grip of a 1x1 at column 6 pulled onto the
+     edge column takes the whole edge cell, [6, 0, 3, 1] and not a half cell short. */
+  await page.evaluate(() => { clearSel(); B().splice(0, B().length); drawMap(); refresh(); });
+  await dragPts(await pointIn(page, 6, 0, 0.25, 0.25), await pointIn(page, 6, 0, 0.75, 0.75));
+  expect(await binsNow(page)).toEqual([[6, 0, 1, 1]]);
+  await page.waitForTimeout(500);
+  const g = await page.locator('#fillmap .grip[data-handle="rb"]').boundingBox();
+  await dragPts({ x: g.x + g.width / 2, y: g.y + g.height / 2 }, await pointIn(page, 8, 0, 0.5, 0.75));
+  expect(await binsNow(page)).toEqual([[6, 0, 3, 1]]);
+  /* A bin in the edge column grows along it a whole cell at a time, by Shift and an arrow and
+     by its grip: half a cell is a size an edge bin refuses, and it was refused every time. */
+  await page.evaluate(() => { clearSel(); B().splice(0, B().length); drawMap(); refresh(); });
+  await dragPts(await pointIn(page, 8, 3, 0.2, 0.25), await pointIn(page, 8, 3, 0.9, 0.75));
+  expect(await binsNow(page)).toEqual([[8, 3, 1, 1]]);
+  await page.keyboard.press('Shift+ArrowUp');
+  expect(await binsNow(page), 'Shift and Up').toEqual([[8, 3, 1, 2]]);
+  await page.keyboard.press('Shift+ArrowDown');
+  expect(await binsNow(page), 'Shift and Down').toEqual([[8, 3, 1, 1]]);
+  await page.waitForTimeout(500);
+  // its left grip: the right ones of the edge column are at the map's own edge
+  const up = await page.locator('#fillmap .grip[data-handle="lb"]').boundingBox();
+  await dragPts({ x: up.x + up.width / 2, y: up.y + up.height / 2 }, await pointIn(page, 8, 4, 0.5, 0.75));
+  expect(await binsNow(page), 'its grip pulled up the column').toEqual([[8, 3, 1, 2]]);
+  // and its front grip down it, past halves: a whole bin at a half row is refused, so it takes the row below
+  const down = await page.locator('#fillmap .grip[data-handle="lf"]').boundingBox();
+  await dragPts({ x: down.x + down.width / 2, y: down.y + down.height / 2 }, await pointIn(page, 8, 1, 0.5, 0.75));
+  expect(await binsNow(page), 'its front grip pulled down the column').toEqual([[8, 1, 1, 4]]);
   expect(errors).toEqual([]);
 });
 

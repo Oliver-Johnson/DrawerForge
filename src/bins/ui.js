@@ -1482,6 +1482,7 @@ function setDividerLimit(id, cfg) {
       most = dividersBuilt(Object.assign({}, cfg, { [id]: most }))[id];
   }
   $(id).max = most;
+  return most;
 }
 
 function readControls() {
@@ -1642,16 +1643,25 @@ function readControls() {
     return own && asked > x && asked === own[id] ? Math.min(asked, most) : x;
   };
   // the smallest bin's footprint, with what this pass gives every bin it applies to
-  const lim = binCfg(Object.assign({}, t, at.x !== undefined ? { x: at.x, y: at.y } : { u: minU, v: minV },
-                                   { cells: null, divX: 0, divY: 0, divRemovable: t.divRemovable && !!own }));
+  const limOf = (over) => binCfg(Object.assign({}, t, over,
+                                               { cells: null, divX: 0, divY: 0, divRemovable: t.divRemovable && !!own }));
+  /* With several bins selected and one an edge bin, the limit is each bin's own, where it
+     stands, and the smallest is the most. The smallest span as a bare fraction (0.93 for a
+     39 mm edge) reaches the engine with no edge width beside it, which reads it as a whole
+     cell: removable dividers were let ask for 10 across two 39 mm edge bins where one
+     takes 9, and both were built with 9. Any other selection is the one config it was. */
+  const lims = sel.length > 1 && !scratch && sizes.some((x) => edgeCellOf(x))
+    ? sizes.map((x) => limOf({ x: x.x, y: x.y, u: x.u, v: x.v }))
+    : [limOf(at.x !== undefined ? { x: at.x, y: at.y } : { u: minU, v: minV })];
   /* The count across is held with the plates along the field asks for, as the count along
      is with the ones across: plates along can leave a side wall no room for its finger
      slot, and the bin then has its lip, which holds the plates across to fewer. Held as
      if there were none, a 1x1x3 with a 0.4 mm wall, a left slot and one plate along was
      let ask for 11 across and built 10. */
-  setDividerLimit('divX', Object.assign({}, lim, { divY: divCount('divY', mostDividers(askV, t.wall)) }));
+  $('divX').max = Math.min(...lims.map((lim) =>
+    setDividerLimit('divX', Object.assign({}, lim, { divY: divCount('divY', mostDividers(askV, t.wall)) }))));
   t.divX = divCount('divX', mostDividers(askU, t.wall));
-  setDividerLimit('divY', Object.assign(lim, { divX: t.divX }));
+  $('divY').max = Math.min(...lims.map((lim) => setDividerLimit('divY', Object.assign(lim, { divX: t.divX }))));
   t.divY = divCount('divY', mostDividers(askV, t.wall));
   /* Show the value actually used once you have left the field: typed past a limit, the
      box would otherwise go on saying 100 while the bin is built at 10. Never under the
@@ -2830,6 +2840,9 @@ function initMap() {
     if (handle && !e.altKey && !carving && selected >= 0 && B()[selected]) {
       drawLanded();
       const b = B()[selected], st = stepOf(), gNow = grid();
+      /* A bin on an edge cell is a whole bin, so along the edge it is pulled a whole cell at
+         a time, as the arrow keys take it, where half a cell is a size it refuses. */
+      const eb = edgeCellOf(b), wholeX = !!(eb && eb.ey), wholeY = !!(eb && eb.ex);
       /* The anchor is the step at the far corner, which stays put. In half steps the
          grips resize in halves; in whole ones a half-size bin keeps its far edge where
          it is, and the near one follows the pointer in whole cells. The undo step is
@@ -2840,8 +2853,9 @@ function initMap() {
                   and given back if it is pulled out again before it is let go */
                divX: b.divX, divY: b.divY,
                /* an edge cell at the far side is one step whatever the steps are (spanTo) */
-               ax: handle[0] === 'l' ? b.x + b.u - (gNow.ex && b.x + b.u === gNow.nx ? 1 : st) : b.x,
-               ay: handle[1] === 'f' ? b.y + b.v - (gNow.ey && b.y + b.v === gNow.ny ? 1 : st) : b.y,
+               ax: handle[0] === 'l' ? b.x + b.u - (gNow.ex && b.x + b.u === gNow.nx ? 1 : wholeX ? 1 : st) : b.x,
+               ay: handle[1] === 'f' ? b.y + b.v - (gNow.ey && b.y + b.v === gNow.ny ? 1 : wholeY ? 1 : st) : b.y,
+               wholeX, wholeY,
                x1: c.x, y1: c.y };
       if (svg.setPointerCapture) svg.setPointerCapture(e.pointerId);
       return;
@@ -2941,9 +2955,11 @@ function initMap() {
       return;
     }
     // resize: the opposite corner stays put, this one follows the pointer
-    const nx = Math.min(c.x, drag.ax), ny = Math.min(c.y, drag.ay);
+    const cx = drag.wholeX ? Math.floor(c.x) : c.x, cy = drag.wholeY ? Math.floor(c.y) : c.y;
+    const nx = Math.min(cx, drag.ax), ny = Math.min(cy, drag.ay);
     const g = grid();
-    const nu = spanTo(c.x, drag.ax, drag.st, g.wx, g.ex), nv = spanTo(c.y, drag.ay, drag.st, g.wy, g.ey);
+    const nu = spanTo(cx, drag.ax, drag.wholeX ? 1 : drag.st, g.wx, g.ex),
+          nv = spanTo(cy, drag.ay, drag.wholeY ? 1 : drag.st, g.wy, g.ey);
     if (nx === b.x && ny === b.y && nu === b.u && nv === b.v) return;
     const why = placeWhy(nx, ny, nu, nv, drag.idx);
     if (why) { say(why); return; }
@@ -6505,9 +6521,13 @@ document.addEventListener('keydown', (e) => {
          a whole bin grows onto it, and shrinks off it, a whole cell at a time. On half
          steps it went half way, to a half-size bin an edge cell refuses, and stopped. */
       const g = grid();
-      const stAt = (at, n, d, w, all, e) =>
-        (e && onWhole(at) && ((d > 0 && at + n === w) || (d < 0 && at + n === all)) ? 1 : st);
-      let nu = by(b.u, dx, stAt(b.x, b.u, dx, g.wx, g.nx, g.ex)), nv = by(b.v, dy, stAt(b.y, b.v, dy, g.wy, g.ny, g.ey));
+      /* A bin standing on an edge cell is a whole bin, and grows along it a whole cell at a
+         time: half a cell more is a size an edge bin refuses, every time (EDGE_WHOLE). */
+      const eb = edgeCellOf(b);
+      const stAt = (at, n, d, w, all, e, along) =>
+        (along ? 1 : e && onWhole(at) && ((d > 0 && at + n === w) || (d < 0 && at + n === all)) ? 1 : st);
+      let nu = by(b.u, dx, stAt(b.x, b.u, dx, g.wx, g.nx, g.ex, eb && eb.ey)),
+          nv = by(b.v, dy, stAt(b.y, b.v, dy, g.wy, g.ny, g.ey, eb && eb.ex));
       why = placeWhy(b.x, b.y, nu, nv, selected);
       if (why === WHOLE_ON_WHOLE && (by(nu, dx) !== nu || by(nv, dy) !== nv)) {
         nu = by(nu, dx); nv = by(nv, dy);
