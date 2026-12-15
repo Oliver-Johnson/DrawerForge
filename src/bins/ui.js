@@ -1709,7 +1709,9 @@ function readControls() {
      them could take a hole — the whole ones among them still do. */
   const holed = target || Object.assign({}, state, t);
   const holesFor = sel.length > 1 && !scratch ? sel.map((i) => B()[i]) : [holed];
-  const holesOff = holesFor.every((x) => feetHolesOff(x)) ? feetHolesOff(holesFor[0]) : '';
+  // asked of the bin as built, so that one on an edge cell (edgeCfg) gets the edge reason
+  const offOf = (x) => feetHolesOff(Object.assign({}, x, edgeCfg(x)));
+  const holesOff = holesFor.every((x) => offOf(x)) ? offOf(holesFor[0]) : '';
   $('magnets').disabled = $('screws').disabled = !!holesOff;
   $('feetOff').textContent = holesOff;
   $('feetOff').style.display = holesOff ? '' : 'none';

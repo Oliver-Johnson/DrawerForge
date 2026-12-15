@@ -221,6 +221,10 @@ test('bins: an edge cell takes a whole bin, not a half-size one, and is not carv
   await expect(page.locator('#carveMode')).toBeDisabled();
   await expect(page.locator('#shapeOff')).toHaveText(
     'Carve and Merge work in whole cells, so they are off for bins on an edge cell.');
+  // and the hole boxes, with the edge cells' reason: the socket under it has none
+  await expect(page.locator('#magnets')).toBeDisabled();
+  await expect(page.locator('#feetOff')).toHaveText(
+    'Edge bins have no magnet or screw holes: the edge cells they stand in have none.');
   // and it is the edge cell's width: 38.5 across, on a 39 mm cell
   expect(await page.evaluate(() => $('binSizeHint').textContent)).toMatch(/^38\.5 × 41\.5/);
   expect(errors).toEqual([]);
