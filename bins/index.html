@@ -7,7 +7,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-XBVVDcLjE+fD839jCEevRSFuLq8jY/Nn9XE6B2JgzvU=' 'sha256-NX1pFiDgTndywgzOvbeK6/6jYBLiFVwhSwKZPs0KCNg=' 'sha256-JmAt6f7LEl00/B6oAibomKTAvCsbGgBvRhatkokbn8Y=' 'sha256-uhAZKxM5pwgFUV8axriG0Z5kBzL87PPZvyS8d+EtiNM=' 'sha256-R3ZqJ10c87rvRz5Scq24ZAejv3ItUUfJ+k3HqUC1iEo=' 'sha256-Vvs3dIipmB1Ngo/THuReJzVBFimaAgl6OStqM+8gcwQ=' 'sha256-IuPD65fkGNqsxfeV6OlpzUSiReBXOK1kxizcBUuqqOU=' 'sha256-S1qyHLvGSZ4KONBfF0Y3WIoMmB2C2YcVJ4gPkQJ2KSg=' 'sha256-uCDBV834MlmUN3+AAjavP6pqXxft2NNrwtDs9BqAHxw=' 'sha256-CrQ/3aENhVNHHSk2D98BuVwaya1wDJQmZRF3RSqaIdk=' 'sha256-ovUUh/m38wcP5prvm4QeDTfixsr9r+VfOWnRK7mUeJc='; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-XBVVDcLjE+fD839jCEevRSFuLq8jY/Nn9XE6B2JgzvU=' 'sha256-NX1pFiDgTndywgzOvbeK6/6jYBLiFVwhSwKZPs0KCNg=' 'sha256-JmAt6f7LEl00/B6oAibomKTAvCsbGgBvRhatkokbn8Y=' 'sha256-uhAZKxM5pwgFUV8axriG0Z5kBzL87PPZvyS8d+EtiNM=' 'sha256-R3ZqJ10c87rvRz5Scq24ZAejv3ItUUfJ+k3HqUC1iEo=' 'sha256-Vvs3dIipmB1Ngo/THuReJzVBFimaAgl6OStqM+8gcwQ=' 'sha256-IuPD65fkGNqsxfeV6OlpzUSiReBXOK1kxizcBUuqqOU=' 'sha256-S1qyHLvGSZ4KONBfF0Y3WIoMmB2C2YcVJ4gPkQJ2KSg=' 'sha256-uCDBV834MlmUN3+AAjavP6pqXxft2NNrwtDs9BqAHxw=' 'sha256-uMr87jRcnQVmkG9WT5+WmU0dDPNzE6Y9z5GGdIUMQ4w=' 'sha256-ovUUh/m38wcP5prvm4QeDTfixsr9r+VfOWnRK7mUeJc='; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gridfinity Bin Generator and Drawer Planner — Drawerforge</title>
 <meta name="description" content="Free Gridfinity bin generator. Lay bins out across a whole drawer, stack them in layers, set dividers, scoops, label shelves and open fronts, then export STL and pre-arranged 3MF print plates.">
@@ -20670,6 +20670,7 @@ async function downloadProject() {
     renderExport(); projectRowFocus();
     return DF.say($('exProjectMsg'), DF.projectRefusal({ refused: 'too-many' }), 'amber');
   }
+  DF.say($('exProjectMsg'), '');   // a new attempt: the last one's result no longer stands
   const file = await DF.pickFile('.3mf,model/3mf');
   if (!file) return;
   const plates = good.map(([, i]) => platePolysAndItems(i).map((o) => ({

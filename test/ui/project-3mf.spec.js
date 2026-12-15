@@ -1,7 +1,7 @@
 /* The "OrcaSlicer project" row: every plate in one 3MF, written around
  * the printer settings of a 3MF the user saved in the slicer.
  *
- * OrcaSlicer lists a project's plates only when the file carries their own
+ * OrcaSlicer lists a project's plates only when the file carries its own
  * project_settings.config, so the row asks for one, reads it in the browser, and refuses
  * with a reason when it cannot work: no settings in the file, a plate smaller than the
  * bed the plan was packed for, more plates than OrcaSlicer has. What is checked here
@@ -38,12 +38,15 @@ async function choose(page, file) {
   const btn = page.locator('#exFiles [data-ex="project"]');
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), btn.click()]);
   expect(await chooser.element().evaluate((el) => !!el.closest('dialog[open]')), 'the file input is in the dialog').toBe(true);
-  const got = Promise.race([
-    page.waitForEvent('download').then((d) => d),
-    new Promise((r) => setTimeout(() => r(null), 2500)),
-  ]);
+  const dlP = page.waitForEvent('download', { timeout: 30_000 }).catch(() => null);
   await chooser.setFiles(file);
-  const r = await got;
+  /* Wait for the page's answer, not a clock: every chosen file ends in a line in the live
+     region, said after any download has started. A success then waits as long as the build
+     takes; a refusal still checks that no download follows the message. */
+  const msg = page.locator('#exProjectMsg');
+  await expect(msg).not.toHaveText('', { timeout: 30_000 });
+  const r = /^Used /.test(await msg.textContent()) ? await dlP
+    : await Promise.race([dlP, new Promise((res) => setTimeout(() => res(null), 500))]);
   await expect(page.locator('#exFiles [data-ex="project"]')).toBeFocused();
   return r;
 }

@@ -1836,6 +1836,7 @@ async function downloadProject() {
     renderExportFiles(); projectRowFocus();
     return DF.say($('exProjectMsg'), DF.projectRefusal({ refused: 'too-many' }), 'amber');
   }
+  DF.say($('exProjectMsg'), '');   // a new attempt: the last one's result no longer stands
   const file = await DF.pickFile('.3mf,model/3mf');
   if (!file) return;
   const plates = printPlan.plates.map((_, i) => platePolysAndItems(i));
