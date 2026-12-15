@@ -1,0 +1,255 @@
+/* Edge cells (#16, step 3): the leftover past the whole cells filled with cells of its
+ * own width, and bins made to match.
+ *
+ * 333 × 199 is seven cells across with 39 mm over and four deep with 31 mm over, so the
+ * plate takes a 39 mm edge column on the right and a 31 mm edge row at the back, and
+ * nothing is left for a margin. On the Bins page those are a column at x = 7 and a row at
+ * y = 4, drawn at their width, and a bin on them is built to it.
+ *
+ * The plate's choice travels as the plate's own `mm` key, the way half cells do, so the
+ * hand-over is tested by the page's own link, over HTTP as the site is served
+ * (H.serveRoot), as bins-plate-grid.spec.js does.
+ */
+'use strict';
+const { test, expect } = require('@playwright/test');
+const H = require('./helpers.js');
+
+let site;
+test.beforeAll(async () => { site = await H.serveRoot(); });
+test.afterAll(() => site.close());
+
+const platesReady = (page) => page.waitForFunction(
+  () => /ready/.test(document.getElementById('pieceTail')?.textContent || ''),
+  null, { timeout: 30000 });
+const binsReady = async (page) => {
+  await page.waitForFunction(() => typeof hashReady !== 'undefined' && hashReady &&
+    !!document.getElementById('fillmap'));
+  await page.waitForTimeout(300);
+};
+function watch(page) {
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('console', (m) => { if (m.type() === 'error' && !H.blankFavicon(m)) errors.push(m.text()); });
+  return errors;
+}
+// one bin, as packBin writes it, with everything after the size left at the defaults
+const bin = (x, y, u, v, h = 3) =>
+  [x, y, u, v, h, 1.2, 1.2, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 15].join('-');
+const EDGE = 'w=333&d=199&mm=edge&ax=center&ay=center';
+async function openBinsAt(page, hash) {
+  await page.goto('about:blank');
+  await page.goto(site.base + 'bins/#' + hash);
+  await binsReady(page);
+}
+/* The centre of cell (x, y) on the map, in the viewport: through the page's own mapX and
+   mapY, which draw an edge cell at its width, and the SVG's screen matrix. */
+async function cellAt(page, x, y) {
+  await H.mapInView(page);
+  return page.evaluate(({ x, y }) => {
+    const g = grid(), svg = $('fillmap'), p = svg.createSVGPoint();
+    p.x = (mapX(g, x) + mapX(g, x + 1)) / 2;
+    p.y = mapY(g, g.ny) - (mapY(g, y) + mapY(g, y + 1)) / 2;
+    const q = p.matrixTransform(svg.getScreenCTM());
+    return { x: q.x, y: q.y };
+  }, { x, y });
+}
+async function drag(page, from, to) {
+  const a = await cellAt(page, ...from), b = await cellAt(page, ...to);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForTimeout(250);
+}
+const binsNow = (page) => page.evaluate(() => B().map((b) => [b.x, b.y, b.u, b.v]));
+
+test('baseplates: edge cells are laid, drawn and described, and say what they take', async ({ page }) => {
+  const errors = watch(page);
+  await H.forgetSaved(page);
+  await page.goto(site.base + '#w=333&d=199&v=2');
+  await platesReady(page);
+  const plain = await page.evaluate(() => shareLink());
+  expect(plain, 'fixture: a plain design names no edge cells').not.toMatch(/mm=edge/);
+
+  await H.rebuilt(page, () => page.selectOption('#marginMode', 'edge'));
+  const s = await page.evaluate(() => ({
+    mode: state.marginMode, edges: [layout.eX, layout.eY], halves: [layout.hX, layout.hY],
+    summary: $('gridSummary').textContent, tail: $('mapTail').textContent,
+    hint: getComputedStyle($('edgeHint')).display, half: getComputedStyle($('halfHint')).display,
+    align: getComputedStyle($('alignRow')).display,
+    // each edge cell's box on the map, against a whole cell's width there
+    boxes: [...document.querySelectorAll('#cutmap rect.halfcell')].map((r) =>
+      [+r.getAttribute('width'), +r.getAttribute('height')]),
+    cell: (() => {
+      const xs = [...document.querySelectorAll('#cutmap line.gridline')]
+        .filter((l) => l.getAttribute('x1') === l.getAttribute('x2'))
+        .map((l) => +l.getAttribute('x1')).sort((a, b) => a - b);
+      return xs[1] - xs[0];
+    })(),
+    readme: readmeText(), link: shareLink(),
+  }));
+  expect(s.mode, 'readControls folded edge into auto').toBe('edge');
+  expect(s.edges).toEqual([39, 31]);
+  expect(s.halves, 'one or the other: no half cells with edge cells').toEqual([0, 0]);
+  expect(s.hint).not.toBe('none');
+  expect(s.half).toBe('none');
+  expect(s.align, 'the alignment places what is left, so it stays').not.toBe('none');
+  expect(s.summary).toContain('cells (294 × 168 mm), plus a 39 mm edge column on the right ' +
+    'and a 31 mm edge row at the back · margins L 0.0 / R 0.0 / F 0.0 / B 0.0 mm');
+  expect(s.tail).toMatch(/^7\+ × 4\+ cells · /);
+  // 4 down the column, 7 along the row and the corner, each at its own width
+  const near = (a, b) => Math.abs(a - b) < 0.01;
+  expect(s.boxes).toHaveLength(12);
+  expect(s.boxes.filter(([w, h]) => near(w, s.cell * 39 / 42) && near(h, s.cell))).toHaveLength(4);
+  expect(s.boxes.filter(([w, h]) => near(w, s.cell) && near(h, s.cell * 31 / 42))).toHaveLength(7);
+  expect(s.boxes.filter(([w, h]) => near(w, s.cell * 39 / 42) && near(h, s.cell * 31 / 42))).toHaveLength(1);
+  await expect(page.locator('#warnings .w').filter({ hasText:
+    'Edge cells take edge bins only, made on the Bins page for this drawer: a 39 mm edge column ' +
+    'on the right and a 31 mm edge row at the back. They have no magnet or screw holes.' })).toHaveCount(1);
+  expect(s.readme).toContain('Edge cells: a 39 mm edge column on the right and a 31 mm edge row ' +
+    'at the back, for edge bins made for this drawer on the Bins page; no magnet or screw holes in them');
+  // the link carries the mode and nothing else new: the plain link with mm changed
+  expect(s.link).toBe(plain.replace(/([#&])mm=auto(&|$)/, '$1mm=edge$2'));
+
+  // reloaded from its link, it is the same plate
+  await page.goto('about:blank');
+  await page.goto(s.link);
+  await platesReady(page);
+  expect(await page.evaluate(() => [$('marginMode').value, layout.eX, layout.eY])).toEqual(['edge', 39, 31]);
+
+  // and back to a solid margin, the link is the plain one, byte for byte
+  await H.rebuilt(page, () => page.selectOption('#marginMode', 'auto'));
+  expect(await page.evaluate(() => shareLink())).toBe(plain);
+  expect(errors).toEqual([]);
+});
+
+test('baseplates: with no room for an edge cell, Checks says why in the drawer\'s figures', async ({ page }) => {
+  const errors = watch(page);
+  await H.forgetSaved(page);
+  await page.goto(site.base + '#w=306&d=380&v=2');
+  await platesReady(page);
+  await H.rebuilt(page, () => page.selectOption('#marginMode', 'edge'));
+  expect(await page.evaluate(() => [layout.eX, layout.eY])).toEqual([0, 0]);
+  await expect(page.locator('#warnings .w').filter({ hasText:
+    'No room for edge cells: 12 mm is left across and 2 mm deep, and an edge cell needs 21 mm.' }))
+    .toHaveCount(1);
+  expect(await page.evaluate(() => document.querySelectorAll('#cutmap rect.halfcell').length)).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test('the hand-over: the Bins map has the edge column and row, at their width', async ({ page }) => {
+  const errors = watch(page);
+  await H.forgetSaved(page);
+  await page.goto(site.base + '#w=333&d=199&v=2');
+  await platesReady(page);
+  await H.rebuilt(page, () => page.selectOption('#marginMode', 'edge'));
+  await page.click('#toBins');
+  await page.waitForURL(/\/bins\/#/);
+  await binsReady(page);
+
+  const g = await page.evaluate(() => {
+    const g = grid(), svg = $('fillmap');
+    const cells = [...svg.querySelectorAll('rect.cell')];
+    return { nx: g.nx, ny: g.ny, wx: g.wx, wy: g.wy, ex: g.ex, ey: g.ey,
+      vb: svg.getAttribute('viewBox').split(' ').map(Number),
+      edge: cells.filter((c) => c.classList.contains('edgecell')).length,
+      summary: $('gridSummary').textContent, fields: [$('gridX').value, $('gridY').value] };
+  });
+  expect([g.nx, g.ny, g.wx, g.wy, g.ex, g.ey]).toEqual([8, 5, 7, 4, 39, 31]);
+  // seven whole columns and one 39/42 of one; four whole rows and one 31/42 of one
+  expect(g.vb[2]).toBeCloseTo(7 * H.CELL + 39 / 42 * H.CELL, 6);
+  expect(g.vb[3]).toBeCloseTo(4 * H.CELL + 31 / 42 * H.CELL, 6);
+  expect(g.edge, 'the edge column, the edge row and the corner, marked').toBe(4 + 7 + 1);
+  expect(g.summary).toMatch(/^Grid: 7 × 4 cells, plus a 39 mm edge column and a 31 mm edge row · /);
+  expect(g.fields, 'the cell fields count whole cells').toEqual(['7', '4']);
+
+  // a bin drawn across the last whole column and the edge column is built to their width
+  await drag(page, [6, 0], [7, 0]);
+  expect(await binsNow(page)).toEqual([[6, 0, 2, 1]]);
+  const one = await page.evaluate(() => ({ hint: $('binSizeHint').textContent,
+    name: types().map((t) => fileName(t)), cfg: (({ u, edgeX }) => [u, edgeX])(binCfg(B()[0])) }));
+  expect(one.hint).toMatch(/^80\.5 × 41\.5 × 21\.0 mm/);
+  expect(one.name).toEqual(['bin-1+39mmx1x3-qty1']);
+  expect(one.cfg).toEqual([1 + 39 / 42, 39]);
+  await expect(page.locator('#warnings .w').filter({ hasText:
+    'One bin stands on the baseplate\'s edge cells, the 39 mm column on the right and the 31 mm ' +
+    'row at the back, and is built to their width on narrower feet. Edge bins are made for this ' +
+    'drawer: they fit no other baseplate, and have no magnet or screw holes.' })).toHaveCount(1);
+
+  // the README says what the grid is, and which letters on its map are the edge cells
+  const readme = (await page.evaluate(() => layoutReadme())).split('\n');
+  expect(readme.find((l) => l.startsWith('Drawer:'))).toBe('Drawer: 333 x 199 mm | Grid: 7 x 4 cells @ 42 mm, ' +
+    'plus a 39 mm edge column on the right and a 31 mm edge row at the back');
+  expect(readme).toContain('LAYER 1 (front of the drawer at the bottom; the last column and the top row ' +
+    'are the edge cells):');
+  expect(readme).toContain('    A = 1+39mmx1x3');
+  // and one bin's README, in focus, says it is an edge bin and for this drawer only
+  const own = await page.evaluate(() => { selected = 0; enterFocus(); return layoutReadme(); });
+  expect(own).toContain('It is an edge bin, standing on the 39 mm column on the right of the baseplate, ' +
+    'built to that width on a foot cut short to match: it fits this drawer\'s baseplate only.');
+  await page.evaluate(() => leaveFocus());
+
+  // its link carries the plate's mode back, and the bin as any bin: reloaded, it is the same
+  const link = await page.evaluate(() => shareLink());
+  expect(link).toMatch(/[#&]mm=edge(&|$)/);
+  await page.goto('about:blank');
+  await page.goto(link);
+  await binsReady(page);
+  expect(await binsNow(page)).toEqual([[6, 0, 2, 1]]);
+  expect(await page.evaluate(() => types().map((t) => fileName(t)))).toEqual(['bin-1+39mmx1x3-qty1']);
+  expect(errors).toEqual([]);
+});
+
+test('bins: an edge cell takes a whole bin, not a half-size one, and is not carved', async ({ page }) => {
+  const errors = watch(page);
+  await H.forgetSaved(page);
+  await openBinsAt(page, `${EDGE}&bl=${bin(7, 0, 1, 1)}_${bin(0, 0, 0.5, 1)}&v=2`);
+  expect(await binsNow(page)).toEqual([[7, 0, 1, 1], [0, 0, 0.5, 1]]);
+
+  // the half-size bin, moved onto the edge column, is refused, and the page says why
+  const refused = await page.evaluate(() => placeWhy(7, 2, 0.5, 1, 1));
+  expect(refused).toBe('An edge cell takes a whole bin, built to its width: not a half-size or carved one.');
+  // typed onto the edge: Width 0.5 at column 7 for the whole one is refused too
+  await page.evaluate(() => { selected = 0; selExtra.clear(); writeControls(B()[0]); readControls(); drawMap(); });
+  await H.setField(page, 'u', 0.5);
+  expect((await binsNow(page))[0], 'put back').toEqual([7, 0, 1, 1]);
+  await expect(page.locator('#sizeWhy')).toHaveText(
+    'An edge cell takes a whole bin, built to its width: not a half-size or carved one.');
+
+  // Carve is greyed for a bin on an edge cell, with its own reason
+  await page.evaluate(() => { readControls(); drawMap(); refresh(); });
+  await expect(page.locator('#carveMode')).toBeDisabled();
+  await expect(page.locator('#shapeOff')).toHaveText(
+    'Carve and Merge work in whole cells, so they are off for bins on an edge cell.');
+  // and it is the edge cell's width: 38.5 across, on a 39 mm cell
+  expect(await page.evaluate(() => $('binSizeHint').textContent)).toMatch(/^38\.5 × 41\.5/);
+  expect(errors).toEqual([]);
+});
+
+test('bins: a half-size bin a link puts on an edge cell is flagged in Checks', async ({ page }) => {
+  const errors = watch(page);
+  await H.forgetSaved(page);
+  await openBinsAt(page, `${EDGE}&bl=${bin(7, 0, 0.5, 1)}&v=2`);
+  await expect(page.locator('#warnings .w').filter({ hasText:
+    'stands on an edge cell, which takes a whole bin built to its width — make it a whole size, ' +
+    'or move it off the edge cells' })).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+
+test('bins: a plain drawer has no edge cells, and its link is what it was', async ({ page }) => {
+  const errors = watch(page);
+  await H.forgetSaved(page);
+  await openBinsAt(page, `w=333&d=199&bl=${bin(6, 0, 1, 1)}&v=2`);
+  const s = await page.evaluate(() => ({ g: (({ nx, ny, ex, ey }) => [nx, ny, ex, ey])(grid()),
+    edge: document.querySelectorAll('#fillmap rect.edgecell').length, link: shareLink(),
+    name: types().map((t) => fileName(t)) }));
+  expect(s.g).toEqual([7, 4, 0, 0]);
+  expect(s.edge).toBe(0);
+  expect(s.link).not.toMatch(/mm=/);
+  expect(s.name).toEqual(['bin-1x1x3-qty1']);
+  const readme = await page.evaluate(() => layoutReadme());
+  expect(readme).toContain('Drawer: 333 x 199 mm | Grid: 7 x 4 cells @ 42 mm\n');
+  expect(readme).toContain('LAYER 1 (front of the drawer at the bottom):');
+  expect(readme).not.toMatch(/edge (cell|column|row|bin)/);
+  expect(errors).toEqual([]);
+});

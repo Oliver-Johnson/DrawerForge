@@ -27,7 +27,14 @@ const { checkOrientation, orientationNote } = require('./orientation.js');
 }
 
 // half a cell along either axis, decided here rather than by asking the engine
-const halfSize = (c) => c.u % 1 !== 0 || c.v % 1 !== 0;
+const halfSize = (c) => !edgeSize(c) && (c.u % 1 !== 0 || c.v % 1 !== 0);
+/* An edge bin (issue #16): one that stands on a baseplate's edge cell, the leftover past
+   the whole cells, as wide as it is (edgeStrips in core.js). The engine takes its span in
+   cells, a fraction, with the edge cell's width in millimetres beside it; `edge` builds
+   that from the whole cells and the widths, so a case names what a person would. */
+const edgeSize = (c) => c.edgeX > 0 || c.edgeY > 0;
+const edge = (name, wx, ex, wy, ey, more) => Object.assign({ name, hUnits: 3 }, more || {},
+  { u: wx + ex / 42, v: wy + ey / 42 }, ex ? { edgeX: ex } : {}, ey ? { edgeY: ey } : {});
 
 const cellsExcept = (u, v, drop) => {
   const out = [];
@@ -254,6 +261,23 @@ const CASES = [
   { name: '1.5x1x3-scoop-label', u: 1.5, v: 1, hUnits: 3, scoop: 8, label: 10 },
   { name: '1.5x1x3-openfront', u: 1.5, v: 1, hUnits: 3, edges: { f: 0 } },
   { name: '3.5x2.5x5-everything', u: 3.5, v: 2.5, hUnits: 5, divX: 2, divY: 1, scoop: 6, label: 10 },
+  /* Edge bins: the body any bin gets, on whole feet and an edge foot as wide as the edge
+     cell it stands on, from the narrowest edge cell (half a cell) to a millimetre under a
+     whole one, on the right, at the back, and in the corner where the two meet. The
+     section on edge feet further down probes the feet themselves. */
+  edge('e27x1x3', 0, 27, 1, 0),
+  edge('e21x1x3', 0, 21, 1, 0),
+  edge('e41x1x3', 0, 41, 1, 0),
+  edge('1x e24x3', 1, 0, 0, 24),
+  edge('e27x e24x3', 0, 27, 0, 24),
+  edge('2+e27x1x4-div', 2, 27, 1, 0, { hUnits: 4, divX: 2, scoop: 8, label: 10 }),
+  edge('1+e33x2+e22-every', 1, 33, 2, 22, { hUnits: 5, divX: 1, divY: 1, scoop: 6, label: 10 }),
+  edge('e30x2x6-railed', 0, 30, 2, 0, { hUnits: 6, divY: 1, divRemovable: true }),
+  edge('e36x1x3-solid', 0, 36, 1, 0, { solid: true }),
+  edge('e25x1x3-openfront', 0, 25, 1, 0, { edges: { f: 0 } }),
+  edge('e29x1x3-nolip', 0, 29, 1, 0, { lip: false }),
+  // a raised note on an edge bin's shelf, probed with the other notes further down
+  edge('e31x1x3-note', 0, 31, 1, 0, { label: 12, labelMode: 1, note: 'M3', fit: { lines: 1, cut: false } }),
   /* A bin's note raised on its label shelf: the shelf a millimetre lower and the letters
      standing on it, every stroke a pile of convex shells (text.js). On one line and on
      two, cut short, at both ends of the wall's range, on a half-size bin and over holes
@@ -781,6 +805,82 @@ console.log('\nhalf-size bins stand on quarter feet, against the spec:');
       : `${xs.length * ys.length} quarter ${xs.length * ys.length === 1 ? 'foot' : 'feet, open between,'} ` +
         `within ${worstFlat.toFixed(3)} on the flats ` +
         `and ${worstRad.toFixed(3)} at the corners`));
+    if (faults.length) bad++;
+  }
+}
+
+/* Edge bins stand on edge feet, read off the mesh as quarter feet are above. An edge foot
+ * is the spec foot with its straight sides along the edge's axis shortened by what the
+ * edge cell is short of a whole one, half of it each side, keeping the spec's corner
+ * radius at every level: its half-width that way is the spec's less (42 − e) / 2, the
+ * other way the spec's own, and its corners reach the spec's radius past arc centres moved
+ * in by as much. Where each foot stands is worked out here from the whole cells and the
+ * edge widths alone: whole cells first from the bin's left (front), the edge cell last.
+ * Then the bed probe: it covers every foot's centre, and between two feet nothing comes
+ * below the body.
+ */
+console.log('\nedge bins stand on edge feet, against the spec:');
+{
+  const C = SPEC.centre, P = SPEC.pitch;
+  const pointsAt = (tris, z) => {
+    const out = [];
+    for (const t of tris)
+      for (let i = 0; i < 3; i++) {
+        const a = t[i], b = t[(i + 1) % 3];
+        if ((a[2] - z) * (b[2] - z) >= 0) continue;
+        const s = (z - a[2]) / (b[2] - a[2]);
+        out.push([a[0] + s * (b[0] - a[0]), a[1] + s * (b[1] - a[1])]);
+      }
+    return out;
+  };
+  // [centre, how far in, half the cell] for each foot along one axis
+  const along = (u, e) => {
+    const whole = Math.round(u - (e || 0) / P), span = whole * P + (e || 0), out = [];
+    for (let i = 0; i < whole; i++) out.push([i * P + P / 2 - span / 2, 0, P / 2]);
+    if (e) out.push([whole * P + e / 2 - span / 2, (P - e) / 2, e / 2]);
+    return out;
+  };
+  for (const cs of CASES.filter(edgeSize)) {
+    const r = buildBin(G, cs), tris = G.polysToTriangles(r.polys), at = prober(r.polys);
+    const xs = along(cs.u, cs.edgeX), ys = along(cs.v, cs.edgeY), faults = [];
+    let worstFlat = 0, worstRad = 0;
+    for (const [z, expHalf] of SLICES) {
+      const pts = pointsAt(tris, z);
+      for (const [fx, inX, cellX] of xs) for (const [fy, inY, cellY] of ys) {
+        let mx = 0, my = 0, maxRad = 0;
+        const ax = C - inX, ay = C - inY;                 // the corner arcs' centres
+        for (const [x, y] of pts) {
+          const dx = Math.abs(x - fx), dy = Math.abs(y - fy);
+          if (dx >= cellX || dy >= cellY) continue;      // another foot's
+          mx = Math.max(mx, dx); my = Math.max(my, dy);
+          if (dx > ax && dy > ay) maxRad = Math.max(maxRad, Math.hypot(dx - ax, dy - ay));
+        }
+        const wantX = expHalf - inX, wantY = expHalf - inY, wantRad = expHalf - C;
+        const fl = Math.max(Math.abs(mx - wantX), Math.abs(my - wantY)), rd = Math.abs(maxRad - wantRad);
+        worstFlat = Math.max(worstFlat, fl); worstRad = Math.max(worstRad, rd);
+        if (fl >= 0.03 || rd >= 0.06)
+          faults.push(`foot at ${fx.toFixed(2)},${fy.toFixed(2)} sliced at ${z}: half-widths ${mx.toFixed(3)} × ` +
+                      `${my.toFixed(3)} for ${wantX.toFixed(2)} × ${wantY.toFixed(2)}, corner ${maxRad.toFixed(3)} for ${wantRad.toFixed(2)}`);
+      }
+    }
+    const first = (x, y) => { const z = at(x, y)[0]; return z === undefined ? Infinity : z; };
+    for (const [fx] of xs) for (const [fy] of ys)
+      if (Math.abs(first(fx, fy)) > 1e-6) faults.push(`the bed does not cover the foot at ${fx},${fy}`);
+    const seams = [];
+    for (let i = 0; i + 1 < xs.length; i++) for (const [fy] of ys)
+      seams.push([xs[i][0] + xs[i][2], fy]);
+    for (let j = 0; j + 1 < ys.length; j++) for (const [fx] of xs)
+      seams.push([fx, ys[j][0] + ys[j][2]]);
+    for (const [x, y] of seams)
+      if (first(x, y) < SPEC.footH - 0.1)
+        faults.push(`a foot reaches over the line between feet at ${x},${y} from ${first(x, y).toFixed(2)}`);
+    // and no holes in them, whatever it asks for: the plate's edge cells have none
+    const holed = buildBin(G, Object.assign({}, cs, BOTH));
+    if (Buffer.compare(Buffer.from(G.stlBinary(holed.polys, 'b')), Buffer.from(G.stlBinary(r.polys, 'b'))))
+      faults.push('magnets and screws asked for changed the part');
+    console.log(`  ${cs.name.padEnd(22)} ` + (faults.length ? 'WRONG: ' + faults.slice(0, 4).join('; ')
+      : `${xs.length * ys.length} ${xs.length * ys.length === 1 ? 'foot' : 'feet, open between,'} ` +
+        `within ${worstFlat.toFixed(3)} on the flats and ${worstRad.toFixed(3)} at the corners, no holes`));
     if (faults.length) bad++;
   }
 }

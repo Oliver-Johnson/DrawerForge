@@ -15408,6 +15408,11 @@ function edgeCellOf(b, g = grid()) {
   const ey = g.ey && b.y + b.v === g.ny ? g.ey : 0;
   return ex || ey ? { ex, ey } : null;
 }
+/* "the 27 mm column on the right and the 31 mm row at the back", or with 'a', "a 27 mm
+   edge column on the right ...": a grid's edge cells, for Checks and the README; '' for
+   none. */
+const edgeCellsText = (g, a) => [g.ex ? `${a} ${+g.ex.toFixed(2)} mm ${a === 'a' ? 'edge ' : ''}column on the right` : '',
+  g.ey ? `${a} ${+g.ey.toFixed(2)} mm ${a === 'a' ? 'edge ' : ''}row at the back` : ''].filter(Boolean).join(' and ');
 /* "2", or for an edge bin "1+27mm": its whole cells, and the edge cell's width. */
 const spanText = (n, e) => (!e ? `${n}` : n > 1 ? `${n - 1}+${+e.toFixed(2)}mm` : `${+e.toFixed(2)}mm`);
 // a bin's size as the page writes it, "2×1", or "1+27mm×1" for an edge bin
@@ -19114,8 +19119,7 @@ function warnings() {
      summary names them. */
   if (g.ex || g.ey) {
     const n = layers.reduce((a, L) => a + L.bins.filter((b) => edgeCellOf(b, g)).length, 0);
-    const cells = [g.ex ? `the ${+g.ex.toFixed(2)} mm column on the right` : '',
-                   g.ey ? `the ${+g.ey.toFixed(2)} mm row at the back` : ''].filter(Boolean).join(' and ');
+    const cells = edgeCellsText(g, 'the');
     if (n) out.push({ t: `${n === 1 ? 'One bin stands' : `${n} bins stand`} on the baseplate's edge cells, ` +
       `${cells}, and ${n === 1 ? 'is' : 'are'} built to their width on narrower feet. ` +
       `Edge bins are made for this drawer: they fit no other baseplate, and have no magnet or screw holes.` });
@@ -20416,6 +20420,9 @@ function layoutReadme() {
       ? 'Designed on its own. It is not placed in a drawer.'
       : `It belongs at column ${b.x + 1}, row ${b.y + 1} of a ${g.nx} x ${g.ny} grid` +
         (layers.length > 1 ? `, on layer ${cur + 1}.` : '.'));
+    const e = edgeCellOf(b, g);
+    if (e) L.push(`It is an edge bin, standing on ${edgeCellsText(e, 'the')} of the baseplate, built to ` +
+      `that width on a foot cut short to match: it fits this drawer's baseplate only.`);
     L.push('');
     L.push(...platesReadme(dividerParts()));
     L.push('PRINTING: flat as oriented, no supports. Check it seats in your baseplate');
@@ -20428,7 +20435,9 @@ function layoutReadme() {
   L.push('==========================================');
   L.push('https://drawerforge.co.uk');
   L.push('');
-  L.push(`Drawer: ${state.drawerW} x ${state.drawerD} mm | Grid: ${g.nx} x ${g.ny} cells @ ${SPEC.pitch} mm`);
+  L.push(`Drawer: ${state.drawerW} x ${state.drawerD} mm | Grid: ` + (g.ex || g.ey
+    ? `${g.wx} x ${g.wy} cells @ ${SPEC.pitch} mm, plus ${edgeCellsText(g, 'a')}`
+    : `${g.nx} x ${g.ny} cells @ ${SPEC.pitch} mm`));
   L.push(`Height above the baseplate: ${noRoomAbove(g) ? `none, as ${whyNoRoom()}` : `${g.avail.toFixed(1)} mm`}` +
     ` | tallest stack here: ${stackHeight().toFixed(1)} mm`);
   L.push(`Layers: ${layers.length}`);
@@ -20463,7 +20472,10 @@ function layoutReadme() {
        layout has ever written comes out the same to the byte. */
     const occ = occupancyOf(k);
     const half = binsHaveHalf(Ly.bins);
-    L.push(`LAYER ${k + 1} (front of the drawer at the bottom${half ? ', one letter per half cell' : ''}):`);
+    /* The edge cells get a letter each like any cell, so the map says which they are. */
+    const edges = [g.ex ? 'the last column' : '', g.ey ? 'the top row' : ''].filter(Boolean).join(' and ');
+    L.push(`LAYER ${k + 1} (front of the drawer at the bottom${half ? ', one letter per half cell' : ''}` +
+           `${edges ? `; ${edges} ${g.ex && g.ey ? 'are' : 'is'} the edge cells` : ''}):`);
     const tag = (i) => (i === -1 ? '.' : String.fromCharCode(65 + (i % 26)));
     for (let y = 2 * g.ny - 1; y >= 0; y -= half ? 1 : 2)
       L.push('  ' + (half ? occ[y].map((i) => tag(i) + ' ')

@@ -418,6 +418,34 @@ console.log('\nhalf-size bins');
   if (!countOk) bad++;
 }
 
+/* Edge cells (issue #16). The plate says it has them in its own `mm` key, a value that
+   key already carries, and the bins page works out their widths from the drawer, as the
+   plate does (gridCells in core.js). A bin on one is a bin in the plate's last column or
+   row, at whole cells and with whole sizes, so the link holds nothing it could not hold
+   before: the same 21 fields, the same values, however far out the edge column is — up
+   to the 47th column of the largest drawer the pages lay out, and the 48th past it. */
+console.log('\nedge bins');
+{
+  const KEYS4 = ['x', 'y', 'u', 'v'];
+  for (const [name, b] of [
+    ['one edge cell', bin({ x: 7, y: 0, u: 1, v: 1 })],
+    ['whole cells and the edge column', bin({ x: 5, y: 4, u: 3, v: 1, divX: 2, scoop: 6 })],
+    ['the corner, both edges', bin({ x: 7, y: 4, u: 1, v: 1, label: 10 })],
+    ['past the 47th column', bin({ x: 47, y: 46, u: 1, v: 2 })],
+  ]) {
+    const link = packBin(b), back = unpackBin(link);
+    const ok = KEYS4.every((k) => back[k] === b[k]) && link.split('-').length === 21 &&
+               packBin(back) === link;
+    console.log(`  ${name.padEnd(38)} ${ok ? 'intact, 21 fields' : 'WRONG: ' + link}`);
+    if (!ok) bad++;
+  }
+  // and nothing about an edge bin's build reaches the link: the engine's keys are not packed
+  const asBuilt = Object.assign(bin({ x: 7, y: 0, u: 1, v: 1 }), { edgeX: 27 });
+  const same = packBin(asBuilt) === packBin(bin({ x: 7, y: 0, u: 1, v: 1 }));
+  console.log(`  ${'an edge width is not written'.padEnd(38)} ${same ? 'the plain bin\'s link' : 'WRONG'}`);
+  if (!same) bad++;
+}
+
 /* A number that is not one. Nothing on the page is known to make a NaN, but one used to
    be written as 0, and 0 is a real value for most fields: it came back as a bin with no
    wall, no floor or an open side, where a field that says nothing should read as its
