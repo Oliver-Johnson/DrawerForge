@@ -6109,6 +6109,10 @@ function build3mfXML(items) {
 const STEP_WELD = 1000;   // points keyed to a thousandth of a mm, as openEdges keys them
 const STEP_FLAT = 1e-6;   // a point this close to a plane is on it (measured gap: 1e-12 to 1e-3)
 const STEP_EK = 67108864; // edge keys: two point ids in one number, as openEdges makes them
+/* The most polygons a part may have for its shells to be unioned. A 6 x 4 bin with 558
+   hex holes is 50,604 and unions in about 4 s; a 7 x 9 bin of AAA holes is 207,684 and
+   took 10 s to fail, a 9 x 8.5 one 48 s. Past this a part goes out one solid per shell. */
+const STEP_UNION_MAX = 60000;
 
 // a face's plane from its corners (Newell's normal, through their average); null if it has no area
 function stepPlane(P, loop) {
@@ -6407,7 +6411,7 @@ function stepSolids(polys, opts) {
   let use = { P: base.P, faces: base.faces, solids: shells.map((s) => [s]) };
   let fused = shells.length === 1, why = null;
   if (shells.length > 1 && opts.union !== false) {
-    const u = stepUnion(base, shells);
+    const u = polys.length > STEP_UNION_MAX ? 'the part is too big to union here' : stepUnion(base, shells);
     if (typeof u === 'string') why = u; else { use = u; fused = true; }
   }
   const solids = [];
