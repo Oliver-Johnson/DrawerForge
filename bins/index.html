@@ -7,7 +7,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-XBVVDcLjE+fD839jCEevRSFuLq8jY/Nn9XE6B2JgzvU=' 'sha256-Ui40sOXDfvunX12dyBgVKc0yV877aImxJdQ8EchEP94=' 'sha256-b6nvi5ZhXuxjEMTgDFEjAJbkHQAa5arHzOSqGxfSONs=' 'sha256-uhAZKxM5pwgFUV8axriG0Z5kBzL87PPZvyS8d+EtiNM=' 'sha256-R3ZqJ10c87rvRz5Scq24ZAejv3ItUUfJ+k3HqUC1iEo=' 'sha256-Vvs3dIipmB1Ngo/THuReJzVBFimaAgl6OStqM+8gcwQ=' 'sha256-IuPD65fkGNqsxfeV6OlpzUSiReBXOK1kxizcBUuqqOU=' 'sha256-S1qyHLvGSZ4KONBfF0Y3WIoMmB2C2YcVJ4gPkQJ2KSg=' 'sha256-JiFt8ihyhkdMDUsnsY/d46pgv7Najw5VxeJicPJVaFc=' 'sha256-iUHIt2nKATfajffpj5OhZe2TjemQmLO2DmkhxSkq48w=' 'sha256-ovUUh/m38wcP5prvm4QeDTfixsr9r+VfOWnRK7mUeJc='; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-XBVVDcLjE+fD839jCEevRSFuLq8jY/Nn9XE6B2JgzvU=' 'sha256-Ui40sOXDfvunX12dyBgVKc0yV877aImxJdQ8EchEP94=' 'sha256-b6nvi5ZhXuxjEMTgDFEjAJbkHQAa5arHzOSqGxfSONs=' 'sha256-uhAZKxM5pwgFUV8axriG0Z5kBzL87PPZvyS8d+EtiNM=' 'sha256-R3ZqJ10c87rvRz5Scq24ZAejv3ItUUfJ+k3HqUC1iEo=' 'sha256-Vvs3dIipmB1Ngo/THuReJzVBFimaAgl6OStqM+8gcwQ=' 'sha256-IuPD65fkGNqsxfeV6OlpzUSiReBXOK1kxizcBUuqqOU=' 'sha256-S1qyHLvGSZ4KONBfF0Y3WIoMmB2C2YcVJ4gPkQJ2KSg=' 'sha256-JiFt8ihyhkdMDUsnsY/d46pgv7Najw5VxeJicPJVaFc=' 'sha256-ct5D3yjPvGN2A8HGkMOO9WCw2QS5qJVAtB3l3yOjGnA=' 'sha256-ovUUh/m38wcP5prvm4QeDTfixsr9r+VfOWnRK7mUeJc='; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gridfinity Bin Generator and Drawer Planner — Drawerforge</title>
 <meta name="description" content="Free Gridfinity bin generator. Lay bins out across a whole drawer, stack them in layers, set dividers, scoops, label shelves and open fronts, then export STL and pre-arranged 3MF print plates.">
@@ -18169,9 +18169,10 @@ function initMap() {
     if (handle && !e.altKey && !carving && selected >= 0 && B()[selected]) {
       drawLanded();
       const b = B()[selected], st = stepOf(), gNow = grid();
-      /* A bin on an edge cell is a whole bin, so along the edge it is pulled a whole cell at
-         a time, as the arrow keys take it, where half a cell is a size it refuses. */
-      const eb = edgeCellOf(b), wholeX = !!(eb && eb.ey), wholeY = !!(eb && eb.ex);
+      /* A bin on an edge cell is a whole bin, so it is pulled a whole cell at a time on both
+         axes, as the arrow keys take it: half a cell is a size it refuses, along the edge
+         and across it (its far side stays on the edge cell). */
+      const eb = edgeCellOf(b), wholeX = !!eb, wholeY = !!eb;
       /* The anchor is the step at the far corner, which stays put. In half steps the
          grips resize in halves; in whole ones a half-size bin keeps its far edge where
          it is, and the near one follows the pointer in whole cells. The undo step is

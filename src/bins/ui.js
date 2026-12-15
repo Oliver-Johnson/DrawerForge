@@ -2840,9 +2840,10 @@ function initMap() {
     if (handle && !e.altKey && !carving && selected >= 0 && B()[selected]) {
       drawLanded();
       const b = B()[selected], st = stepOf(), gNow = grid();
-      /* A bin on an edge cell is a whole bin, so along the edge it is pulled a whole cell at
-         a time, as the arrow keys take it, where half a cell is a size it refuses. */
-      const eb = edgeCellOf(b), wholeX = !!(eb && eb.ey), wholeY = !!(eb && eb.ex);
+      /* A bin on an edge cell is a whole bin, so it is pulled a whole cell at a time on both
+         axes, as the arrow keys take it: half a cell is a size it refuses, along the edge
+         and across it (its far side stays on the edge cell). */
+      const eb = edgeCellOf(b), wholeX = !!eb, wholeY = !!eb;
       /* The anchor is the step at the far corner, which stays put. In half steps the
          grips resize in halves; in whole ones a half-size bin keeps its far edge where
          it is, and the near one follows the pointer in whole cells. The undo step is

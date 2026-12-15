@@ -531,6 +531,28 @@ test('bins: a click on the line between the last whole cell and a 21 mm edge cel
   const down = await page.locator('#fillmap .grip[data-handle="lf"]').boundingBox();
   await dragPts({ x: down.x + down.width / 2, y: down.y + down.height / 2 }, await pointIn(page, 8, 1, 0.5, 0.75));
   expect(await binsNow(page), 'its front grip pulled down the column').toEqual([[8, 1, 1, 4]]);
+  /* The same along an edge row: Shift and Left or Right take a whole cell, and the left grip
+     pulled along the row lands on the cell the pointer is in. */
+  await page.evaluate(() => { clearSel(); B().splice(0, B().length); drawMap(); refresh(); });
+  await dragPts(await pointIn(page, 3, 8, 0.2, 0.25), await pointIn(page, 3, 8, 0.9, 0.75));
+  expect(await binsNow(page)).toEqual([[3, 8, 1, 1]]);
+  await page.keyboard.press('Shift+ArrowRight');
+  expect(await binsNow(page), 'Shift and Right along the row').toEqual([[3, 8, 2, 1]]);
+  await page.keyboard.press('Shift+ArrowLeft');
+  expect(await binsNow(page), 'Shift and Left along the row').toEqual([[3, 8, 1, 1]]);
+  await page.waitForTimeout(500);
+  const lf = await page.locator('#fillmap .grip[data-handle="lf"]').boundingBox();
+  await dragPts({ x: lf.x + lf.width / 2, y: lf.y + lf.height / 2 }, await pointIn(page, 1, 8, 0.75, 0.5));
+  expect(await binsNow(page), 'its left grip pulled along the row').toEqual([[1, 8, 3, 1]]);
+  /* and a grip pulled across an edge bin, on half steps, lands in the cell of the pointer
+     and not a cell short of it, with the refusal showing */
+  await page.evaluate(() => { clearSel(); B().splice(0, B().length); drawMap(); refresh(); });
+  await dragPts(await pointIn(page, 8, 3, 0.2, 0.25), await pointIn(page, 8, 3, 0.9, 0.75));
+  expect(await binsNow(page)).toEqual([[8, 3, 1, 1]]);
+  await page.waitForTimeout(500);
+  const lb = await page.locator('#fillmap .grip[data-handle="lb"]').boundingBox();
+  await dragPts({ x: lb.x + lb.width / 2, y: lb.y + lb.height / 2 }, await pointIn(page, 6, 3, 0.75, 0.5));
+  expect(await binsNow(page), 'its left grip pulled across the column').toEqual([[6, 3, 3, 1]]);
   expect(errors).toEqual([]);
 });
 
