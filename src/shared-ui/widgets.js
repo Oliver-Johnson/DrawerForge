@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later
  * Drawerforge — https://drawerforge.co.uk — Copyright (C) 2026 Oliver Johnson
  * GNU AGPL v3 or later, with additional terms under section 7: see LICENSE and NOTICE.
- * Additional permission: the files this program generates — STL, 3MF, ZIP — are not
+ * Additional permission: the files this program generates — STL, 3MF, STEP, ZIP — are not
  * covered by this licence. The models you make with it are yours. */
 /* Widgets for the download dialog. Both tools have one, and they must look and read
    the same in both, so the pieces live here rather than being written twice. The
@@ -82,6 +82,9 @@ const DF = {
     const left = document.createElement('div');
     const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = o.name;
     const mt = document.createElement('span'); mt.className = 'meta'; mt.textContent = o.meta;
+    /* A STEP row's line is rewritten once its file has been written (stepShow), and it says
+       what the file came out as: a polite live region, so a screen reader says it too. */
+    if (/^step/.test((o.attrs || {})['data-ex'] || '')) { mt.setAttribute('role', 'status'); mt.setAttribute('aria-live', 'polite'); }
     left.appendChild(nm); left.appendChild(mt);
     const btn = document.createElement('button');
     btn.className = 'ghost'; btn.type = 'button'; btn.textContent = o.label || 'Download';
@@ -129,7 +132,7 @@ const DF = {
   stepMeta(polys) {
     const k = polys && DF.stepKnown.get(polys);
     const what = `${DF.STEP_WHAT} · STEP`;
-    if (!k) return `a solid to edit: ${what}`;
+    if (!k) return `for editing in CAD: ${what}`;
     if (!k.fused) return `${k.solids} overlapping bodies: combine them in your CAD · ${what}`;
     return `${k.solids === 1 ? 'one solid' : `${k.solids} separate solids`}: ${what}`;
   },
@@ -143,7 +146,7 @@ const DF = {
   // the ZIP row's line: what every file is, or how many parts came out in several bodies
   stepZipMeta(several, what) {
     return (several ? `${DF.plural(several, what)} in overlapping bodies, the README says which · `
-                    : `each a solid to edit: ${DF.STEP_WHAT} · `) + 'STEP in a ZIP';
+                    : `for editing in CAD: ${DF.STEP_WHAT} · `) + 'STEP in a ZIP';
   },
   /* The README beside the STEP files in a ZIP: what they are, and which parts came out
      as overlapping bodies or could not be written. */

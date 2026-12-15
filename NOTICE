@@ -32,7 +32,7 @@ ADDITIONAL PERMISSION — OUTPUT OF THE PROGRAM
 As an additional permission under section 7 of the GNU Affero General Public
 License version 3:
 
-The files this program generates — including but not limited to STL, 3MF and ZIP
+The files this program generates — including but not limited to STL, 3MF, STEP and ZIP
 files, and the geometry described in them — are NOT covered by this licence and
 are not works derived from it. You own the models you make with this program.
 You may use, share, modify and SELL them, and the objects printed from them, for

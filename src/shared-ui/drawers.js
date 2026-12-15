@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later
  * Drawerforge — https://drawerforge.co.uk — Copyright (C) 2026 Oliver Johnson
  * GNU AGPL v3 or later, with additional terms under section 7: see LICENSE and NOTICE.
- * Additional permission: the files this program generates — STL, 3MF, ZIP — are not
+ * Additional permission: the files this program generates — STL, 3MF, STEP, ZIP — are not
  * covered by this licence. The models you make with it are yours. */
 /* Saved drawers: several designs kept on this device, and a file to carry them.
  *

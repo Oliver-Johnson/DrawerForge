@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later
  * Drawerforge — https://drawerforge.co.uk — Copyright (C) 2026 Oliver Johnson
  * GNU AGPL v3 or later, with additional terms under section 7: see LICENSE and NOTICE.
- * Additional permission: the files this program generates — STL, 3MF, ZIP — are not
+ * Additional permission: the files this program generates — STL, 3MF, STEP, ZIP — are not
  * covered by this licence. The models you make with it are yours. */
 /* Drawerforge Bins UI. Core geometry and buildBin are in scope from the previous
    script tags (both end with a module.exports guard, so in the browser their
@@ -5572,7 +5572,9 @@ function renderExport() {
        says what is exact and what is faceted, and, once a file has been written, how
        many bodies it holds). The ZIP has the dividers and lids too. */
     exGroup('For CAD');
-    const several = ts.filter((t) => { const k = DF.stepKnown.get(geomFor(t.b).polys); return k && !k.fused; }).length;
+    // everything the ZIP holds: the bin types, their dividers and their lids
+    const several = ts.map((t) => geomFor(t.b).polys).concat(dividerParts().map((d) => d.polys), lidParts().map((d) => L_LID(d.b).polys))
+      .filter((p) => { const k = DF.stepKnown.get(p); return k && !k.fused; }).length;
     const zipBtn = exRow('Every part, for CAD', DF.stepZipMeta(several, 'part'),
           'Download', () => downloadStepZip(zipBtn),
           { 'data-ex': 'stepzip', 'aria-label': 'Download every part for CAD (STEP files in a ZIP)' });

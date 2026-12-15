@@ -2,15 +2,15 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later
      Drawerforge — https://drawerforge.co.uk — Copyright (C) 2026 Oliver Johnson
      GNU AGPL v3 or later, with additional terms under section 7: see LICENSE and NOTICE.
-     Additional permission: the files this program generates — STL, 3MF, ZIP — are not
+     Additional permission: the files this program generates — STL, 3MF, STEP, ZIP — are not
      covered by this licence. The models you make with it are yours. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-/iZNvQ2B9CNPeeW09W8vlnoRzWSen9WJooDToJ317Cs=' 'sha256-dpLvVINDExenInJV8fqPRu4v7q6SH8oYhKxuJGrWCG8=' 'sha256-WAYw7xegco0UctRxzToG3JTYDBqHadtmimndD2lokZA=' 'sha256-uhAZKxM5pwgFUV8axriG0Z5kBzL87PPZvyS8d+EtiNM=' 'sha256-R3ZqJ10c87rvRz5Scq24ZAejv3ItUUfJ+k3HqUC1iEo=' 'sha256-Vvs3dIipmB1Ngo/THuReJzVBFimaAgl6OStqM+8gcwQ=' 'sha256-N/obQ3h8PmTvQZtnsQGLhhDrsVjS/aolUAtAnW3HtbE=' 'sha256-ovUUh/m38wcP5prvm4QeDTfixsr9r+VfOWnRK7mUeJc='; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-/iZNvQ2B9CNPeeW09W8vlnoRzWSen9WJooDToJ317Cs=' 'sha256-4lp/lVbTQdkmslzWaUr1T4TMqid14UQiGIPuzMsamV4=' 'sha256-uPIDY1ZtyVmyPFnlLthMfmjR43w6pgX2trzIzWLQyPs=' 'sha256-s49AKAXX942F6YAar0q5NX30olnGu+65H0Y+PBPmljw=' 'sha256-zD0W9QEdq/TXfiMjRALLuOl9xLcVvmmF1pO+6ETx5fc=' 'sha256-1bCRyHaHMCbFia3omDUuSu7E0pr3YRlbeyeapxQzymo=' 'sha256-ykmH1klY55u7Efdk+yFnSk0xfIkuQY4wUY7hEc+HSmE=' 'sha256-VOPH9D1mET/YEkfubkBlFkPS2blaUZKG/doTF8laQXA='; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gridfinity Baseplate Generator for Any Drawer — Drawerforge</title>
-<meta name="description" content="Free Gridfinity baseplate generator. Enter your drawer's internal size and it works out the grid, splits the plate to fit your printer bed, adds printable joints and exports STL and 3MF. Runs entirely in your browser.">
+<meta name="description" content="Free Gridfinity baseplate generator. Enter your drawer's internal size and it works out the grid, splits the plate to fit your printer bed, adds printable joints and exports STL, 3MF and STEP. Runs entirely in your browser.">
 <link rel="canonical" href="https://drawerforge.co.uk/">
 <link rel="alternate" hreflang="en" href="https://drawerforge.co.uk/">
 <link rel="alternate" hreflang="x-default" href="https://drawerforge.co.uk/">
@@ -38,8 +38,8 @@
 "url":"https://drawerforge.co.uk/","applicationCategory":"DesignApplication",
 "operatingSystem":"Any browser","browserRequirements":"Requires WebGL",
 "offers":{"@type":"Offer","price":"0","priceCurrency":"GBP"},
-"description":"Free browser-based Gridfinity baseplate and bin generator that sizes a grid to your drawer, splits it to fit your printer bed and exports STL and 3MF.",
-"featureList":["Gridfinity baseplate generator","Splits plates to fit a print bed","Six printable connector types","Gridfinity bin designer","Whole-drawer bin layout","Multi-layer stacking","STL and 3MF export"],
+"description":"Free browser-based Gridfinity baseplate and bin generator that sizes a grid to your drawer, splits it to fit your printer bed and exports STL, 3MF and STEP.",
+"featureList":["Gridfinity baseplate generator","Splits plates to fit a print bed","Six printable connector types","Gridfinity bin designer","Whole-drawer bin layout","Multi-layer stacking","STL, 3MF and STEP export"],
 "isAccessibleForFree":true}
 </script>
 <!-- Whether this browser has been here before, decided before anything is drawn. A first
@@ -66,7 +66,7 @@ if (window.matchMedia && matchMedia('(max-width: 980px)').matches)
 /* SPDX-License-Identifier: AGPL-3.0-or-later
  * Drawerforge — https://drawerforge.co.uk — Copyright (C) 2026 Oliver Johnson
  * GNU AGPL v3 or later, with additional terms under section 7: see LICENSE and NOTICE.
- * Additional permission: the files this program generates — STL, 3MF, ZIP — are not
+ * Additional permission: the files this program generates — STL, 3MF, STEP, ZIP — are not
  * covered by this licence. The models you make with it are yours. */
 :root{
   /* The page is dark and says so. Without this the browser still believes it is
@@ -1505,7 +1505,7 @@ body.binfocus.focuscarve .stagetop{grid-template-columns:auto minmax(340px,1fr)}
 /* SPDX-License-Identifier: AGPL-3.0-or-later
  * Drawerforge — https://drawerforge.co.uk — Copyright (C) 2026 Oliver Johnson
  * GNU AGPL v3 or later, with additional terms under section 7: see LICENSE and NOTICE.
- * Additional permission: the files this program generates — STL, 3MF, ZIP — are not
+ * Additional permission: the files this program generates — STL, 3MF, STEP, ZIP — are not
  * covered by this licence. The models you make with it are yours. */
 /* Drawerforge — Gridfinity geometry core.
    Self-contained CSG (BSP) + gridfinity builders + binary STL writer.
@@ -8421,7 +8421,7 @@ if (typeof module !== 'undefined') {
 <script>/* SPDX-License-Identifier: AGPL-3.0-or-later
  * Drawerforge — https://drawerforge.co.uk — Copyright (C) 2026 Oliver Johnson
  * GNU AGPL v3 or later, with additional terms under section 7: see LICENSE and NOTICE.
- * Additional permission: the files this program generates — STL, 3MF, ZIP — are not
+ * Additional permission: the files this program generates — STL, 3MF, STEP, ZIP — are not
  * covered by this licence. The models you make with it are yours. */
 /* Widgets for the download dialog. Both tools have one, and they must look and read
    the same in both, so the pieces live here rather than being written twice. The
@@ -8502,6 +8502,9 @@ const DF = {
     const left = document.createElement('div');
     const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = o.name;
     const mt = document.createElement('span'); mt.className = 'meta'; mt.textContent = o.meta;
+    /* A STEP row's line is rewritten once its file has been written (stepShow), and it says
+       what the file came out as: a polite live region, so a screen reader says it too. */
+    if (/^step/.test((o.attrs || {})['data-ex'] || '')) { mt.setAttribute('role', 'status'); mt.setAttribute('aria-live', 'polite'); }
     left.appendChild(nm); left.appendChild(mt);
     const btn = document.createElement('button');
     btn.className = 'ghost'; btn.type = 'button'; btn.textContent = o.label || 'Download';
@@ -8549,7 +8552,7 @@ const DF = {
   stepMeta(polys) {
     const k = polys && DF.stepKnown.get(polys);
     const what = `${DF.STEP_WHAT} · STEP`;
-    if (!k) return `a solid to edit: ${what}`;
+    if (!k) return `for editing in CAD: ${what}`;
     if (!k.fused) return `${k.solids} overlapping bodies: combine them in your CAD · ${what}`;
     return `${k.solids === 1 ? 'one solid' : `${k.solids} separate solids`}: ${what}`;
   },
@@ -8563,7 +8566,7 @@ const DF = {
   // the ZIP row's line: what every file is, or how many parts came out in several bodies
   stepZipMeta(several, what) {
     return (several ? `${DF.plural(several, what)} in overlapping bodies, the README says which · `
-                    : `each a solid to edit: ${DF.STEP_WHAT} · `) + 'STEP in a ZIP';
+                    : `for editing in CAD: ${DF.STEP_WHAT} · `) + 'STEP in a ZIP';
   },
   /* The README beside the STEP files in a ZIP: what they are, and which parts came out
      as overlapping bodies or could not be written. */
@@ -8706,7 +8709,7 @@ const DF = {
 <script>/* SPDX-License-Identifier: AGPL-3.0-or-later
  * Drawerforge — https://drawerforge.co.uk — Copyright (C) 2026 Oliver Johnson
  * GNU AGPL v3 or later, with additional terms under section 7: see LICENSE and NOTICE.
- * Additional permission: the files this program generates — STL, 3MF, ZIP — are not
+ * Additional permission: the files this program generates — STL, 3MF, STEP, ZIP — are not
  * covered by this licence. The models you make with it are yours. */
 /* The two things panels 01 and 02 do the same way in both tools: the unit the drawer is
  * measured in, and the printer list. Here rather than in each ui.js because they have to
@@ -8847,7 +8850,7 @@ const FIELDS = (() => {
 <script>/* SPDX-License-Identifier: AGPL-3.0-or-later
  * Drawerforge — https://drawerforge.co.uk — Copyright (C) 2026 Oliver Johnson
  * GNU AGPL v3 or later, with additional terms under section 7: see LICENSE and NOTICE.
- * Additional permission: the files this program generates — STL, 3MF, ZIP — are not
+ * Additional permission: the files this program generates — STL, 3MF, STEP, ZIP — are not
  * covered by this licence. The models you make with it are yours. */
 /* What a job costs and roughly how long it prints: the two questions after "how much
  * filament", and the two the tools did not answer. Both tools quote grams per part, per
@@ -9106,7 +9109,7 @@ const ESTIMATE = (() => {
 <script>/* SPDX-License-Identifier: AGPL-3.0-or-later
  * Drawerforge — https://drawerforge.co.uk — Copyright (C) 2026 Oliver Johnson
  * GNU AGPL v3 or later, with additional terms under section 7: see LICENSE and NOTICE.
- * Additional permission: the files this program generates — STL, 3MF, ZIP — are not
+ * Additional permission: the files this program generates — STL, 3MF, STEP, ZIP — are not
  * covered by this licence. The models you make with it are yours. */
 /* Saved drawers: several designs kept on this device, and a file to carry them.
  *
@@ -10558,7 +10561,7 @@ if (typeof module !== 'undefined') module.exports = DRAWERS;
 /* SPDX-License-Identifier: AGPL-3.0-or-later
  * Drawerforge — https://drawerforge.co.uk — Copyright (C) 2026 Oliver Johnson
  * GNU AGPL v3 or later, with additional terms under section 7: see LICENSE and NOTICE.
- * Additional permission: the files this program generates — STL, 3MF, ZIP — are not
+ * Additional permission: the files this program generates — STL, 3MF, STEP, ZIP — are not
  * covered by this licence. The models you make with it are yours. */
 'use strict';
 /* Drawerforge UI. Core geometry functions are in scope from the previous script tag. */
@@ -14021,7 +14024,7 @@ drawers.attach(arrivedWith);              // is that a saved drawer this browser
 <script>/* SPDX-License-Identifier: AGPL-3.0-or-later
  * Drawerforge — https://drawerforge.co.uk — Copyright (C) 2026 Oliver Johnson
  * GNU AGPL v3 or later, with additional terms under section 7: see LICENSE and NOTICE.
- * Additional permission: the files this program generates — STL, 3MF, ZIP — are not
+ * Additional permission: the files this program generates — STL, 3MF, STEP, ZIP — are not
  * covered by this licence. The models you make with it are yours. */
 /* Shared page furniture — runs on every page, tools and prose alike. */
 (function () {

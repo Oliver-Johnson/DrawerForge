@@ -51,6 +51,10 @@ for (const tool of [
       const row = rows.first().locator('xpath=..');
       await expect(row.locator('.meta')).toContainText('flat faces whole, curves as facets');
       await expect(rows.first()).toHaveAttribute('aria-label', /for CAD \(STEP\)$/);
+      // nothing is promised before the file is written, and a change to the line is announced
+      await expect(row.locator('.meta')).not.toContainText('a solid to edit');
+      await expect(row.locator('.meta')).toHaveAttribute('aria-live', 'polite');
+      await expect(zipBtn.locator('xpath=..').locator('.meta')).toHaveAttribute('aria-live', 'polite');
 
       await rows.first().evaluate((b) => { b.dataset.pressed = '1'; });
       const [one] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), rows.first().click()]);

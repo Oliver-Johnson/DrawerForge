@@ -5,7 +5,7 @@
 Drawerforge is a pair of free, open, browser-based tools for [Gridfinity](https://gridfinity.xyz/).
 Measure your drawer once, and it works out the grid, splits the baseplate to fit your print
 bed, joins the pieces with printable connectors, then lays out the bins that go inside —
-exporting STL and 3MF, including pre-arranged print plates that open straight in your slicer.
+exporting STL, 3MF and STEP, including pre-arranged print plates that open straight in your slicer.
 
 Everything runs in your browser. Nothing is uploaded, there's no account, and there's no tracking.
 
@@ -191,7 +191,7 @@ If the tool saved you some time, there's a tip jar at **[ko-fi.com/oliver_johnso
 self-host it, build on it. If you distribute it or run a modified version as a public
 service, you have to offer that version's source under the same terms.
 
-**The models you make with it are yours.** Everything the tool generates — STL, 3MF, the
+**The models you make with it are yours.** Everything the tool generates — STL, 3MF, STEP, the
 ZIP, and the geometry in them — is explicitly excluded from the licence. Sell the files,
 sell the prints, sell them on Etsy at a markup. No attribution, no obligation, no share of
 anything. That exception is written into [NOTICE](NOTICE) rather than left to be argued

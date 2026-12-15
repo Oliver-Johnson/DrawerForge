@@ -52,6 +52,11 @@ function parse(text, what) {
   for (const [id, body] of ent)
     for (const r of body.replace(/'(?:[^']|'')*'/g, "''").match(/#\d+/g) || [])
       check(ent.has(+r.slice(1)), `${what}: #${id} refers to #${r.slice(1)}, which is not defined`);
+  // units: millimetres, named once and listed by the context; and the 1e-5 mm uncertainty
+  const mmId = [...ent].filter(([, b]) => b === '(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))').map(([i]) => i);
+  check(mmId.length === 1, `${what}: not exactly one millimetre unit (SI_UNIT(.MILLI.,.METRE.))`);
+  check(mmId.length === 1 && new RegExp(`GLOBAL_UNIT_ASSIGNED_CONTEXT\\(\\(#${mmId[0]},`).test(text), `${what}: the unit context does not list the millimetre`);
+  check(mmId.length === 1 && text.includes(`LENGTH_MEASURE(1.E-05),#${mmId[0]},`), `${what}: the uncertainty is not LENGTH_MEASURE(1.E-05) in millimetres`);
   return ent;
 }
 const refs = (s) => (s.match(/#\d+/g) || []).map((r) => +r.slice(1));
@@ -221,6 +226,8 @@ const PARTS = [
   { name: 'plate 2x2 magnets', make: plate(Object.assign({ drawerW: 84, drawerD: 84, magnets: true }, ONE)), one: true },
   { name: 'plate dovetail piece', make: plate({ drawerW: 300, drawerD: 300, bedW: 180, bedD: 180 }), one: true },
   { name: 'plate half cells', make: plate({ drawerW: 107, drawerD: 108, marginMode: 'half', strips: [1, 1] }), one: true },
+  // a pinch point (4 AA holes at 8 segments): two fans meet at a point, and stepFans gives each its own
+  { name: 'bin 1x1x4 AA holes, 8 segments (fans)', make: bin({ u: 1, v: 1, hUnits: 4, insert: 1, arcSegs: 8, holes: 4 }), one: true },
   { name: 'plate bosses that abut', make: plate(Object.assign({ drawerW: 84, drawerD: 84, magnets: true, baseMode: 'bosses' }, ONE)), one: true },
 ];
 
@@ -268,6 +275,10 @@ for (const p of PARTS) {
   const us = solidsOf(parse(u.text, 'two boxes'), 'two boxes');
   check(u.fused && us.length === 1 && us[0].faces === 6 && Math.abs(us[0].volume - 1500) < 1e-6,
         `two overlapping boxes: ${us.length} solids, ${us[0] && us[0].faces} faces, ${us[0] && us[0].volume} mm3`);
+  // straightened: the points on the long edges where the second box began are gone
+  const cnt = (t, n) => (t.match(new RegExp(`=${n}\\(`, 'g')) || []).length;
+  check(cnt(u.text, 'VERTEX_POINT') === 8 && cnt(u.text, 'EDGE_CURVE') === 12,
+        `two overlapping boxes: ${cnt(u.text, 'VERTEX_POINT')} vertices, ${cnt(u.text, 'EDGE_CURVE')} edges, not 8 and 12`);
   // apart, two solids
   const a = G.stepFile('apart', box(0, 10).concat(box(20, 30)));
   check(a.solids === 2 && a.fused, 'two boxes apart are not two solids');
