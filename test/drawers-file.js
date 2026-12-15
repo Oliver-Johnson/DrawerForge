@@ -47,6 +47,16 @@ console.log('round trip');
       ] }, { bins: [{ x: 0, y: 0, u: 2, v: 1, hUnits: 2, wall: 1.2, floorT: 1.2, divX: 0, divY: 0 }] }])],
       ['bs', packLayers([{ bins: [{ x: 0, y: 0, u: 2.5, v: 0.5, hUnits: 4, wall: 1.2, floorT: 1.2,
         divX: 0, divY: 0 }] }])], ['v', '2']]) },
+    /* Bins on the light base carry a 27th field (#21), with the lip's 26th before it, on or
+       off, and a loose bin can be one too. */
+    { name: 'Light', hash: D.encodePairs([['w', '306'], ['d', '380'],
+      ['bl', packLayers([{ bins: [
+        { x: 0, y: 0, u: 2, v: 1, hUnits: 3, wall: 1.2, floorT: 1.2, divX: 0, divY: 0, lightBase: true },
+        { x: 2, y: 0, u: 1, v: 1, hUnits: 3, wall: 1.2, floorT: 1.2, divX: 0, divY: 0, lightBase: true, lip: false },
+        { x: 3, y: 0, u: 1, v: 1, hUnits: 3, wall: 1.2, floorT: 1.2, divX: 0, divY: 0 },
+      ] }])],
+      ['bs', packLayers([{ bins: [{ x: 0, y: 0, u: 1.5, v: 1, hUnits: 4, wall: 1.2, floorT: 1.2,
+        divX: 0, divY: 0, lightBase: true }] }])], ['v', '2']]) },
   ];
   const text = D.designFile(designs, new Date('2026-01-02T03:04:05Z'));
   const back = D.readDesignFile(text).drawers;
@@ -64,6 +74,11 @@ console.log('round trip');
   check('half-size bins come back at their half sizes and places',
     sizes(half.get('bl')) === '[[[0.5,0,1.5,1],[2,0.5,0.5,2.5]],[[0,0,2,1]]]' &&
     sizes(half.get('bs')) === '[[[0,0,2.5,0.5]]]', sizes(half.get('bl')) + ' ' + sizes(half.get('bs')));
+  const light = new URLSearchParams(back[4].hash);
+  const bases = (ls) => JSON.stringify(unpackLayers(ls).map((L) => L.bins.map((b) => [!!b.lightBase, b.lip])));
+  check('light bins come back light, each keeping its own lip',
+    bases(light.get('bl')) === '[[[true,true],[true,false],[false,true]]]' &&
+    bases(light.get('bs')) === '[[[true,true]]]', bases(light.get('bl')) + ' ' + bases(light.get('bs')));
   const parsed = JSON.parse(text);
   check('settings are readable in the file, not a link string',
     parsed.drawers[1].design.bnotes === notes && parsed.drawers[0].design.rc === '2,5');

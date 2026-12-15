@@ -201,6 +201,8 @@ const binCfg = (b) => ({ u: b.u, v: b.v, hUnits: b.hUnits, wall: b.wall,
                          holeClr: state.holeClr,
                          // a dip in the top of each wall ticked, one per compartment
                          fingerSlots: b.fingerSlots,
+                         // the light base: every foot a hollow cup, where nothing keeps it solid
+                         lightBase: !!b.lightBase,
                          arcSegs: state.arcSegs });
 /* The dividers a bin is built with: removable ones no more than leave every slot room
    for its plate at the page's plate and clearance and keep the end ones out of the rounded
@@ -323,6 +325,25 @@ const lipUp = (b) => (hasLip(b) ? LIP_H : 0);
    a bin with its lip turned off by its own box, whose top is its walls, so the 3.95 mm is
    not asked of a drawer that does not need it. */
 const topLip = (b) => (lipOff(b) ? 0 : LIP_H);
+/* The light base (lightCup in bin.js): what keeps a bin asking for it on the solid one,
+   as lightWhy settles it, '' where nothing does or it is not asked for; and whether the
+   bin is built on it. The key, the name, the rows, the README, the weight and Checks all
+   go by what is built, so a bin asking for it and kept solid is the solid part. */
+const lightWhyOf = (b) => (b && b.lightBase ? lightWhy(binCfg(b)) : '');
+const lightBuilt = (b) => !!(b && b.lightBase) && !lightWhyOf(b);
+/* Why, in words, for the hint under the menu and for Checks, which says it once for all
+   the bins it fits: what keeps it solid, each a thing the bin asked for, so it says what
+   to change. */
+const LIGHT_SAY = {
+  solid: 'a solid block has no inside for the feet to open into',
+  carved: 'a carved shape is built cell by cell, and the light base is made for rectangles',
+  feet: 'magnet and screw holes need the feet solid round them',
+  insert: 'holes across the floor stand on a flat floor',
+  dividers: 'fixed dividers stand on a flat floor, and would leave gaps under them into the hollow feet',
+  rails: 'removable dividers\u2019 rails and plates stand on a flat floor',
+  scoop: 'a scoop would have to bridge a hollow foot',
+  wall: 'walls this thick leave no room for a hollow foot under them',
+};
 /* Whether "every cell" puts more holes in this bin than "corners" does: not on a 1x1,
    whose four sites are all corners. Where it does not, the two are one part. */
 const everyMatters = (b) => !!b.holesEvery && (b.magnets || b.screws) &&
@@ -648,6 +669,10 @@ const typeKey = (b) => `${b.u}x${b.v}x${b.hUnits}` +
   /* The walls with finger slots, as built: one asked for slots it does not get is the
      plain part, and keyed as one, so its key is the one it always had. */
   (fingersBuilt(b) ? `-slot-${fingersBuilt(b)}` : '') +
+  /* A bin on the light base is a different part from the same bin on the solid one. Added
+     only for one built on it: a bin asking and kept solid is the solid part, and every
+     key from before is the key it was. */
+  (lightBuilt(b) ? '-light' : '') +
   /* A bin with its lip turned off is a different part from one with it, the same size
      in every other way: one STL for both would print the wrong one. Added only for the
      one that has none, so every key from before is the key it was. */
@@ -1259,6 +1284,7 @@ function startScratch() {
               magnets: state.magnets, screws: state.screws, holesEvery: state.holesEvery,
               insert: state.insert, insertDepth: state.insertDepth,
               fingerSlots: Object.assign({}, state.fingerSlots), lip: state.lip !== false,
+              ...(state.lightBase ? { lightBase: true } : {}),
               edges: Object.assign({}, state.edges) };
   sUndoStack.length = 0; sRedoStack.length = 0;
   focused = true; carving = false;
@@ -1451,6 +1477,7 @@ function readControls() {
     fingerSlots: { f: $('fingerF').checked, b: $('fingerB').checked,
                    l: $('fingerL').checked, r: $('fingerR').checked },
     lip: $('lip').checked,
+    lightBase: $('base').value === 'light',
   };
   /* Deliberately not part of `t`. Whether a bin has been printed is a fact about the
      world, not a design setting, and `t` is the settings object — bulk-assigned to the
@@ -1623,6 +1650,22 @@ function readControls() {
   const lipWhy = t.solid || !t.lip ? '' : !lipOk ? 'a lowered wall takes it away' : slotted ? 'a finger slot takes it away' : '';
   $('lipGone').textContent = lipWhy ? `This bin has no stacking lip as it is: ${lipWhy}.` : '';
   $('lipGone').style.display = lipWhy ? '' : 'none';
+  /* The base, which is no choice for a solid block. Set to light, the hint says what that
+     is and what it saves on the bin the panel shows, weighed as the estimate weighs it;
+     on a bin something keeps solid (lightWhy), what keeps it, instead of the saving. */
+  $('baseRow').style.display = t.solid ? 'none' : '';
+  const lightFor = target || Object.assign({}, state, t);
+  const lightNo = !t.solid && t.lightBase ? lightWhyOf(lightFor) : '';
+  $('baseHint').style.display = !t.solid && t.lightBase && !lightNo ? '' : 'none';
+  $('baseOff').textContent = lightNo ? `This bin keeps the solid base, because ${LIGHT_SAY[lightNo]}.` : '';
+  $('baseOff').style.display = lightNo ? '' : 'none';
+  if (!t.solid && t.lightBase && !lightNo) {
+    const light = gramsOf(volumeMm3(lightFor).filament);
+    const solid = gramsOf(volumeMm3(Object.assign({}, lightFor, { lightBase: false })).filament);
+    $('baseSaves').textContent = `${target ? (sel.length > 1 && !scratch ? 'The first of these bins' : 'This bin')
+      : `A new ${lightFor.u} by ${lightFor.v} bin`} weighs about ${light.toFixed(1)} g, ` +
+      `${Math.max(0, solid - light).toFixed(1)} g less than on the solid base.`;
+  } else $('baseSaves').textContent = '';
   /* The feet. "Where" and the count only mean something once there are holes, and each
      hint says what its holes are for, so each shows with its box.
      A half-size bin has no holes yet (feetHolesOff), so its boxes go grey with the
@@ -1777,6 +1820,7 @@ function writeControls(src) {
   for (const [k, id] of [['f', 'fingerF'], ['b', 'fingerB'], ['l', 'fingerL'], ['r', 'fingerR']])
     $(id).checked = !!(src.fingerSlots && src.fingerSlots[k]);
   $('lip').checked = src.lip !== false;
+  $('base').value = src.lightBase ? 'light' : 'solid';
 }
 
 /* ---------- layers -------------------------------------------------------- */
@@ -2625,6 +2669,7 @@ const binFromState = (x, y, u, v) => ({ x, y, u, v, hUnits: state.hUnits, wall: 
   magnets: state.magnets, screws: state.screws, holesEvery: state.holesEvery,
   insert: state.insert, insertDepth: state.insertDepth,
   fingerSlots: Object.assign({}, state.fingerSlots), lip: state.lip !== false,
+              ...(state.lightBase ? { lightBase: true } : {}),
   edges: Object.assign({}, state.edges) });
 function initMap() {
   const svg = $('fillmap');
@@ -2884,6 +2929,7 @@ $('fillRest').addEventListener('click', () => {
                  magnets: state.magnets, screws: state.screws, holesEvery: state.holesEvery,
                  insert: state.insert, insertDepth: state.insertDepth,
                  fingerSlots: Object.assign({}, state.fingerSlots), lip: state.lip !== false,
+              ...(state.lightBase ? { lightBase: true } : {}),
                  edges: Object.assign({}, state.edges) });
       for (const [px, py] of slotsOf(probe)) taken[py][px] = B().length - 1;
       return;
@@ -2994,7 +3040,7 @@ $('applyAll').addEventListener('click', () => {
     solid: s.solid, scoop: s.scoop, label: s.label,
     labelMode: s.labelMode, magnets: !!s.magnets, screws: !!s.screws, holesEvery: !!s.holesEvery,
     insert: +s.insert || 0, insertDepth: +s.insertDepth || 0,
-    fingerSlots: Object.assign({}, s.fingerSlots), lip: s.lip !== false,
+    fingerSlots: Object.assign({}, s.fingerSlots), lip: s.lip !== false, lightBase: !!s.lightBase,
     edges: Object.assign({}, s.edges) });
   drawMap(); refresh();
 });
@@ -3051,6 +3097,7 @@ function settingsChange(b, t, nu, nv) {
   if (FINGER_SIDES.some((k) => !!(t.fingerSlots && t.fingerSlots[k]) !== !!(b.fingerSlots && b.fingerSlots[k])))
     return 'fingerSlots';
   if ((t.lip !== false) !== (b.lip !== false)) return 'lip';
+  if (!!t.lightBase !== !!b.lightBase) return 'lightBase';
   return EDGES.some((k) => !sameNum(edgeAt(t, k), edgeAt(b, k))) ? 'edges' : '';
 }
 function noteSettingsEdit(bins, t, nu, nv) {
@@ -3376,6 +3423,14 @@ function binIssues(b, k, claims) {
   /* A note, because the bin prints fine: the floor field goes on saying what was typed,
      and the floor that gets built is thicker, which is worth knowing before measuring
      what fits inside. */
+  /* Set to the light base and kept on the solid one (lightWhy): a note, since it prints as
+     the bin it says, and once for all the bins kept solid for one reason. */
+  const lightNo = lightWhyOf(b);
+  if (lightNo)
+    out.push({ note: true, group: `light:${lightNo}`,
+      t: `keeps the solid base though it is set to Light, because ${LIGHT_SAY[lightNo]}`,
+      many: (n, names) => `${n} bins keep the solid base though they are set to Light, because ` +
+        `${LIGHT_SAY[lightNo]}: ${names}` });
   if (b.screws && !b.solid && builtFloorT(b) > b.floorT)
     out.push({ note: true, t: `has screw holes, so its floor is built ${builtFloorT(b)} mm thick rather than ` +
       `${b.floorT} mm, to keep a skin over the end of each hole` });
@@ -3932,6 +3987,7 @@ function drawWarnings() {
 const typeLabel = (t) => `${t.b.u}×${t.b.v}×${t.b.hUnits}` +
   (t.b.solid ? ' solid' : '') + (insertText(t.b) ? `, ${insertText(t.b)}` : '') +
   (fingerText(t.b) ? `, ${fingerText(t.b)}` : '') + (lipOff(t.b) ? ', no stacking lip' : '') +
+  (lightBuilt(t.b) ? ', light base' : '') +
   (holesText(t.b) ? `, ${holesText(t.b)} each` : '') +
   (t.qty > 1 ? ` × ${t.qty}` : '') +
   (t.notes && t.notes.length ? ` — ${t.notes.join(', ')}` : '');
@@ -4206,6 +4262,7 @@ function refresh() {
       `${insertText(t.b) ? ` · ${asText(insertText(t.b))}` : ''}` +
       `${fingerText(t.b) ? ` · ${asText(fingerText(t.b))}` : ''}` +
       `${lipOff(t.b) ? ' · no stacking lip' : ''}` +
+      `${lightBuilt(t.b) ? ' · light base' : ''}` +
       `${holesText(t.b) ? ` · ${asText(holesText(t.b))}` : ''}` +
       /* what it is for, beside what it is — the row is how you tell four identical
          shapes apart when they come off the plate */
@@ -4949,10 +5006,13 @@ const fingerTag = (b) => (fingersBuilt(b) ? `-slot-${fingersBuilt(b)}` : '');
    not the bin of that size with a lip, and is not named as one. Its place in the name is
    after the dividers, so the shape reads first. A bin with its lip is named as it was. */
 const lipTag = (b) => (lipOff(b) ? '-nolip' : '');
+/* A bin on the light base says so after that, "bin-2x1x3-light-qty2.stl": the same size on
+   the solid base is another part. One kept solid (lightWhy) is named as the solid bin. */
+const lightTag = (b) => (lightBuilt(b) ? '-light' : '');
 function typeName(t) {
   const d = builtDivs(t.b);
   return `bin-${t.b.u}x${t.b.v}x${t.b.hUnits}${t.b.solid ? '-solid' : ''}` +
-         `${d.divX || d.divY ? `-${d.divX}x${d.divY}div` : ''}${lipTag(t.b)}${insertTag(t.b)}` +
+         `${d.divX || d.divY ? `-${d.divX}x${d.divY}div` : ''}${lipTag(t.b)}${lightTag(t.b)}${insertTag(t.b)}` +
          `${fingerTag(t.b)}${holeTag(t.b)}${noteTag(t.b)}-qty${t.qty}`;
 }
 /* typeName leaves out the walls and floor, lowered walls, a carved shape, the scoop and
@@ -5072,6 +5132,7 @@ function layoutReadme() {
       (raised.fit.cut ? ', cut short to fit' : '') + '.');
     if (fingerText(b)) L.push(`Finger slots: ${fingerText(b)}`);
     if (lipOff(b)) L.push('Stacking lip: none, a plain top edge at full height. Nothing stacks on this bin.');
+    if (lightBuilt(b)) L.push('Base: light. Each foot is a hollow cup that opens into the bin, so the floor dips into a pocket over every cell; the outside of the feet is the standard one.');
     if (b.lid && lidFits(b)) L.push('Lid: yes — prints upside down, no supports.');
     L.push(...holesReadme([{ b, qty: 1 }]));
     const job = jobEstimate();
@@ -5109,6 +5170,7 @@ function layoutReadme() {
       `${insertText(t.b) ? `  ${insertText(t.b)}` : ''}` +
       `${fingerText(t.b) ? `  ${fingerText(t.b)}` : ''}` +
       `${lipOff(t.b) ? '  no stacking lip' : ''}` +
+      `${lightBuilt(t.b) ? '  light base' : ''}` +
       // a part of its own, with its note in letters on the shelf
       `${printedNote(t.b) ? '  note raised on the shelf' : ''}` +
       // the README is read beside a pile of printed parts, which is exactly when
@@ -6128,7 +6190,7 @@ for (const id of ['drawerW', 'drawerD', 'drawerH', 'plateH', 'infill', 'bedW', '
                   'edgeF', 'edgeB', 'edgeL', 'edgeR', 'scoop', 'label', 'note',
                   'divRemovable', 'divT', 'divClr',
                   'lid', 'lidF', 'lidB', 'lidL', 'lidR',
-                  'fingerF', 'fingerB', 'fingerL', 'fingerR', 'lip',
+                  'fingerF', 'fingerB', 'fingerL', 'fingerR', 'lip', 'base',
                   'magnets', 'screws', 'holesWhere', 'magnetD', 'magnetH',
                   'insert', 'insertDepth', 'holeClr'])
   $(id).addEventListener('input', schedule);
@@ -6136,7 +6198,7 @@ for (const id of ['drawerW', 'drawerD', 'drawerH', 'plateH', 'infill', 'bedW', '
    back to the one in use, and leaving fires change, not input. */
 for (const id of ['edgeF', 'edgeB', 'edgeL', 'edgeR', 'divRemovable',
                   'lid', 'lidF', 'lidB', 'lidL', 'lidR',
-                  'fingerF', 'fingerB', 'fingerL', 'fingerR', 'lip',
+                  'fingerF', 'fingerB', 'fingerL', 'fingerR', 'lip', 'base',
                   'magnets', 'screws', 'holesWhere', 'magnetD', 'magnetH',
                   'insert', 'insertDepth', 'holeClr', ...BIN_FIELDS])
   $(id).addEventListener('change', schedule);

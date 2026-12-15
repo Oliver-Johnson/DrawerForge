@@ -383,6 +383,17 @@ try {
     </div>
     <div class="hint" id="lipHint">Untick for a plain top edge at full height: easier to reach into, but nothing can stack on this bin, and it takes no lid. <button type="button" class="more" aria-expanded="false">more</button><span class="moretext" hidden>The base is the same either way, so the bin still sits in the grid and in any baseplate. Only the inward-leaning rim on top is left off. It is what a lid and a bin stacked on top grip, so use it on bins that stay on the bottom layer with nothing above.</span></div>
     <div class="hint" id="lipGone" style="display:none"></div>
+    <!-- The base, per bin like the stacking lip: solid, as every bin always was, or light,
+         every foot printed as a hollow cup that opens into the bin. The hint says what it
+         is and what this bin saves; what keeps a bin asking for it on the solid base is
+         said under the menu and in Checks, written by the page as text. -->
+    <div class="row" id="baseRow">
+      <label class="f"><b>Base</b><select id="base" aria-describedby="baseHint baseOff">
+        <option value="solid">Solid</option>
+        <option value="light">Light — hollow feet</option></select></label>
+    </div>
+    <div class="hint" id="baseHint" style="display:none">Each foot prints as a hollow cup about 1 mm thick that opens into the bin, so the floor dips into a pocket over every cell. <span id="baseSaves"></span> <button type="button" class="more" aria-expanded="false">more</button><span class="moretext" hidden>The outside of every foot is the same as on the solid base, so the bin seats in any baseplate and stacks as before. The floor is no longer flat: small parts settle into the pockets. Dividers, a scoop, holes across the floor and magnet or screw holes all need the solid base, so a bin with any of them keeps it and Checks says so.</span></div>
+    <div class="hint" id="baseOff" style="display:none"></div>
     <!-- Holes in the feet, for bins that have to stay put on a magnet or screw baseplate.
          Per bin, like the scoop. The magnet's size is page-wide, like the divider
          plate's: a drawer takes one kind of magnet. -->

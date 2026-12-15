@@ -96,6 +96,7 @@ const BIN_DEFAULTS = {
   magnetD: 6,           // the magnet the pockets are for: diameter and thickness, mm
   magnetH: 2,
   fingerSlots: null,    // {f,b,l,r}: a finger slot in the top of that wall, one per compartment
+  lightBase: false,     // the light base: every foot a hollow cup, open into the cavity (lightCup)
 };
 
 /* Scoop and label shelf.
@@ -1713,6 +1714,164 @@ function holedCell(G, rings, zs, cx, cy, s, columns) {
   return polys;
 }
 
+/* ---------- the light base -------------------------------------------------
+ * A bin's base is most of its plastic: a 1x1 foot is about 6.9 cm³ of solid under a
+ * 2 cm³ floor. The light base (Gridfinity Rebuilt's "lite" bins, Extended's "efficient
+ * floor") prints every foot as a cup instead: the foot's own outside, a wall LIGHT.t
+ * thick inside it, square to its faces, and a floor LIGHT.floor thick, open at the top
+ * into the bin. The outside is the plain foot's sweep, ring for ring and triangle for
+ * triangle, so the fit in a socket and the stacking are the same; only the inside goes.
+ *
+ * Built, not cut, like the rest of this file. Each foot is ONE closed shell: the plain
+ * foot's rings swept up and capped underneath as before, then, where the plain foot is
+ * capped at footH + BLOAT, an annulus in to the cup's inner rings, which are swept back
+ * down and capped by the cup's floor. Every inner ring is a roundRect with the foot's own
+ * vertex count, on the foot's corner centres where its radius allows, so the rings pair
+ * index for index with each other and with the top ring, and nothing reaches
+ * earTriangulate. The inside is the spec profile offset in by t: the chamfer and the
+ * flare are 45 degrees, so their faces stand t·√2 in from the outside, and the straight
+ * between them t. Every face inside the cup faces up or stands vertical, so it prints
+ * without support.
+ *
+ * The floor slab over the feet becomes a collar with one opening per foot. It is built
+ * the way holeTiles builds a block of holes: one convex tile per foot, its share of the
+ * cavity, closed round its opening by wallRing from two loops sampled on the same rays
+ * from the foot's centre (tileLoops), each tile running past halfway to its neighbours
+ * and into the wall by its own overlap, a BLOAT or 0.6 of one in a checkerboard, so no
+ * two tiles share a line. The opening is the cup's top inner ring a BLOAT larger, so
+ * the collar stands on the cup's rim and leaves a BLOAT of ledge. The wall ring, which
+ * on a solid bin starts inside the slab, starts at the slab's old bottom instead, under
+ * the tiles' overlap, so the strip of slab between the tiles and the outline is wall.
+ *
+ * The cup's wall thickens with the bin's: the opening has to stay a BLOAT inside the
+ * cavity (else the wall ring would stand over the cup with nothing under it), and with
+ * extra clearance (shrink) the body's corners move in while the feet's do not, which
+ * costs (√2 − 1) of it on the diagonal. So t is LIGHT.t up to a 1.26 mm wall and grows
+ * past that; a cup whose floor is left under LIGHT.open each side of its centre is no
+ * cup, and the bin keeps its solid base (lightWhy 'wall').
+ *
+ * Light needs the cavity's floor to itself, so whatever stands on the floor wins and
+ * the base stays solid (lightWhy): fixed dividers and removable ones' rails would hang
+ * over the openings, the scoop would bridge one, holes across the floor are a block on
+ * it, and magnet and screw holes need the foot solid round them. A solid block and a
+ * carved shape keep it solid too. The label shelf, finger slots, lowered and open walls,
+ * the lip or none, a lid and half sizes (quarter feet, the same cup 10.5 mm in each
+ * side) all build as they do on a solid base. A bin not asking for it is every shell it
+ * was, in the order it was. */
+const LIGHT = {
+  t: 1,       // the cup's wall, square to its faces: past two lines of a 0.4 mm nozzle
+  floor: 1,   // the cup's floor: five 0.2 mm layers
+  open: 3,    // the least a cup's floor reaches each side of its centre
+};
+/* The cup for a bin, or null where its walls leave no room for one: t, the floor's
+   height, the inside's half-width at z for a whole foot (`at`, the bin's clearance
+   taken off as the feet take it), the levels its rings stand at, bottom up, and the
+   opening's half-width. The inside is the spec profile's three lines (chamfer,
+   straight, flare) each moved in by t square to itself: the chamfer meets the straight
+   at a convex corner, so the two moved lines meet as the smaller, and the straight meets
+   the flare at a reflex one, so as the larger. */
+function lightCup(cfg) {
+  const c = Object.assign({}, BIN_DEFAULTS, cfg || {});
+  const s = c.shrink || 0, wall = Math.max(WALL_MIN, isFinite(c.wall) ? c.wall : BIN_DEFAULTS.wall);
+  const n = c.arcSegs || 12, P = SPEC.prof, zTop = SPEC.footH + BLOAT, zFloor = LIGHT.floor;
+  const inset = isHalfSize(halfSized(Object.assign({}, c))) ? QUARTER_IN : 0;
+  /* The cavity as a corner foot sees it, centred on that foot: every foot's opening is
+     the same, and a corner foot's has the cavity's straights and its corner nearest. */
+  const iw = SPEC.half - s - wall - inset;
+  if (!(iw > LIGHT.open)) return null;
+  const cav = roundRect(iw, iw, Math.max(0.4, SPEC.r - wall), n);
+  const edges = cav.map((p, k) => {
+    const q = cav[(k + 1) % cav.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    return [p, (q[0] - p[0]) / L, (q[1] - p[1]) / L];
+  });
+  // the least any point of `pts` stands inside the cavity: CCW, so inside is to the left
+  const inside = (pts) => Math.min(...pts.map(([x, y]) =>
+    Math.min(...edges.map(([p, dx, dy]) => dx * (y - p[1]) - dy * (x - p[0])))));
+  const cupFor = (t) => {
+    const lines = [0, 1, 2].map((k) => {
+      const [z0, h0] = P[k], [z1, h1] = P[k + 1], m = (h1 - h0) / (z1 - z0);
+      return { m, a: h0 - m * z0 - t * Math.sqrt(1 + m * m) };
+    });
+    const L = (k, z) => lines[k].a + lines[k].m * z;
+    const at = (z) => Math.min(L(0, z), Math.max(L(1, z), L(2, z))) - s;
+    const meet = (p, q) => (lines[q].a - lines[p].a) / (lines[p].m - lines[q].m);
+    const levels = [zFloor, meet(0, 1), meet(1, 2), zTop].filter((z) => z >= zFloor && z <= zTop)
+      .sort((a, b) => a - b).filter((z, i, a) => i === 0 || z - a[i - 1] > 1e-6);
+    const open = at(zTop) + BLOAT;
+    return { t, zFloor, zTop, at, levels, open,
+             fits: inside(roundRect(open - inset, open - inset, open - SPEC.centre, n)) >= BLOAT - 1e-9 };
+  };
+  /* t: LIGHT.t, or past a 1.26 mm wall what keeps the opening a BLOAT inside the cavity
+     on the flare, which is where the opening is cut while the flare reaches the top
+     (wall + 3 BLOAT along a straight, and (√2 − 1)·shrink more across a corner, whose
+     centre the body moves in and the feet do not). Then measured on the polygons as
+     built, and a twentieth of a millimetre more until it fits: past a 5.3 mm wall the
+     straight reaches the top and the opening is no longer on the flare. */
+  let cup = cupFor(Math.max(LIGHT.t, (wall + 3 * BLOAT + (Math.SQRT2 - 1) * Math.max(0, s)) / Math.SQRT2));
+  while (!cup.fits && cup.at(zFloor) - inset >= LIGHT.open) cup = cupFor(cup.t + 0.05);
+  return cup.fits && cup.at(zFloor) - inset >= LIGHT.open ? cup : null;
+}
+/* Why a bin asking for the light base is built on a solid one, or '' when it is not:
+   'solid' (no cavity to open into), 'carved', 'feet' (magnet or screw holes built in
+   the feet), 'insert' (holes across the floor built), 'dividers' or 'rails' (fixed or
+   removable dividers built), 'scoop' (a scoop built) or 'wall' (too thick for a cup).
+   Each settled as buildBin settles it, so a bin asking for something it does not get
+   (a half-size bin's magnet holes, removable plates past the most that fit, a scoop
+   on an open front) keeps its light base. Pure, for the page to say why. */
+function lightWhy(cfg) {
+  const c = halfSized(withWall(Object.assign({}, BIN_DEFAULTS, cfg || {})));
+  if (!c.lightBase) return '';
+  c.floorT = builtFloorT(c);
+  if (isHalfSize(c)) c.cells = null;
+  if (builtSolid(c)) return 'solid';
+  if (!isFullRect(c)) return 'carved';
+  if (holePlan(c)) return 'feet';
+  if (insertOf(c) && insertPlan(c).n) return 'insert';
+  const d = dividersBuilt(c);
+  if (d.divX || d.divY) return c.divRemovable ? 'rails' : 'dividers';
+  const H = c.hUnits * SPEC.unitH, hd = (c.v - 1) * SPEC.pitch / 2 + SPEC.half - c.shrink;
+  if (scoopBuilt(c, hd - c.wall, H, floorTop(c), null, fingerSlots(c)) > 0) return 'scoop';
+  return lightCup(c) ? '' : 'wall';
+}
+// whether a bin is built on the light base: asked for, and nothing in the way (lightWhy)
+const lightOn = (cfg) => !!(cfg && cfg.lightBase) && !lightWhy(cfg);
+/* One foot as a cup, a closed shell: `rings` and `zs` are the plain foot's, overlap
+   ring included, and the cup's inside is cut in from its top ring. */
+function lightFoot(G, cup, rings, zs, cx, cy, inset, n) {
+  const mk = G.makePoly, polys = [];
+  const ring = (z) => {
+    const h = cup.at(z);
+    return roundRect(h - inset, h - inset, h - SPEC.centre, n).map((p) => [p[0] + cx, p[1] + cy]);
+  };
+  const inner = cup.levels.map(ring).reverse(), zIn = cup.levels.slice().reverse();
+  polys.push(...sweep(mk, rings, zs));
+  polys.push(...fanCap(mk, rings[0], zs[0], false, cx, cy));
+  polys.push(...ringStrip(mk, rings[rings.length - 1], inner[0], zs[zs.length - 1], true));
+  polys.push(...sweep(mk, inner, zIn));                  // downwards, so its faces look in
+  polys.push(...fanCap(mk, inner[inner.length - 1], zIn[zIn.length - 1], true, cx, cy));
+  return polys;
+}
+/* The collar: one tile per foot from the slab's old bottom to `top`, round that foot's
+   opening (see the block comment). `iw` and `id` are the cavity's half-widths. */
+function lightCollar(G, c, cup, iw, id, top, polys) {
+  const n = c.arcSegs, rc = Math.max(0.4, SPEC.r - c.wall), BL = [BLOAT, 0.6 * BLOAT];
+  const cav = BL.map((b) => roundRect(iw + b, id + b, rc + b, n, [[], [], [], []]));
+  const feet = binFeet(c), lastI = Math.max(...feet.map((f) => f.i)), lastJ = Math.max(...feet.map((f) => f.j));
+  for (const { i, j, x: cx, y: cy, inset } of feet) {
+    const q = (i + j) % 2, b = BL[q], reach = SPEC.pitch / 2 - inset + b;
+    let tile = cav[q];
+    if (i > 0) tile = clipHalf(tile, -1, 0, -(cx - reach));
+    if (i < lastI) tile = clipHalf(tile, 1, 0, cx + reach);
+    if (j > 0) tile = clipHalf(tile, 0, -1, -(cy - reach));
+    if (j < lastJ) tile = clipHalf(tile, 0, 1, cy + reach);
+    const h = cup.open;
+    const hole = roundRect(h - inset, h - inset, h - SPEC.centre, n).map((p) => [p[0] + cx, p[1] + cy]);
+    const { outer, inner } = tileLoops(tile, hole, cx, cy);
+    for (const p of wallRing(G, outer, inner, SPEC.footH - BLOAT, top)) polys.push(p);
+  }
+  return polys;
+}
+
 /* ---------- holes across the floor -----------------------------------------
  * A bin can be built to hold its contents upright, one hole each: batteries, cells, hex
  * bits. The holes are part of the bin, in a block across the cavity floor, rather than a
@@ -3141,6 +3300,9 @@ function buildBin(G, cfg) {
      binVolume weighs it by too); a back one takes the label shelf away, below, where
      floorPlan's shelf is built. */
   const fingers = fingerSlots(c);
+  /* The light base, if asked for and nothing stands in its way (lightWhy): the cup every
+     foot is built as, or null for the solid base every other bin is built on. */
+  const cup = c.lightBase && !lightWhy(c) ? lightCup(c) : null;
 
   /* Holes in the feet, if any: which sites, and what each site's column is made of. A
      cell with no site holed is built exactly as it always was. */
@@ -3185,6 +3347,7 @@ function buildBin(G, cfg) {
       return roundRect(h - inset, h - inset, h - SPEC.centre, n).map((p) => [p[0] + cx, p[1] + cy]);
     });
     rings.push(rings[rings.length - 1]);      // BLOAT extension into the body
+    if (cup) { polys.push(...lightFoot(G, cup, rings, zs, cx, cy, inset, n)); continue; }
     if (holed.has(cellKey(i, j))) {
       polys.push(...holedCell(G, rings, zs, cx, cy, plan.s,
                               columnsOf(i, j, cx, cy, plan.foot, 0, zs[zs.length - 1])));
@@ -3268,9 +3431,9 @@ function buildBin(G, cfg) {
     if (plan && plan.screws) polys.push(...rectSlabLayer());
     polys.push(...G.extrudePoly(outer, slabFrom, H));
   } else {
-    // solid slab from the top of the feet to the cavity floor
+    // solid slab from the top of the feet to the cavity floor, or a light base's collar (below)
     if (plan && plan.screws) polys.push(...rectSlabLayer());
-    polys.push(...G.extrudePoly(outer, slabFrom, floorZ + BLOAT));
+    if (!cup) polys.push(...G.extrudePoly(outer, slabFrom, floorZ + BLOAT));
     // wall ring above it
     const hw = (c.u - 1) * SPEC.pitch / 2 + SPEC.half - c.shrink;
     const hd = (c.v - 1) * SPEC.pitch / 2 + SPEC.half - c.shrink;
@@ -3287,12 +3450,15 @@ function buildBin(G, cfg) {
     /* With screws it starts above the screws' ends as well. A wall over 6.2 mm thick
        reaches in over a hole, and starting at the usual floor's depth below the floor it
        filled the top of the hole in. */
-    const zBase = Math.max(plan && plan.screws ? FOOT_HOLES.screwTop + 1.4 * BLOAT : 0,
+    /* On the light base there is no slab under the wall but the collar's overlap, so the
+       ring starts where the slab did, a BLOAT under the feet's top (lightCup). */
+    const zBase = cup ? SPEC.footH - BLOAT : Math.max(plan && plan.screws ? FOOT_HOLES.screwTop + 1.4 * BLOAT : 0,
                            WALLS_FROM,
                            floorZ - Math.min(1.0, Math.max(0.2, c.floorT)));
     const zTop = edgeHeights(outer, hw, hd, SPEC.r, c.edges, floorZ, H);
     if (fingers.n) fingerDip(fingers, outer, zTop, hw, hd, SPEC.half - SPEC.centre);
     polys.push(...wallRing(G, outer, inner, zBase, zTop));
+    if (cup) lightCollar(G, c, cup, hw - c.wall, hd - c.wall, floorZ + BLOAT, polys);
 
     /* scoop and label shelf — added shells, and only where there is a wall to
        attach them to (an open front has no corner to fill). The shelf and the holes
@@ -3514,6 +3680,8 @@ function buildBin(G, cfg) {
     holes: holesBuilt,
     // the finger slots, in all, and which walls have them
     fingers: fingers.n, fingerWalls: fingers.built,
+    // the light base, said only where it is built, so every other bin's meta is as it was
+    ...(cup ? { light: true } : {}),
   };
   return { polys: G.clampZ(polys, 0), meta };
 }
@@ -3860,9 +4028,30 @@ function binVolume(cfg, infill) {
   const on = Math.min(slabTop, hasLip ? H + lipH : H) - (cavityFloor - BLOAT);
   const slabCorners = full ? 0 : -convex * seg(CR) * slabH +
     (reflex ? reflex * ((P / 2 - SPEC.half + BLOAT) ** 2 * (slabH + BLOAT - on) + reflexOver(wall, true) * on) : 0);
-  const baseRaw = footV + area0 * slabH + slabCorners - holes;
-  const baseShell = (footLat + perim * slabH + sites * hole.sides) * SHELL_T +
-                    (botA - sites * hole.mouth + area0 + sites * hole.roof) * SKIN_T;
+  /* The light base (lightCup): every foot a cup, so less the inside of each, from the
+     cup's floor up through the foot, and from the foot's top its opening, through the
+     collar to the floor's top. The inside is the cup's rings, rounded as roundRect
+     rounds them; its faces are shells too, and the cup's floor and the collar's top are
+     skins where the slab's top was. A bin not built on it is weighed as it always was. */
+  const cup = full && c.lightBase && !lightWhy(c) ? lightCup(c) : null;
+  let cupV = 0, cupLat = 0, cupSkin = 0;
+  if (cup) {
+    const inset = isHalfSize(c) ? QUARTER_IN : 0, feet = binFeet(c).length;
+    const rr = (h, g) => { const w = h - inset; return g(w, w, Math.max(0.2, Math.min(h - C, w - 0.01))); };
+    const inA = (z) => rr(cup.at(z), areaRR), inP = (z) => rr(cup.at(z), perimRR);
+    const cuts = cup.levels.concat([SPEC.footH]).filter((z) => z <= cup.zTop).sort((a, b) => a - b);
+    for (let q = 0; q + 1 < cuts.length; q++) {
+      cupV += simpsonOf(inA, cuts[q], cuts[q + 1]);
+      cupLat += simpsonOf(inP, cuts[q], cuts[q + 1]);
+    }
+    const openA = rr(cup.open, areaRR), above = Math.max(0, slabTop - cup.zTop);
+    cupV = feet * (cupV + openA * above);
+    cupLat = feet * (cupLat + rr(cup.open, perimRR) * above);
+    cupSkin = feet * (inA(cup.zFloor) - openA);
+  }
+  const baseRaw = footV + area0 * slabH + slabCorners - holes - cupV;
+  const baseShell = (footLat + perim * slabH + sites * hole.sides + cupLat) * SHELL_T +
+                    (botA - sites * hole.mouth + area0 + sites * hole.roof + cupSkin) * SKIN_T;
   const baseFil = Math.min(baseRaw, baseShell + fill * Math.max(0, baseRaw - baseShell));
 
   /* The lip: the socket profile standing on the walls, from H to H + lipH, and under H
@@ -4240,7 +4429,8 @@ function binVolume(cfg, infill) {
  *
  * Field positions are the format. A bin is 21 fields, 22 when its feet have holes or
  * its walls finger slots, 23 when its label shelf carries its note, 25 when its floor
- * has holes for what goes in it, 26 when it has no stacking lip, and everything after a change
+ * has holes for what goes in it, 26 when it has no stacking lip, 27 when it asks for the
+ * light base, and everything after a change
  * shifts, so adding or removing one invalidates every link already in circulation.
  * Growing it is safe only at the end: a link from before reads the fields it lacks as
  * absent, and each field's absent value has to mean what such a link always meant.
@@ -4291,7 +4481,7 @@ const plainNum = (v) => {
 /* Which preset of holes a bin has, as the link stores it: 0 for anything that is not one. */
 const insertOf = (b) => (Number.isInteger(+b.insert) && INSERTS[+b.insert] ? +b.insert : 0);
 function packBin(b) {
-  const noLip = b.lip === false;
+  const noLip = b.lip === false, light = !!b.lightBase;
   const f = [b.x, b.y, b.u, b.v, b.hUnits, b.wall, b.floorT, b.divX, b.divY,
              b.solid ? 1 : 0]
     .concat(PACK_EDGES.map((k) => (b.edges && b.edges[k] !== undefined ? b.edges[k] : 1)))
@@ -4309,18 +4499,18 @@ function packBin(b) {
        and the README link the first time it was opened, and the page then said the
        link had replaced the layout. A bin without holes or slots is 21 fields, exactly
        as it was; unpackBin reads the absent 22nd as none of either. */
-    .concat(feetBits(b) || b.labelMode || insertOf(b) || noLip ? [feetBits(b)] : [])
+    .concat(feetBits(b) || b.labelMode || insertOf(b) || noLip || light ? [feetBits(b)] : [])
     /* What the label shelf carries, the 23rd field, and for the same reason only on a bin
        that has it set: one without it is the 21 or 22 fields it always was. It needs the
        22nd in place to stand 23rd, so a bin with a note raised and no holes writes its
        feet as 0. 0 is nothing, 1 the note raised on the shelf; 2 is kept for a label
        slot, which unpackBin reads as 1 until there is one. */
-    .concat(b.labelMode || insertOf(b) || noLip ? [b.labelMode || 0] : [])
+    .concat(b.labelMode || insertOf(b) || noLip || light ? [b.labelMode || 0] : [])
     /* Holes across the floor, the 24th and 25th fields: which preset (an index into
        INSERTS) and how deep, 0 for worked out from the item. Again only on a bin that has
        them, writing the two fields before as 0 where they are not set, so a bin without
        is byte for byte what it was. */
-    .concat(insertOf(b) || noLip ? [insertOf(b), insertOf(b) && b.insertDepth > 0 ? b.insertDepth : 0] : [])
+    .concat(insertOf(b) || noLip || light ? [insertOf(b), insertOf(b) && b.insertDepth > 0 ? b.insertDepth : 0] : [])
     /* Whether the bin has its stacking lip, the 26th field, and again only on a bin that
        turns it off: 1 is no lip, and a bin with its lip is the 21 to 25 fields it always
        was, so a plain design's link is byte for byte what it was and opens in an old tab
@@ -4329,7 +4519,13 @@ function packBin(b) {
        It is a field of its own and not a spare bit in the 22nd, which a page from before
        reads whole (feetFrom drops a value past 127), losing the bin's holes and slots
        with it; a longer link is only ignored there, and the bin comes back lipped. */
-    .concat(noLip ? [1] : []);
+    .concat(noLip || light ? [noLip ? 1 : 0] : [])
+    /* The light base, the 27th field, 1 for asked: as asked, like every field here, and
+       again only on a bin that asks for it, so every other bin is the 21 to 26 fields it
+       always was. It needs the five before it in place, so a bin with its lip writes the
+       26th as 0, which unpackBin has always read as a lip. A page from before reads 26
+       fields and ignores the rest, so the bin comes back on the solid base there. */
+    .concat(light ? [1] : []);
   /* Still checked, but answered with a 0 rather than a throw: a bad field then costs
      that one field, where a separator inside it would shift every field after it. */
   const seps = Object.values(SEP);
@@ -4427,7 +4623,11 @@ function unpackBin(t) {
            insert: presetAt(p, 23), insertDepth: numAt(p, 24, 0, H),
            /* only a 1 in the 26th field turns it off: a link from before has none, and
               anything else in its place is no instruction to drop the lip */
-           lip: p[25] !== 1 };
+           lip: p[25] !== 1,
+           /* only a 1 in the 27th field asks for the light base: a link from before has
+              none, and a bin without it reads as the solid base it always was. Kept off
+              the object unless asked, so a bin read back is the object it was written from. */
+           ...(p[26] === 1 ? { lightBase: true } : {}) };
 }
 /* A preset this page has, or none. Held to the last one, a 5th from a later page opened
    here as hex bits and was written back as them; read as none, it is a bin without
@@ -4442,7 +4642,7 @@ const unpackLayers = (s) => (s || '').split(SEP.layer)
   .map((ls) => ({ bins: ls.split(SEP.bin).filter(Boolean).map(unpackBin) }));
 
 if (typeof module !== 'undefined') {
-  module.exports = { buildBin, binVolume, scoopBuilt, dividerPart, dividerPlates, plateLayout, railedMost, railedLimit, dividersBuilt, dividersCounted, countedAs, binDividers, dividersWhy, lipNotched, lidPart, lidSideBits, lidSidesFrom, roundRect, outlineAt, wallSplits, RAMP_RUN, SPEC, BIN_DEFAULTS, LIP_TABLE: LIP,
+  module.exports = { buildBin, binVolume, lightWhy, lightOn, lightCup, LIGHT, scoopBuilt, dividerPart, dividerPlates, plateLayout, railedMost, railedLimit, dividersBuilt, dividersCounted, countedAs, binDividers, dividersWhy, lipNotched, lidPart, lidSideBits, lidSidesFrom, roundRect, outlineAt, wallSplits, RAMP_RUN, SPEC, BIN_DEFAULTS, LIP_TABLE: LIP,
     lipHeight, binHeights, unitsForInside, unitsForTop, REQUIRED_CORE,
     FOOT_HOLES, SCREW_FLOOR, holeSites, holePlan, builtFloorT, feetBits, feetFrom,
     isHalfSize, binFeet, feetHolesOff,
