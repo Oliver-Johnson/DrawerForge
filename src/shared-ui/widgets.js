@@ -149,8 +149,8 @@ const DF = {
      as overlapping bodies or could not be written. */
   stepReadme(title, results) {
     const L = [title, '',
-      'Each .step file is one part, in millimetres, as a solid for CAD: Fusion, Onshape,',
-      'FreeCAD, SolidWorks and the like open it as a body you can edit.', '',
+      'Each .step file is one part, in millimetres, as a solid, for CAD programs that import',
+      'STEP (Fusion, Onshape, FreeCAD, SolidWorks and most others).', '',
       'Flat faces are whole faces: a floor, a wall or the top of a plate is one face you can',
       'select and sketch on. Curved surfaces (rounded corners, the sockets and feet, holes,',
       'a scoop) are made of flat facets, as they are in the STL. They are not true arcs or',
@@ -163,8 +163,8 @@ const DF = {
     }
     const failed = results.filter((r) => r.error);
     if (failed.length) {
-      L.push('', 'These parts are not in this ZIP: their meshes have gaps, so there is no solid to');
-      L.push('write. The STL files have them.');
+      L.push('', 'These parts are not in this ZIP: their meshes are not closed, so there is no solid');
+      L.push('to write. The STL files have them.');
       for (const r of failed) L.push(`  ${r.name}`);
     }
     return L.join('\n') + '\n';

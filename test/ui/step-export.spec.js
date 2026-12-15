@@ -85,3 +85,43 @@ test('a STEP download leaves the share link as it was', async ({ page }) => {
   expect(await page.evaluate(() => location.hash)).toBe(before);
   expect(errors).toEqual([]);
 });
+
+/* The fallback, said where the file is taken. A bin with its note raised on the shelf is
+   one the union cannot yet settle (see the report on #25): it goes out as one solid per
+   shell of the mesh, and the row and the README say to combine them, rather than a file
+   that quietly arrives in pieces. */
+test('a part that does not union says so: on its row and in the README', async ({ page }) => {
+  test.setTimeout(120000);
+  await H.forgetSaved(page);
+  const errors = await H.openBins(page);
+  await H.dragCells(page, [0, 0], [0, 0]);                 // a 1x1x3, selected
+  await page.fill('#note', 'M3 screws');
+  await page.selectOption('#labelMode', '1');
+  await page.waitForTimeout(400);
+  expect(await page.evaluate(() => B()[0].labelMode)).toBe(1);
+  await page.locator('#openExport').click();
+  const btn = page.locator('#exFiles [data-ex="step"]').first();
+  const [one] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), btn.click()]);
+  const text = fs.readFileSync(await one.path(), 'utf8');
+  looksLikeStep(text, one.suggestedFilename());
+  const bodies = (text.match(/=MANIFOLD_SOLID_BREP\(/g) || []).length;
+  expect(bodies, 'the fixture should be a part the union leaves alone').toBeGreaterThan(1);
+  await expect(btn.locator('xpath=..').locator('.meta'))
+    .toContainText(`${bodies} overlapping bodies: combine them in your CAD`);
+  // Only the clicked row changes in place; the next time the dialog opens, the
+  // ZIP row knows the part it has written.
+  await page.locator('#exportClose').click();
+  await page.locator('#openExport').click();
+  const zipBtn = page.locator('#exFiles [data-ex="stepzip"]');
+  const zipMeta = zipBtn.locator('xpath=..').locator('.meta');
+  await expect(zipMeta).toContainText('1 part in overlapping bodies');
+  await expect(page.locator('#exFiles [data-ex="step"]').first().locator('xpath=..').locator('.meta'))
+    .toContainText(`${bodies} overlapping bodies: combine them in your CAD`);
+  const [z] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), zipBtn.click()]);
+  expect(z.suggestedFilename()).toMatch(/^drawerforge-bins-.*-step\.zip$/);
+  const zip = await JSZip.loadAsync(fs.readFileSync(await z.path()));
+  expect(await zip.file('README.txt').async('string'))
+    .toContain(`${one.suggestedFilename()}: ${bodies} bodies`);
+  await expect(zipMeta).toContainText('1 part in overlapping bodies, the README says which');
+  expect(errors).toEqual([]);
+});

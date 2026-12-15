@@ -1841,8 +1841,8 @@ function downloadPiece(id) {
 }
 /* For CAD (#25): a piece as a STEP solid, and every piece in a ZIP with a README saying
    what the files are (DF.stepParts and stepFile in core.js). A piece whose mesh has gaps
-   has no solid to write, so its row is off and the ZIP leaves it out and says so. Each
-   row is drawn again afterwards, to say how many bodies its file came out as. */
+   has no solid to write, so its row is off and the ZIP leaves it out and says so. Once a
+   file is written its row says, in place, how many bodies it came out as. */
 async function downloadPieceStep(id, btn) {
   const b = builds[id];
   if (!b) return;

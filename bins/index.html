@@ -7,7 +7,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-XBVVDcLjE+fD839jCEevRSFuLq8jY/Nn9XE6B2JgzvU=' 'sha256-dpLvVINDExenInJV8fqPRu4v7q6SH8oYhKxuJGrWCG8=' 'sha256-a7No0mhlJjZnv8xSGm9MseQ4aaJ9/TTyJBmMA52vPBc=' 'sha256-uhAZKxM5pwgFUV8axriG0Z5kBzL87PPZvyS8d+EtiNM=' 'sha256-R3ZqJ10c87rvRz5Scq24ZAejv3ItUUfJ+k3HqUC1iEo=' 'sha256-Vvs3dIipmB1Ngo/THuReJzVBFimaAgl6OStqM+8gcwQ=' 'sha256-IuPD65fkGNqsxfeV6OlpzUSiReBXOK1kxizcBUuqqOU=' 'sha256-S1qyHLvGSZ4KONBfF0Y3WIoMmB2C2YcVJ4gPkQJ2KSg=' 'sha256-uCDBV834MlmUN3+AAjavP6pqXxft2NNrwtDs9BqAHxw=' 'sha256-uAzliZHm8BMCERpVtI9jvQ6pEdCFsYB8fArmI3hkf0E=' 'sha256-ovUUh/m38wcP5prvm4QeDTfixsr9r+VfOWnRK7mUeJc='; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-XBVVDcLjE+fD839jCEevRSFuLq8jY/Nn9XE6B2JgzvU=' 'sha256-dpLvVINDExenInJV8fqPRu4v7q6SH8oYhKxuJGrWCG8=' 'sha256-WAYw7xegco0UctRxzToG3JTYDBqHadtmimndD2lokZA=' 'sha256-uhAZKxM5pwgFUV8axriG0Z5kBzL87PPZvyS8d+EtiNM=' 'sha256-R3ZqJ10c87rvRz5Scq24ZAejv3ItUUfJ+k3HqUC1iEo=' 'sha256-Vvs3dIipmB1Ngo/THuReJzVBFimaAgl6OStqM+8gcwQ=' 'sha256-IuPD65fkGNqsxfeV6OlpzUSiReBXOK1kxizcBUuqqOU=' 'sha256-S1qyHLvGSZ4KONBfF0Y3WIoMmB2C2YcVJ4gPkQJ2KSg=' 'sha256-uCDBV834MlmUN3+AAjavP6pqXxft2NNrwtDs9BqAHxw=' 'sha256-uAzliZHm8BMCERpVtI9jvQ6pEdCFsYB8fArmI3hkf0E=' 'sha256-ovUUh/m38wcP5prvm4QeDTfixsr9r+VfOWnRK7mUeJc='; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gridfinity Bin Generator and Drawer Planner — Drawerforge</title>
 <meta name="description" content="Free Gridfinity bin generator. Lay bins out across a whole drawer, stack them in layers, set dividers, scoops, label shelves and open fronts, then export STL and pre-arranged 3MF print plates.">
@@ -8799,8 +8799,8 @@ const DF = {
      as overlapping bodies or could not be written. */
   stepReadme(title, results) {
     const L = [title, '',
-      'Each .step file is one part, in millimetres, as a solid for CAD: Fusion, Onshape,',
-      'FreeCAD, SolidWorks and the like open it as a body you can edit.', '',
+      'Each .step file is one part, in millimetres, as a solid, for CAD programs that import',
+      'STEP (Fusion, Onshape, FreeCAD, SolidWorks and most others).', '',
       'Flat faces are whole faces: a floor, a wall or the top of a plate is one face you can',
       'select and sketch on. Curved surfaces (rounded corners, the sockets and feet, holes,',
       'a scoop) are made of flat facets, as they are in the STL. They are not true arcs or',
@@ -8813,8 +8813,8 @@ const DF = {
     }
     const failed = results.filter((r) => r.error);
     if (failed.length) {
-      L.push('', 'These parts are not in this ZIP: their meshes have gaps, so there is no solid to');
-      L.push('write. The STL files have them.');
+      L.push('', 'These parts are not in this ZIP: their meshes are not closed, so there is no solid');
+      L.push('to write. The STL files have them.');
       for (const r of failed) L.push(`  ${r.name}`);
     }
     return L.join('\n') + '\n';
