@@ -7,7 +7,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-XBVVDcLjE+fD839jCEevRSFuLq8jY/Nn9XE6B2JgzvU=' 'sha256-4lp/lVbTQdkmslzWaUr1T4TMqid14UQiGIPuzMsamV4=' 'sha256-uPIDY1ZtyVmyPFnlLthMfmjR43w6pgX2trzIzWLQyPs=' 'sha256-s49AKAXX942F6YAar0q5NX30olnGu+65H0Y+PBPmljw=' 'sha256-zD0W9QEdq/TXfiMjRALLuOl9xLcVvmmF1pO+6ETx5fc=' 'sha256-1bCRyHaHMCbFia3omDUuSu7E0pr3YRlbeyeapxQzymo=' 'sha256-IuPD65fkGNqsxfeV6OlpzUSiReBXOK1kxizcBUuqqOU=' 'sha256-Lw1yHsY1r8lpANyD8TRUSwooYrsB2zO0coWbJ37csYA=' 'sha256-/YCmiHTcqDgc57MBlTEMpqO1MEZqs256F9J1oCqmP+E=' 'sha256-V9hnJ1NgGF3Sm6Rq1TvNSFziWVzOL4Dym06NKXb0tFQ=' 'sha256-VOPH9D1mET/YEkfubkBlFkPS2blaUZKG/doTF8laQXA='; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-XBVVDcLjE+fD839jCEevRSFuLq8jY/Nn9XE6B2JgzvU=' 'sha256-1AtRoEq0MGInuhMR3mGXLzyBUXby7BVjmVohAd/qYqA=' 'sha256-KXuVnTK8PH37ogk2sp/VmSeS0NAs0389r95uOl4ANOk=' 'sha256-s49AKAXX942F6YAar0q5NX30olnGu+65H0Y+PBPmljw=' 'sha256-zD0W9QEdq/TXfiMjRALLuOl9xLcVvmmF1pO+6ETx5fc=' 'sha256-1bCRyHaHMCbFia3omDUuSu7E0pr3YRlbeyeapxQzymo=' 'sha256-IuPD65fkGNqsxfeV6OlpzUSiReBXOK1kxizcBUuqqOU=' 'sha256-Lw1yHsY1r8lpANyD8TRUSwooYrsB2zO0coWbJ37csYA=' 'sha256-/YCmiHTcqDgc57MBlTEMpqO1MEZqs256F9J1oCqmP+E=' 'sha256-1MpUXcljCrViXDE+P6Ge2X7OKnhSIPhrkFeW8FT3578=' 'sha256-VOPH9D1mET/YEkfubkBlFkPS2blaUZKG/doTF8laQXA='; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gridfinity Bin Generator and Drawer Planner — Drawerforge</title>
 <meta name="description" content="Free Gridfinity bin generator. Lay bins out across a whole drawer, stack them in layers, set dividers, scoops, label shelves and open fronts, then export STL, STEP and pre-arranged 3MF print plates.">
@@ -1697,6 +1697,7 @@ body.binfocus.focuscarve .stagetop{grid-template-columns:auto minmax(340px,1fr)}
     <div class="exsum" id="exDesign">—</div>
     <div class="exfit" id="exFit">—</div>
     <div class="exfiles" id="exFiles"></div>
+    <div class="hint" id="exProjectMsg" role="status"></div>
     <div class="exnote">Bins print flat as oriented, no supports. Print one and check it seats in your baseplate before committing to a drawer's worth.</div>
     <div class="exnote">A <b>STEP</b> is for editing a part in CAD rather than printing it: a solid whose flat faces are whole faces, with its curves still made of facets.</div>
   </div>
@@ -7777,7 +7778,8 @@ const xmlAttr = (s) => String(s)
    Each part is turned about its own origin and then moved by (tx, ty, tz), so (tx, ty) is
    where the origin goes, not where the part's corner goes: a caller with a rectangle to
    fill works out the offset from the part's box, as platePolysAndItems in src/ui.js does. */
-function build3mfXML(items) {
+function build3mfXML(items, opts) {
+  opts = opts || {};
   let objs = '', builds = '';
   items.forEach((it, idx) => {
     const id = idx + 1;
@@ -7804,11 +7806,13 @@ function build3mfXML(items) {
   });
   const model = `<?xml version="1.0" encoding="UTF-8"?>\n` +
     `<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">` +
+    (opts.application ? `<metadata name="Application">${xmlAttr(opts.application)}</metadata>` : '') +
     `<resources>${objs}</resources><build>${builds}</build></model>`;
   const contentTypes = `<?xml version="1.0" encoding="UTF-8"?>` +
     `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
     `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>` +
-    `<Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>`;
+    `<Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>` +
+    (opts.configType ? `<Default Extension="config" ContentType="application/xml"/>` : '') + `</Types>`;
   const rels = `<?xml version="1.0" encoding="UTF-8"?>` +
     `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
     `<Relationship Target="/3D/3dmodel.model" Id="rel0" ` +
@@ -8371,6 +8375,92 @@ function stepFile(name, polys, opts) {
            shells: r.shells, polys: r.polys };
 }
 
+// ---------- one 3MF project holding every plate (OrcaSlicer) ----------
+/* OrcaSlicer builds its plate list from a 3MF only when it also holds
+   Metadata/project_settings.config, which is the slicer's whole printer, filament and
+   process setup. DrawerForge cannot invent that, so the project is written around one the
+   user saved in the slicer: this reads it, lays the plates out the way the slicer will,
+   and writes the settings back untouched. Bambu Studio is NOT served by this file: it
+   reads that settings entry only when the model's Application metadata starts with
+   "BambuStudio-" (bbs_3mf.cpp), which this file, written by DrawerForge, does not claim,
+   so it loads the parts onto one plate. Which plate a part lands on is decided by where
+   it sits, so the geometry is what matters; model_settings.config lists the plates for
+   completeness. The 1.2 stride, the column count and the 36-plate cap are OrcaSlicer's
+   own (PartPlate.cpp / PartPlate.hpp). */
+const SLICER_MAX_PLATES = 36;
+/* The settings file is JSON. Returns {ok:true, W, D, minX, minY, printer} or
+   {ok:false, why}. printable_area is a list of "XxY" corners; filament_colour must be
+   there because a file without it is refused by the slicer as invalid. */
+function readSlicerSettings(text) {
+  let j;
+  try { j = JSON.parse(text); } catch (e) { return { ok: false, why: 'not-json' }; }
+  if (!j || typeof j !== 'object' || Array.isArray(j)) return { ok: false, why: 'not-json' };
+  // a real bed has four to a few dozen corners; a huge list would only choke Math.min(...)
+  if (Array.isArray(j.printable_area) && j.printable_area.length > 10000) return { ok: false, why: 'no-bed' };
+  const pts = (Array.isArray(j.printable_area) ? j.printable_area : []).map((s) => String(s).split('x').map(Number));
+  if (pts.length < 3 || pts.some((q) => q.length !== 2 || !q.every(Number.isFinite)))
+    return { ok: false, why: 'no-bed' };
+  if (!Array.isArray(j.filament_colour) || !j.filament_colour.length) return { ok: false, why: 'no-filament' };
+  const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]);
+  const minX = Math.min(...xs), minY = Math.min(...ys);
+  const W = Math.max(...xs) - minX, D = Math.max(...ys) - minY;
+  if (!(W > 0 && D > 0)) return { ok: false, why: 'no-bed' };
+  return { ok: true, W, D, minX, minY, printer: typeof j.printer_settings_id === 'string' ? j.printer_settings_id : '' };
+}
+/* Where plate k (0-based) of n starts, in the slicer's bed space: the slicer's plate
+   width and depth are whole numbers, and the plates are spaced a fifth of that apart. */
+function slicerPlateOrigin(k, n, W, D) {
+  const cols = Math.ceil(Math.sqrt(n));
+  return { x: (k % cols) * Math.floor(W) * 1.2, y: -Math.floor(k / cols) * Math.floor(D) * 1.2 };
+}
+function modelSettingsXML(items, plateSizes) {
+  const ident = '1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1';
+  let out = `<?xml version="1.0" encoding="UTF-8"?>\n<config>\n`;
+  items.forEach((it, i) => {
+    const nm = xmlAttr(it.name);
+    out += ` <object id="${i + 1}">\n  <metadata key="name" value="${nm}"/>\n  <metadata key="extruder" value="1"/>\n` +
+      `  <part id="${i + 1}" subtype="normal_part">\n   <metadata key="name" value="${nm}"/>\n` +
+      `   <metadata key="matrix" value="${ident}"/>\n  </part>\n </object>\n`;
+  });
+  let id = 0;
+  plateSizes.forEach((count, k) => {
+    out += ` <plate>\n  <metadata key="plater_id" value="${k + 1}"/>\n  <metadata key="plater_name" value=""/>\n` +
+      `  <metadata key="locked" value="false"/>\n`;
+    for (let j = 0; j < count; j++, id++)
+      out += `  <model_instance>\n   <metadata key="object_id" value="${id + 1}"/>\n` +
+        `   <metadata key="instance_id" value="0"/>\n   <metadata key="identify_id" value="${100 + id}"/>\n  </model_instance>\n`;
+    out += ` </plate>\n`;
+  });
+  return out + `</config>\n`;
+}
+/* plates: one list of build3mfXML items per plate, in plan coordinates (the corner of the
+   bed the plan was packed for is 0, 0); planW, planD: that bed. settingsText: the user's
+   project_settings.config, kept byte for byte. Returns {refused: why} or
+   {files: {path: text}, plates, W, D, printer}. The plan's bed is centred on the
+   slicer's plate. */
+function build3mfProject(plates, planW, planD, settingsText) {
+  const n = plates.length;
+  if (n > SLICER_MAX_PLATES) return { refused: 'too-many' };
+  const s = readSlicerSettings(settingsText);
+  if (!s.ok) return { refused: s.why };
+  if (s.W < planW - 0.5 || s.D < planD - 0.5) return { refused: 'small', W: s.W, D: s.D };
+  const all = [];
+  plates.forEach((items, k) => {
+    const o = slicerPlateOrigin(k, n, s.W, s.D);
+    const dx = o.x + s.minX + (s.W - planW) / 2, dy = o.y + s.minY + (s.D - planD) / 2;
+    for (const it of items) all.push({ ...it, tx: (it.tx || 0) + dx, ty: (it.ty || 0) + dy });
+  });
+  const x = build3mfXML(all, { application: 'DrawerForge', configType: true });
+  return {
+    files: {
+      '[Content_Types].xml': x.contentTypes, '_rels/.rels': x.rels, '3D/3dmodel.model': x.model,
+      'Metadata/model_settings.config': modelSettingsXML(all, plates.map((p) => p.length)),
+      'Metadata/project_settings.config': settingsText,
+    },
+    plates: n, W: s.W, D: s.D, printer: s.printer,
+  };
+}
+
 // ---------- print-plate packing ----------
 /* items: [{id, w, d, h, qty, stackable}] -> plates: [{items:[{id, x, y, rot, z}], used}]
    Shelf packing with rotation; stackable identical footprints pile up with zGap. */
@@ -8639,7 +8729,7 @@ const DEFAULTS = {
 };
 
 if (typeof module !== 'undefined') {
-  module.exports = { computeLayout, gridCells, halfStrips, pieceConnectors, keysMeet, jointsThatFit, buildPiece, buildTestTile, buildFitSample, jointKind, keyOutline, buildKey, puzzleShape, keyHalf, hclipPrm, snapTopClip, snapTopParts, snapTopPrm, keySiteOps, topPocketCup, snapTopPocket, build3mfXML, stepFile, stepSolids, packPlates, optimizeForPlates, transformPolys, stlBinary, checkManifold, openEdges, DEFAULTS, csgSubtract, csgUnion, extrudePoly, socketCutter, polysToTriangles, layFinished,
+  module.exports = { computeLayout, gridCells, halfStrips, pieceConnectors, keysMeet, jointsThatFit, buildPiece, buildTestTile, buildFitSample, jointKind, keyOutline, buildKey, puzzleShape, keyHalf, hclipPrm, snapTopClip, snapTopParts, snapTopPrm, keySiteOps, topPocketCup, snapTopPocket, build3mfXML, stepFile, stepSolids, readSlicerSettings, slicerPlateOrigin, modelSettingsXML, build3mfProject, SLICER_MAX_PLATES, packPlates, optimizeForPlates, transformPolys, stlBinary, checkManifold, openEdges, DEFAULTS, csgSubtract, csgUnion, extrudePoly, socketCutter, polysToTriangles, layFinished,
     platePad, cornerBosses, mountLimits, MOUNT_BORE, pieceColumn, compositions, PLATE_RANGES, PLATE_MAX_CELLS, PLATE_MAX_PIECES, MOUNT_SKIN,
     connClrCeiling, fitClearances, PRINT_LAYER,
     // shared mesh primitives — also used by the bins tool
@@ -8740,7 +8830,7 @@ const DF = {
     btn.className = 'ghost'; btn.type = 'button'; btn.textContent = o.label || 'Download';
     for (const k in (o.attrs || {})) btn.setAttribute(k, o.attrs[k]);
     btn.addEventListener('click', () => {
-      const was = btn.textContent;
+      const was = btn.textContent, hadFocus = document.activeElement === btn;
       btn.disabled = true; btn.textContent = 'Working…';
       Promise.resolve().then(o.onClick).catch((e) => {
         console.error('download failed', e);
@@ -8748,6 +8838,9 @@ const DF = {
       }).then(() => {
         if (btn.textContent === 'Failed') return;
         btn.textContent = was; btn.disabled = false;
+        // disabling a focused button drops focus to the page; give it back, unless
+        // the row was redrawn (the button is gone) or focus went somewhere on purpose
+        if (hadFocus && btn.isConnected && (!document.activeElement || document.activeElement === document.body)) btn.focus();
       });
     });
     row.appendChild(left); row.appendChild(btn);
@@ -8821,6 +8914,138 @@ const DF = {
       for (const r of failed) L.push(`  ${r.name}`);
     }
     return L.join('\n') + '\n';
+  },
+
+  /* A fixed line of explanation under the rows. Plain text: it is not a status. */
+  listHint(list, text) {
+    const d = document.createElement('div');
+    d.className = 'hint';
+    d.textContent = text;
+    list.appendChild(d);
+    return d;
+  },
+
+  /* Say a result in a live region that is already on the page and empty (a region added
+     with its text already in it is often not announced). The text goes in a moment after
+     the clearing, so the same message twice is heard twice. `cls` is 'amber' for a
+     refusal. */
+  say(el, text, cls) {
+    clearTimeout(el._sayTimer);
+    el.textContent = '';
+    el.className = 'hint';
+    if (!text) return;
+    el._sayTimer = setTimeout(() => { el.textContent = text; if (cls) el.classList.add(cls); }, 60);
+  },
+
+  /* Ask for one file and hand back it, or null when none is chosen. The input is made
+     and removed here, so no id lives in this file. Not every browser says when the picker
+     is cancelled: the 'cancel' event covers the ones that do, and the page getting focus
+     back with nothing chosen covers the rest, a second later so a choice made just before
+     it is not lost. */
+  pickFile(accept) {
+    return new Promise((resolve) => {
+      const inp = document.createElement('input');
+      inp.type = 'file'; inp.accept = accept; inp.hidden = true;
+      let done = false;
+      const finish = (f) => {
+        if (done) return;
+        done = true;
+        window.removeEventListener('focus', onFocus);
+        inp.remove();
+        resolve(f);
+      };
+      const onFocus = () => setTimeout(() => finish((inp.files && inp.files[0]) || null), 1000);
+      inp.addEventListener('change', () => finish((inp.files && inp.files[0]) || null));
+      inp.addEventListener('cancel', () => finish(null));
+      window.addEventListener('focus', onFocus);
+      // inside the open dialog, as the page's own import is: the rest of the page is inert
+      (document.querySelector('dialog[open]') || document.body).appendChild(inp);
+      inp.click();
+    });
+  },
+
+  /* The text of Metadata/project_settings.config in a 3MF the user saved from OrcaSlicer,
+     as {text}, or {refused} saying why not. Read here, in the browser;
+     nothing is sent anywhere. Real files are a few hundred KB, with settings of 50-150 KB,
+     so a file over 256 MB or settings over 8 MB are refused. The zip's declared size is
+     checked first, before anything is inflated; but a zip can understate its size, so the
+     entry is then read as a stream and stopped as soon as 8 MB have come out. */
+  async projectSettingsText(file) {
+    const MAX_FILE = 256 * 1048576, MAX_SETTINGS = 8 * 1048576;
+    if (file.size > MAX_FILE) return { refused: 'file-too-big' };
+    let zip;
+    try { zip = await JSZip.loadAsync(file); } catch (e) { return { refused: 'no-settings' }; }
+    const entry = zip.file('Metadata/project_settings.config');
+    if (!entry) return { refused: 'no-settings' };
+    const declared = entry._data && entry._data.uncompressedSize;
+    if (declared > MAX_SETTINGS) return { refused: 'settings-too-big' };
+    try {
+      const bytes = await new Promise((resolve, reject) => {
+        const parts = []; let n = 0, done = false;
+        const s = entry.internalStream('uint8array');
+        s.on('data', (c) => {
+          if (done) return;
+          n += c.length;
+          if (n > MAX_SETTINGS) { done = true; s.pause(); resolve(null); } else parts.push(c);
+        }).on('error', (e) => { if (!done) { done = true; reject(e); } })
+          .on('end', () => {
+            if (done) return;
+            done = true;
+            const out = new Uint8Array(n); let o = 0;
+            for (const c of parts) { out.set(c, o); o += c.length; }
+            resolve(out);
+          }).resume();
+      });
+      if (!bytes) return { refused: 'settings-too-big' };
+      return { text: new TextDecoder('utf-8').decode(bytes) };
+    } catch (e) { return { refused: 'unreadable' }; }
+  },
+
+  /* Why a project cannot be written, in words, for the dialog. `why` is what
+     build3mfProject refused with. */
+  projectRefusal(r, planW, planD) {
+    const save = 'In OrcaSlicer, pick your printer, filament and process, ' +
+      'then save the empty project as a 3MF and choose that file here.';
+    switch (r.refused) {
+      case 'too-many':
+        return `OrcaSlicer holds at most ${SLICER_MAX_PLATES} plates in a project. ` +
+          'Download the plates as a ZIP instead.';
+      case 'small': {
+        const tenth = (v) => Math.round(v * 10) / 10;
+        return `That printer's plate is ${tenth(r.W)} × ${tenth(r.D)} mm, smaller than the ${planW} × ${planD} mm bed ` +
+          'these plates were arranged for. Save a project with the printer this job is for, or change the bed size first.';
+      }
+      case 'no-settings':
+        return 'That file has no printer settings in it, so OrcaSlicer would not read its plates. ' + save;
+      case 'file-too-big':
+        return 'That file is over 256 MB, far more than a saved project. Choose the 3MF you saved from OrcaSlicer.';
+      case 'settings-too-big':
+        return "That file's printer settings are over 8 MB, far more than OrcaSlicer writes. Choose the 3MF you saved from OrcaSlicer.";
+      case 'unreadable':
+        return "That file's printer settings could not be unpacked; the file may be damaged. " + save;
+      case 'not-json':
+      case 'no-bed':
+      case 'no-filament':
+        return "That file's printer settings could not be read (" +
+          { 'not-json': 'not in the form OrcaSlicer writes', 'no-bed': 'no bed shape',
+            'no-filament': 'no filament list' }[r.refused] + '). ' + save;
+      default: return 'That file could not be used.';
+    }
+  },
+
+  /* The whole job for the "OrcaSlicer project" row once a file is chosen:
+     the refusal in words, or the project as a Blob and a line saying what it used. */
+  async projectFromFile(file, plates, planW, planD) {
+    const got = await DF.projectSettingsText(file);
+    const r = got.refused ? got : build3mfProject(plates, planW, planD, got.text);
+    if (r.refused) return { error: DF.projectRefusal(r, planW, planD) };
+    const zip = new JSZip();
+    for (const k in r.files) zip.file(k, r.files[k]);
+    return {
+      blob: await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } }),
+      used: `Used ${file.name}: ${r.plates} plates on a ${Math.round(r.W * 10) / 10} × ${Math.round(r.D * 10) / 10} mm bed` +
+            (r.printer ? ` (${r.printer})` : '') + '.',
+    };
   },
 
   /* How far back a perspective camera has to stand to see all of a box.
@@ -20106,6 +20331,7 @@ function refresh() {
    stacking (bins are open-topped, so nothing can bridge over them). */
 let printPlan = null;
 function computePlan() {
+  DF.say($('exProjectMsg'), '');   // a result about the old plan
   const ts = types();
   if (!ts.length) { printPlan = null; return; }
   /* Bins AND the loose divider plates. A plate of bins with no dividers on it is not
@@ -21067,6 +21293,31 @@ async function downloadAllPlates() {
   saveBlobAsync(await zip.generateAsync({ type: 'blob', ...ZIP_DEFLATE }),
                 `drawerforge-bin-plates-x${good.length}.zip`);
 }
+/* One 3MF holding every plate, for OrcaSlicer: the same row and the same shared code as
+   the baseplates page (core.js build3mfProject, widgets.js). Only the plates that fit go
+   in, numbered as the ZIP numbers them. The result goes in #exProjectMsg, a live region
+   on the page and empty before it is filled; focus returns to the row's button. */
+function projectRowFocus() {
+  const b = $('exFiles').querySelector('[data-ex="project"]');
+  if (b) b.focus();
+}
+async function downloadProject() {
+  const good = goodPlates();
+  if (good.length < 2) return;
+  if (good.length > SLICER_MAX_PLATES) {
+    renderExport(); projectRowFocus();
+    return DF.say($('exProjectMsg'), DF.projectRefusal({ refused: 'too-many' }), 'amber');
+  }
+  DF.say($('exProjectMsg'), '');   // a new attempt: the last one's result no longer stands
+  const file = await DF.pickFile('.3mf,model/3mf');
+  if (!file) return;
+  const plates = good.map(([, i]) => platePolysAndItems(i).map((o) => ({
+    name: o.name, polys: transformPolys(o.polys, 0, 0, 0, o.rot), tx: o.tx, ty: o.ty, tz: o.tz, rot: 0 })));
+  const r = await DF.projectFromFile(file, plates, state.bedW, state.bedD);
+  if (!r.error) saveBlobAsync(r.blob, `drawerforge-bin-plates-x${good.length}.3mf`);
+  renderExport(); projectRowFocus();
+  DF.say($('exProjectMsg'), r.error || r.used, r.error ? 'amber' : '');
+}
 async function downloadBinZip() {
   if (!scoped().length) return;
   const zip = new JSZip(), names = typeNames();
@@ -21390,6 +21641,14 @@ function renderExport() {
     exRow('Every plate', `${plural(good.length, 'plate')} · ${plateFigures(all)} · 3MF` +
           (good.length > 1 ? ' in a ZIP' : ''),
           'Download', downloadAllPlates, { 'data-ex': 'allplates' });
+    if (good.length > 1) {
+      exRow('OrcaSlicer project',
+            `${good.length} plates in one file · uses the printer, filament and process from a 3MF you saved in OrcaSlicer`,
+            'Choose settings…', downloadProject, { 'data-ex': 'project',
+              'aria-label': 'Choose settings…: a 3MF saved in OrcaSlicer, then download every plate as one project (3MF)' });
+      DF.listHint($('exFiles'), 'Only OrcaSlicer reads the plates in this file. Bambu Studio and other slicers load the parts only, ' +
+              'all on one bed, so use Every plate for those. The file you choose is read in your browser and never uploaded.');
+    }
     /* Per-plate downloads. The combined export already builds each plate on its own
        and zips them, so one plate at a time is the same call with the zip left off —
        and it is what you want when a print fails, or when you are only doing one
@@ -21446,6 +21705,7 @@ function updateExportTail() {
     : '';
 }
 $('openExport').addEventListener('click', () => {
+  DF.say($('exProjectMsg'), '');
   renderExport();
   const dlg = $('exportDlg');
   // showModal is the whole point — the fallback is for a browser old enough not to

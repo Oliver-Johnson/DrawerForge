@@ -90,7 +90,7 @@ const DF = {
     btn.className = 'ghost'; btn.type = 'button'; btn.textContent = o.label || 'Download';
     for (const k in (o.attrs || {})) btn.setAttribute(k, o.attrs[k]);
     btn.addEventListener('click', () => {
-      const was = btn.textContent;
+      const was = btn.textContent, hadFocus = document.activeElement === btn;
       btn.disabled = true; btn.textContent = 'Working…';
       Promise.resolve().then(o.onClick).catch((e) => {
         console.error('download failed', e);
@@ -98,6 +98,9 @@ const DF = {
       }).then(() => {
         if (btn.textContent === 'Failed') return;
         btn.textContent = was; btn.disabled = false;
+        // disabling a focused button drops focus to the page; give it back, unless
+        // the row was redrawn (the button is gone) or focus went somewhere on purpose
+        if (hadFocus && btn.isConnected && (!document.activeElement || document.activeElement === document.body)) btn.focus();
       });
     });
     row.appendChild(left); row.appendChild(btn);
@@ -171,6 +174,138 @@ const DF = {
       for (const r of failed) L.push(`  ${r.name}`);
     }
     return L.join('\n') + '\n';
+  },
+
+  /* A fixed line of explanation under the rows. Plain text: it is not a status. */
+  listHint(list, text) {
+    const d = document.createElement('div');
+    d.className = 'hint';
+    d.textContent = text;
+    list.appendChild(d);
+    return d;
+  },
+
+  /* Say a result in a live region that is already on the page and empty (a region added
+     with its text already in it is often not announced). The text goes in a moment after
+     the clearing, so the same message twice is heard twice. `cls` is 'amber' for a
+     refusal. */
+  say(el, text, cls) {
+    clearTimeout(el._sayTimer);
+    el.textContent = '';
+    el.className = 'hint';
+    if (!text) return;
+    el._sayTimer = setTimeout(() => { el.textContent = text; if (cls) el.classList.add(cls); }, 60);
+  },
+
+  /* Ask for one file and hand back it, or null when none is chosen. The input is made
+     and removed here, so no id lives in this file. Not every browser says when the picker
+     is cancelled: the 'cancel' event covers the ones that do, and the page getting focus
+     back with nothing chosen covers the rest, a second later so a choice made just before
+     it is not lost. */
+  pickFile(accept) {
+    return new Promise((resolve) => {
+      const inp = document.createElement('input');
+      inp.type = 'file'; inp.accept = accept; inp.hidden = true;
+      let done = false;
+      const finish = (f) => {
+        if (done) return;
+        done = true;
+        window.removeEventListener('focus', onFocus);
+        inp.remove();
+        resolve(f);
+      };
+      const onFocus = () => setTimeout(() => finish((inp.files && inp.files[0]) || null), 1000);
+      inp.addEventListener('change', () => finish((inp.files && inp.files[0]) || null));
+      inp.addEventListener('cancel', () => finish(null));
+      window.addEventListener('focus', onFocus);
+      // inside the open dialog, as the page's own import is: the rest of the page is inert
+      (document.querySelector('dialog[open]') || document.body).appendChild(inp);
+      inp.click();
+    });
+  },
+
+  /* The text of Metadata/project_settings.config in a 3MF the user saved from OrcaSlicer,
+     as {text}, or {refused} saying why not. Read here, in the browser;
+     nothing is sent anywhere. Real files are a few hundred KB, with settings of 50-150 KB,
+     so a file over 256 MB or settings over 8 MB are refused. The zip's declared size is
+     checked first, before anything is inflated; but a zip can understate its size, so the
+     entry is then read as a stream and stopped as soon as 8 MB have come out. */
+  async projectSettingsText(file) {
+    const MAX_FILE = 256 * 1048576, MAX_SETTINGS = 8 * 1048576;
+    if (file.size > MAX_FILE) return { refused: 'file-too-big' };
+    let zip;
+    try { zip = await JSZip.loadAsync(file); } catch (e) { return { refused: 'no-settings' }; }
+    const entry = zip.file('Metadata/project_settings.config');
+    if (!entry) return { refused: 'no-settings' };
+    const declared = entry._data && entry._data.uncompressedSize;
+    if (declared > MAX_SETTINGS) return { refused: 'settings-too-big' };
+    try {
+      const bytes = await new Promise((resolve, reject) => {
+        const parts = []; let n = 0, done = false;
+        const s = entry.internalStream('uint8array');
+        s.on('data', (c) => {
+          if (done) return;
+          n += c.length;
+          if (n > MAX_SETTINGS) { done = true; s.pause(); resolve(null); } else parts.push(c);
+        }).on('error', (e) => { if (!done) { done = true; reject(e); } })
+          .on('end', () => {
+            if (done) return;
+            done = true;
+            const out = new Uint8Array(n); let o = 0;
+            for (const c of parts) { out.set(c, o); o += c.length; }
+            resolve(out);
+          }).resume();
+      });
+      if (!bytes) return { refused: 'settings-too-big' };
+      return { text: new TextDecoder('utf-8').decode(bytes) };
+    } catch (e) { return { refused: 'unreadable' }; }
+  },
+
+  /* Why a project cannot be written, in words, for the dialog. `why` is what
+     build3mfProject refused with. */
+  projectRefusal(r, planW, planD) {
+    const save = 'In OrcaSlicer, pick your printer, filament and process, ' +
+      'then save the empty project as a 3MF and choose that file here.';
+    switch (r.refused) {
+      case 'too-many':
+        return `OrcaSlicer holds at most ${SLICER_MAX_PLATES} plates in a project. ` +
+          'Download the plates as a ZIP instead.';
+      case 'small': {
+        const tenth = (v) => Math.round(v * 10) / 10;
+        return `That printer's plate is ${tenth(r.W)} × ${tenth(r.D)} mm, smaller than the ${planW} × ${planD} mm bed ` +
+          'these plates were arranged for. Save a project with the printer this job is for, or change the bed size first.';
+      }
+      case 'no-settings':
+        return 'That file has no printer settings in it, so OrcaSlicer would not read its plates. ' + save;
+      case 'file-too-big':
+        return 'That file is over 256 MB, far more than a saved project. Choose the 3MF you saved from OrcaSlicer.';
+      case 'settings-too-big':
+        return "That file's printer settings are over 8 MB, far more than OrcaSlicer writes. Choose the 3MF you saved from OrcaSlicer.";
+      case 'unreadable':
+        return "That file's printer settings could not be unpacked; the file may be damaged. " + save;
+      case 'not-json':
+      case 'no-bed':
+      case 'no-filament':
+        return "That file's printer settings could not be read (" +
+          { 'not-json': 'not in the form OrcaSlicer writes', 'no-bed': 'no bed shape',
+            'no-filament': 'no filament list' }[r.refused] + '). ' + save;
+      default: return 'That file could not be used.';
+    }
+  },
+
+  /* The whole job for the "OrcaSlicer project" row once a file is chosen:
+     the refusal in words, or the project as a Blob and a line saying what it used. */
+  async projectFromFile(file, plates, planW, planD) {
+    const got = await DF.projectSettingsText(file);
+    const r = got.refused ? got : build3mfProject(plates, planW, planD, got.text);
+    if (r.refused) return { error: DF.projectRefusal(r, planW, planD) };
+    const zip = new JSZip();
+    for (const k in r.files) zip.file(k, r.files[k]);
+    return {
+      blob: await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } }),
+      used: `Used ${file.name}: ${r.plates} plates on a ${Math.round(r.W * 10) / 10} × ${Math.round(r.D * 10) / 10} mm bed` +
+            (r.printer ? ` (${r.printer})` : '') + '.',
+    };
   },
 
   /* How far back a perspective camera has to stand to see all of a box.

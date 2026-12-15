@@ -24,6 +24,7 @@ const { pathToFileURL } = require('url');
 const { test, expect } = require('@playwright/test');
 const H = require('./helpers.js');
 const PAGES = require('../../tools/manifest.js');
+const JSZip = require('../../vendor/jszip.min.js');
 
 let site;
 test.beforeAll(async () => { site = await H.serveRoot(); });
@@ -73,6 +74,18 @@ const download = async (page, clicker) => {
   expect(size, `${d.suggestedFilename()} came out empty`).toBeGreaterThan(100);
   return d.suggestedFilename();
 };
+/* The "OrcaSlicer project" row asks for a 3MF the user saved in the slicer, so its button
+   opens a file picker rather than downloading. Answer it with one that holds settings (a
+   bed big enough for any plan here and a filament list), and expect the project. */
+async function savedProjectFixture() {
+  const z = new JSZip();
+  z.file('3D/3dmodel.model', '<model/>');
+  z.file('Metadata/project_settings.config', JSON.stringify({
+    printer_settings_id: 'CSP fixture', printable_area: ['0x0', '400x0', '400x400', '0x400'],
+    filament_colour: ['#FFFFFF'] }));
+  return { name: 'saved.3mf', mimeType: 'application/octet-stream',
+           buffer: Buffer.from(await z.generateAsync({ type: 'uint8array' })) };
+}
 /* Every kind of file the export dialog offers, each once. A kind is a button's data-ex;
    the dialog repeats some, one per piece. */
 async function downloadEveryKind(page) {
@@ -81,8 +94,14 @@ async function downloadEveryKind(page) {
   const kinds = [...new Set(await page.$$eval('#exFiles [data-ex]', (b) => b.map((x) => x.dataset.ex)))];
   expect(kinds.length, 'the export dialog offered nothing').toBeGreaterThan(0);
   const names = [];
-  for (const k of kinds)
-    names.push(await download(page, () => page.locator(`#exFiles [data-ex="${k}"]`).first().click()));
+  for (const k of kinds) {
+    const btn = page.locator(`#exFiles [data-ex="${k}"]`).first();
+    if (k !== 'project') { names.push(await download(page, () => btn.click())); continue; }
+    names.push(await download(page, async () => {
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), btn.click()]);
+      await chooser.setFiles(await savedProjectFixture());
+    }));
+  }
   await page.click('#exportClose');
   return names;
 }

@@ -27,7 +27,7 @@ another device.
 - **Key housing & insertion choices** — keys in a solid floor (strongest) or inside the grid walls (no extra filament); inserted from beneath, or **from above** to join pieces inside the drawer, including click-locking snap clips
 - **Magnets & screws** — pockets openable from above or below, in a full solid floor or filament-saving corner bosses
 - **Print plan** — automatic packing onto your bed, plate count, optional stacked printing
-- **Exports** — per-piece STL, all-plates 3MF, connector keys, bin-fit test tile, **joint fit sample** (four graduated clearances in one small print), and a ZIP with a README and assembly order
+- **Exports** — per-piece STL, all-plates 3MF, an **OrcaSlicer project** (every plate in one 3MF, written around a 3MF you saved in OrcaSlicer; Bambu Studio does not read its plates), connector keys, bin-fit test tile, **joint fit sample** (four graduated clearances in one small print), and a ZIP with a README and assembly order
 
 ## Bins
 
@@ -40,7 +40,7 @@ another device.
 - **Stacking lips** built to spec, so bins stack on each other and on any spec baseplate
 - **See the drawer** — an optional translucent shell around the preview at the drawer's inside dimensions, with the front panel at its own height, so you can judge whether the bins suit the drawer before printing any of them. It changes nothing you download
 - **Honest material estimates** — computed analytically at your slicer's infill, not from raw mesh volume
-- **Print plan and export** — packs bins onto your bed, exports pre-arranged 3MF plates, or a ZIP with one STL per bin type and a README carrying the layout
+- **Print plan and export** — packs bins onto your bed, exports pre-arranged 3MF plates (or one **OrcaSlicer project** holding every plate; Bambu Studio does not read its plates), or a ZIP with one STL per bin type and a README carrying the layout
 
 ## Guide
 
