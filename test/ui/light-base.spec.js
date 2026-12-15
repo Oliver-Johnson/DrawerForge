@@ -25,8 +25,8 @@ const setBase = async (page, value) => {
   await settle(page);
 };
 const checks = (page) => page.locator('#warnings');
-const LEAD = 'Each foot prints as a hollow cup about 1 mm thick that opens into the bin, so the floor dips ' +
-  'into a pocket over every cell.';
+const LEAD = 'Each foot prints as a hollow cup at least 1 mm thick that opens into the bin, so the floor dips ' +
+  'into a pocket over every foot.';
 
 test.beforeEach(async ({ page }) => {
   await H.forgetSaved(page);

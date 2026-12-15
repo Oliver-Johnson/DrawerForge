@@ -4084,25 +4084,44 @@ console.log('\nno stacking lip: a plain top edge at full height');
  *     which the light base has none of) is in the light bin's mesh, to the bit;
  *   - nothing stands out through the outline above the feet (outsideBy), and the bin is
  *     the size and the height it was;
+ *   - the outside from the slab's old bottom (4.70) to the floor is the plain bin's too,
+ *     between the feet and over them: lines run across the bin at heights from 4.705 up to
+ *     the floor, along every row and column of feet and between them, meet the mesh first
+ *     and last where they meet the plain bin's; and just inside the outline between two
+ *     feet, the first thing met from the bed up is the wall ring's start, at 4.70 as the
+ *     plain bin's slab;
  *   - it is hollow: straight up from the bed at every foot's centre the mesh is met at the
- *     bed and at the cup's floor, LIGHT.floor up, and at nothing else up to the floor's top, and
- *     between two feet at the collar, from the slab's old bottom to the floor's top;
+ *     bed and at the cup's floor, 1.0 mm up, and at nothing else up to the floor's top, and
+ *     between two feet at the collar, from its tiles' start (4.72: 0.02 mm over the wall
+ *     ring's, which they reach into) to the floor's top;
  *   - its walls are no thinner than the two lines of a 0.4 mm nozzle the page asks of
- *     every wall (0.8), and within a hundredth of LIGHT.t: measured on the mesh, from points
+ *     every wall (0.8), and within a hundredth of 1.0 mm: measured on the mesh, from points
  *     on every inner face of the corner foot under the slab's old bottom (its corners, its
  *     edges' middles, its middle) to the plain foot's outer faces. The inside is the outside
  *     moved in by t about the same corner centres, so on the corners an inner point stands
  *     t from the outer arc, and a little less from the outer chord beside it: r(1 - cos) of
  *     half a chord's angle, 0.003 mm where the foot's corner is 1.6 mm round at 12
  *     segments, 0.008 at 8;
- *   - it weighs what it is built of, and the light base takes off what the mesh loses.
+ *   - it weighs what it is built of, and the light base takes off what the mesh loses;
+ *     and so does every bin of a grid of label shelves over floors from 1.2 to 6 mm, whose
+ *     underside comes down into the back row's pockets (shelfInPockets in bin.js).
+ * The cup's floor and wall, 1.0 mm each, and the heights the wall ring and the tiles start
+ * at, are written here rather than read from bin.js, so a change there cannot carry the
+ * check along with it.
  * And a bin set to Light that something keeps solid (lightWhy) is the solid bin, to the
  * byte, for the reason expected. */
 console.log('\nthe light base: hollow feet that open into the bin');
 {
-  const { lightWhy, lightCup, LIGHT } = require('../src/bins/bin.js');
+  const { lightWhy, lightCup } = require('../src/bins/bin.js');
   const { enclosedVolume } = require('./enclosed-volume.js');
   const BL = 0.05;
+  const CUP_FLOOR = 1.0, CUP_T = 1.0;          // five 0.2 mm layers; past two 0.4 mm lines
+  const RING_FROM = 4.70, TILES_FROM = 4.72;    // the wall ring's start, and the tiles' over it
+  /* The outside, crossways: the mesh turned so that x (or y) is up, and probed, gives
+     every crossing of a line across the bin at that y (or x) and height. The first and
+     the last are the outside's. */
+  const across = (polys, axis) => prober(polys.map((p) => ({ verts: p.verts.map((v) =>
+    axis === 'x' ? [v[1], v[2], v[0]] : [v[0], v[2], v[1]]) })));
   const triKey = (t) => t.map((p) => p.join(',')).join('|');
   // the closest point of triangle abc to p (Ericson, Real-Time Collision Detection, 5.1.5)
   const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -4166,6 +4185,10 @@ console.log('\nthe light base: hollow feet that open into the bin');
     ['2x1x3, floor 0.1', { u: 2, v: 1, hUnits: 3, floorT: 0.1 }],
     ['1x1x4, floor 6', { u: 1, v: 1, hUnits: 4, floorT: 6 }],
     ['2x1x3, 12 mm label shelf', { u: 2, v: 1, hUnits: 3, label: 12 }],
+    // a shelf whose underside comes down past the floor's top, into the back row's pockets
+    ['2x1x2, floor 4, 8 mm label shelf', { u: 2, v: 1, hUnits: 2, floorT: 4, label: 8 }],
+    ['1x1x1, 12 mm label shelf', { u: 1, v: 1, hUnits: 1, label: 12 }],
+    ['1x1x2, 0.8 mm walls, floor 3, note on a 20 mm shelf', { u: 1, v: 1, hUnits: 2, wall: 0.8, floorT: 3, label: 20, labelMode: 1, note: 'M3' }],
     ['1.5x1x3, note raised on its shelf', { u: 1.5, v: 1, hUnits: 3, label: 12, labelMode: 1, note: 'M3 screws' }],
     ['2x1x4, finger slots front and back', { u: 2, v: 1, hUnits: 4, fingerSlots: { f: true, b: true } }],
     ['3x2x4, a finger slot in all four walls', { u: 3, v: 2, hUnits: 4, fingerSlots: { f: true, b: true, l: true, r: true } }],
@@ -4237,8 +4260,8 @@ console.log('\nthe light base: hollow feet that open into the bin');
     for (const f of feet) {
       // up to the floor's top: over it a label shelf may stand, and its letters
       const z = at(f.x + 0.0137, f.y + 0.0219).filter((w) => w < floorTopZ + 0.01);
-      if (z.length !== 2 || Math.abs(z[0]) > 1e-6 || Math.abs(z[1] - LIGHT.floor) > 1e-6) {
-        bad1.push(`foot at ${f.x},${f.y} reads ${z.map((w) => w.toFixed(3)).join(', ')}, wanted 0 and ${LIGHT.floor}`);
+      if (z.length !== 2 || Math.abs(z[0]) > 1e-6 || Math.abs(z[1] - CUP_FLOOR) > 1e-6) {
+        bad1.push(`foot at ${f.x},${f.y} reads ${z.map((w) => w.toFixed(3)).join(', ')}, wanted 0 and ${CUP_FLOOR}`);
         break;
       }
     }
@@ -4246,14 +4269,39 @@ console.log('\nthe light base: hollow feet that open into the bin');
     const pair = feet.find((f) => feet.some((g) => Math.abs(g.x - f.x - 42 + 2 * f.inset) < 1e-6 && g.y === f.y));
     if (pair) {
       const z = at(pair.x + 21 - pair.inset + 0.0137, pair.y + 0.0219).filter((w) => w < floorTopZ + 0.01);
-      if (z.length !== 2 || Math.abs(z[0] - (SPEC.footH - BL)) > 1e-6 || Math.abs(z[1] - floorTopZ) > 1e-6)
-        bad1.push(`between feet reads ${z.map((w) => w.toFixed(3)).join(', ')}, wanted ${SPEC.footH - BL} and ${floorTopZ.toFixed(3)}`);
+      if (z.length !== 2 || Math.abs(z[0] - TILES_FROM) > 1e-6 || Math.abs(z[1] - floorTopZ) > 1e-6)
+        bad1.push(`between feet reads ${z.map((w) => w.toFixed(3)).join(', ')}, wanted ${TILES_FROM} and ${floorTopZ.toFixed(3)}`);
+      // ...and just inside the outline there, where the wall ring is: from the bed up, its start first
+      const yO = Math.max(...feet.map((f) => f.y)) + 21 - pair.inset - (cfg.shrink || 0) - 0.25 - 0.1;
+      const zO = at(pair.x + 21 - pair.inset + 0.0137, yO)[0], zP = prober(plain.polys)(pair.x + 21 - pair.inset + 0.0137, yO)[0];
+      if (!(Math.abs(zO - RING_FROM) < 1e-6 && Math.abs(zO - zP) < 1e-6))
+        bad1.push(`just inside the outline between feet the first face is at ${zO}, wanted ${RING_FROM} as the plain bin's ${zP}`);
+    }
+    /* The outside from the wall ring's start to the floor, crossways: along every row and
+       column of feet, and between each two, at heights from just over 4.70 to just under the
+       floor (an open wall's top is the floor, where a light bin's rim stands 0.05 under its
+       collar's top), the first and the last crossing are the plain bin's. */
+    {
+      const zs = [4.705, 4.715, 4.73, 4.76, 4.79, 4.81, 4.83, (4.85 + light.meta.floorZ) / 2, light.meta.floorZ - 0.005]
+        .filter((z) => z > RING_FROM && z < light.meta.floorZ - 0.001);
+      const lines = (vals) => { const u = [...new Set(vals)].sort((a, b) => a - b);
+        return u.concat(u.slice(1).map((w, k) => (w + u[k]) / 2)).map((w) => w + 0.0137); };
+      let off = 0, where = '';
+      for (const [axis, at2] of [['x', lines(feet.map((f) => f.y))], ['y', lines(feet.map((f) => f.x))]]) {
+        const pl = across(light.polys, axis), pp = across(plain.polys, axis);
+        for (const w of at2) for (const z of zs) {
+          const a = pl(w, z), b = pp(w, z);
+          const d = !a.length || !b.length ? Infinity : Math.max(Math.abs(a[0] - b[0]), Math.abs(a[a.length - 1] - b[b.length - 1]));
+          if (d > off) { off = d; where = `${axis === 'x' ? 'y' : 'x'} ${w.toFixed(2)}, z ${z.toFixed(3)}`; }
+        }
+      }
+      if (off > 1e-6) bad1.push(`the outside between 4.70 and the floor is not the plain bin's: ${off} mm off at ${where}`);
     }
     // the thinnest wall, on the corner foot
     const t = thinnest(light, plainTris, feet[0], feet[0].inset);
     const cup = lightCup(cfg);
     thinMin = Math.min(thinMin, t.least);
-    if (!t.faces || t.least < Math.max(0.8, LIGHT.t - 0.01)) bad1.push(`a wall ${t.least.toFixed(3)} mm thin (${t.faces} inner faces)`);
+    if (!t.faces || t.least < Math.max(0.8, CUP_T - 0.01)) bad1.push(`a wall ${t.least.toFixed(3)} mm thin (${t.faces} inner faces)`);
     // the weight is the plastic, and the light base takes off what the mesh loses
     const mesh = enclosedVolume(light.polys), meshP = enclosedVolume(plain.polys);
     const est = binVolume(cfg, 0.15).raw, estP = binVolume(base, 0.15).raw;
@@ -4272,6 +4320,26 @@ console.log('\nthe light base: hollow feet that open into the bin');
     : `every one closed and wound, the feet's outside the plain one's, walls at least ${thinMin.toFixed(3)} mm, ` +
       `weighed ${ratioLo.toFixed(4)} to ${ratioHi.toFixed(4)} of the mesh`));
   if (faults.length) bad++;
+  /* The label shelf's underside comes down at 45 degrees to the feet's top (shelfFoot),
+     past the floor's top wherever the shelf is deeper than the bin is tall over its floor,
+     and on the light base that is into the back row's pockets. Weighed over a grid of
+     heights, floors and shelves, on whole and half-size bins: every one built light within
+     1.5% of its mesh, as every bin above. */
+  {
+    let n = 0, lo = Infinity, hi = 0;
+    const off = [];
+    for (const [u, v] of [[1, 1], [2, 1], [1.5, 0.5]]) for (const hUnits of [1, 2, 3])
+      for (const floorT of [1.2, 2, 3, 4, 6]) for (const label of [8, 12, 20]) {
+        const cfg = { u, v, hUnits, floorT, label, lightBase: true };
+        if (lightWhy(cfg)) continue;
+        const r = binVolume(cfg, 0.15).raw / enclosedVolume(buildBin(G, cfg).polys);
+        n++; lo = Math.min(lo, r); hi = Math.max(hi, r);
+        if (Math.abs(r - 1) > 0.015) off.push(`${u}x${v}x${hUnits} floor ${floorT} shelf ${label}: ${r.toFixed(4)}`);
+      }
+    console.log(`  label shelves over the pockets: ${n} built light, ` + (off.length ? `FAILED — ${off.length} off by over 1.5%: ${off.join('; ')}`
+      : `weighed ${lo.toFixed(4)} to ${hi.toFixed(4)} of the mesh`));
+    if (off.length || n < 100) bad++;
+  }
 }
 
 console.log(bad ? `\n${bad} case(s) FAILED` : '\nall cases clean');

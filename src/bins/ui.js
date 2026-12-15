@@ -3420,9 +3420,6 @@ function binIssues(b, k, claims) {
        open shell, so the file holds more wall than the field says; say so. */
     out.push(`${b.wall} mm walls are thinner than two perimeters at a 0.4 mm nozzle` +
              (b.wall < WALL_MIN ? `; they are built at ${WALL_MIN} mm, a single line, since nothing thinner prints` : ''));
-  /* A note, because the bin prints fine: the floor field goes on saying what was typed,
-     and the floor that gets built is thicker, which is worth knowing before measuring
-     what fits inside. */
   /* Set to the light base and kept on the solid one (lightWhy): a note, since it prints as
      the bin it says, and once for all the bins kept solid for one reason. */
   const lightNo = lightWhyOf(b);
@@ -3431,6 +3428,9 @@ function binIssues(b, k, claims) {
       t: `keeps the solid base though it is set to Light, because ${LIGHT_SAY[lightNo]}`,
       many: (n, names) => `${n} bins keep the solid base though they are set to Light, because ` +
         `${LIGHT_SAY[lightNo]}: ${names}` });
+  /* A note, because the bin prints fine: the floor field goes on saying what was typed,
+     and the floor that gets built is thicker, which is worth knowing before measuring
+     what fits inside. */
   if (b.screws && !b.solid && builtFloorT(b) > b.floorT)
     out.push({ note: true, t: `has screw holes, so its floor is built ${builtFloorT(b)} mm thick rather than ` +
       `${b.floorT} mm, to keep a skin over the end of each hole` });
@@ -5132,7 +5132,7 @@ function layoutReadme() {
       (raised.fit.cut ? ', cut short to fit' : '') + '.');
     if (fingerText(b)) L.push(`Finger slots: ${fingerText(b)}`);
     if (lipOff(b)) L.push('Stacking lip: none, a plain top edge at full height. Nothing stacks on this bin.');
-    if (lightBuilt(b)) L.push('Base: light. Each foot is a hollow cup that opens into the bin, so the floor dips into a pocket over every cell; the outside of the feet is the standard one.');
+    if (lightBuilt(b)) L.push('Base: light. Each foot is a hollow cup that opens into the bin, so the floor dips into a pocket over every foot; the outside of the feet is the standard one.');
     if (b.lid && lidFits(b)) L.push('Lid: yes — prints upside down, no supports.');
     L.push(...holesReadme([{ b, qty: 1 }]));
     const job = jobEstimate();

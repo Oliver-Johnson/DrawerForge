@@ -1740,8 +1740,12 @@ function holedCell(G, rings, zs, cx, cy, s, columns) {
  * and into the wall by its own overlap, a BLOAT or 0.6 of one in a checkerboard, so no
  * two tiles share a line. The opening is the cup's top inner ring a BLOAT larger, so
  * the collar stands on the cup's rim and leaves a BLOAT of ledge. The wall ring, which
- * on a solid bin starts inside the slab, starts at the slab's old bottom instead, under
- * the tiles' overlap, so the strip of slab between the tiles and the outline is wall.
+ * on a solid bin starts inside the slab, starts at the slab's old bottom instead (footH
+ * - BLOAT), under the tiles' overlap, so the strip of slab between the tiles and the
+ * outline is wall. The tiles reach into the wall, so they keep off the ring's own bottom
+ * (see PIECES_FROM): they start 0.02 mm over it, at footH - 0.6 BLOAT, still buried in
+ * every foot's top, and between the feet the collar's underside is 0.02 mm up inside
+ * the plain bin's outline, where nothing of the socket reaches.
  *
  * The cup's wall thickens with the bin's: the opening has to stay a BLOAT inside the
  * cavity (else the wall ring would stand over the cup with nothing under it), and with
@@ -1847,8 +1851,6 @@ function lightWhy(cfg) {
   if (scoopBuilt(c, hd - c.wall, H, floorTop(c), null, fingerSlots(c)) > 0) return 'scoop';
   return lightCup(c) ? '' : 'wall';
 }
-// whether a bin is built on the light base: asked for, and nothing in the way (lightWhy)
-const lightOn = (cfg) => !!(cfg && cfg.lightBase) && !lightWhy(cfg);
 /* One foot as a cup, a closed shell: `rings` and `zs` are the plain foot's, overlap
    ring included, and the cup's inside is cut in from its top ring. */
 function lightFoot(G, cup, rings, zs, cx, cy, inset, n) {
@@ -1865,8 +1867,9 @@ function lightFoot(G, cup, rings, zs, cx, cy, inset, n) {
   polys.push(...fanCap(mk, inner[inner.length - 1], zIn[zIn.length - 1], true, cx, cy));
   return polys;
 }
-/* The collar: one tile per foot from the slab's old bottom to `top`, round that foot's
-   opening (see the block comment). `iw` and `id` are the cavity's half-widths. */
+/* The collar: one tile per foot from 0.02 mm over the wall ring's start, which the tiles
+   reach into, to `top`, round that foot's opening (see the block comment). `iw` and `id`
+   are the cavity's half-widths. */
 function lightCollar(G, c, cup, iw, id, top, polys) {
   const n = c.arcSegs, rc = Math.max(0.4, SPEC.r - c.wall), BL = [BLOAT, 0.6 * BLOAT];
   const cav = BL.map((b) => roundRect(iw + b, id + b, rc + b, n, [[], [], [], []]));
@@ -1881,7 +1884,7 @@ function lightCollar(G, c, cup, iw, id, top, polys) {
     const h = cup.open;
     const hole = roundRect(h - inset, h - inset, h - SPEC.centre, n).map((p) => [p[0] + cx, p[1] + cy]);
     const { outer, inner } = tileLoops(tile, hole, cx, cy);
-    for (const p of wallRing(G, outer, inner, SPEC.footH - BLOAT, top)) polys.push(p);
+    for (const p of wallRing(G, outer, inner, SPEC.footH - 0.6 * BLOAT, top)) polys.push(p);
   }
   return polys;
 }
@@ -3944,6 +3947,51 @@ const reflexOver = (() => {
   };
 })();
 
+/* The label shelf where it stands in the light base's openings, below the floor's top
+   (binVolume): { vol, walls }, its volume there and the area of the openings' walls it
+   stands against. The shelf is labelPrism's, its underside running down from its front at
+   top - t to top - t - depth a BLOAT into the back wall, across the whole cavity, so over
+   an opening (the collar's hole, cup.open about each foot's centre) its section at y is
+   linear in y between the places it meets the floor's top and the cup's top and the
+   shelf's front. On each band of the opening between those it is the band's area times
+   the height at its centroid, and along each edge its length times the height at its
+   middle: exact, on the polygons as built. */
+function shelfInPockets(c, cup, sh, front, t, top) {
+  const run = (sh.depth + BLOAT) / sh.depth;                // labelPrism's slope, y over z
+  const zAt = (y) => sh.top - t - (y - front) / run;
+  const roof = Math.min(sh.top, top);
+  const h = (y) => (y < front ? 0 : Math.max(0, roof - Math.max(cup.zTop, zAt(y))));
+  const from = front + Math.max(0, (sh.top - t - roof) * run);   // where it first stands there
+  const cuts = [front, from, front + (sh.top - t - cup.zTop) * run].sort((a, b) => a - b);
+  const bands = [-Infinity, ...cuts, Infinity];
+  const o = cup.open;
+  let vol = 0, walls = 0;
+  for (const f of binFeet(c)) {
+    if (f.y + o - f.inset <= from) continue;                     // an opening wholly in front of it
+    const hole = roundRect(o - f.inset, o - f.inset, o - SPEC.centre, c.arcSegs).map((p) => [p[0] + f.x, p[1] + f.y]);
+    for (let k = 0; k + 1 < bands.length; k++) {
+      let piece = hole;
+      if (isFinite(bands[k])) piece = clipHalf(piece, 0, -1, -bands[k]);
+      if (isFinite(bands[k + 1])) piece = clipHalf(piece, 0, 1, bands[k + 1]);
+      if (piece.length < 3) continue;
+      let a2 = 0, cy = 0;
+      for (let i = 0; i < piece.length; i++) {
+        const [x0, y0] = piece[i], [x1, y1] = piece[(i + 1) % piece.length], w = x0 * y1 - x1 * y0;
+        a2 += w; cy += (y0 + y1) * w;
+      }
+      if (a2 > 1e-12) vol += a2 / 2 * h(cy / (3 * a2));
+    }
+    for (let i = 0; i < hole.length; i++) {
+      const p = hole[i], q = hole[(i + 1) % hole.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      const us = [0, 1];
+      for (const y of cuts) if ((y - p[1]) * (y - q[1]) < 0) us.push((y - p[1]) / (q[1] - p[1]));
+      us.sort((a, b) => a - b);
+      for (let k = 0; k + 1 < us.length; k++)
+        walls += L * (us[k + 1] - us[k]) * h(p[1] + (q[1] - p[1]) * (us[k] + us[k + 1]) / 2);
+    }
+  }
+  return { vol, walls };
+}
 function binVolume(cfg, infill) {
   const c = halfSized(withWall(Object.assign({}, BIN_DEFAULTS, cfg || {})));
   c.floorT = builtFloorT(c);
@@ -4046,7 +4094,8 @@ function binVolume(cfg, infill) {
      cup's floor up through the foot, and from the foot's top its opening, through the
      collar to the floor's top. The inside is the cup's rings, rounded as roundRect
      rounds them; its faces are shells too, and the cup's floor and the collar's top are
-     skins where the slab's top was. A bin not built on it is weighed as it always was. */
+     skins where the slab's top was. A label shelf that comes down into the openings is put
+     back with the shelf (shelfInPockets). A bin not built on it is weighed as it always was. */
   const cup = full && c.lightBase && !lightWhy(c) ? lightCup(c) : null;
   let cupV = 0, cupLat = 0, cupSkin = 0;
   if (cup) {
@@ -4066,7 +4115,8 @@ function binVolume(cfg, infill) {
   const baseRaw = footV + area0 * slabH + slabCorners - holes - cupV;
   const baseShell = (footLat + perim * slabH + sites * hole.sides + cupLat) * SHELL_T +
                     (botA - sites * hole.mouth + area0 + sites * hole.roof + cupSkin) * SKIN_T;
-  const baseFil = Math.min(baseRaw, baseShell + fill * Math.max(0, baseRaw - baseShell));
+  const baseFilOf = (shell) => Math.min(baseRaw, shell + fill * Math.max(0, baseRaw - shell));
+  let baseFil = baseFilOf(baseShell);
 
   /* The lip: the socket profile standing on the walls, from H to H + lipH, and under H
      the 45 degree chamfer from the wall out to the lip's base, beyond the wall (lipRing,
@@ -4326,7 +4376,15 @@ function binVolume(cfg, infill) {
     for (const p of fit.pY) lip -= notch(p, hwO, hdO);
     shelfCut -= lipShelf * fit.pX.length * 2 * (fit.slot + BLOAT);
   }
-  const shelf = Math.max(0, both - scoop - underLip - shelfCut);
+  /* On the light base the label shelf's underside, which on a solid base runs on down
+     into the slab (shelfFoot lets it reach the feet's top), stands in the openings of the
+     cups under the back wall from where it passes the floor's top: plastic the cups' term
+     took out with the opening (cupV), put back here and weighed with the shelf it is part
+     of. The opening's walls it stands against are faces no longer, so they come off the
+     cups' shells. A bin on the solid base, or with no shelf, has none of it. */
+  const pocket = cup && sh ? shelfInPockets(c, cup, sh, shelfFront, t, slabTop) : null;
+  if (pocket) baseFil = baseFilOf(baseShell - pocket.walls * SHELL_T);
+  const shelf = Math.max(0, both - scoop - underLip - shelfCut) + (pocket ? pocket.vol : 0);
   /* Where a divider, or a removable one's rails, meets a wall. It stands BLOAT into the
      wall along a straight (buildBin's reach), and behind the cavity's arc as well in a
      rounded corner; a box buildBin cuts to the cavity's outline grown a little stands out
@@ -4656,7 +4714,7 @@ const unpackLayers = (s) => (s || '').split(SEP.layer)
   .map((ls) => ({ bins: ls.split(SEP.bin).filter(Boolean).map(unpackBin) }));
 
 if (typeof module !== 'undefined') {
-  module.exports = { buildBin, binVolume, lightWhy, lightOn, lightCup, LIGHT, scoopBuilt, dividerPart, dividerPlates, plateLayout, railedMost, railedLimit, dividersBuilt, dividersCounted, countedAs, binDividers, dividersWhy, lipNotched, lidPart, lidSideBits, lidSidesFrom, roundRect, outlineAt, wallSplits, RAMP_RUN, SPEC, BIN_DEFAULTS, LIP_TABLE: LIP,
+  module.exports = { buildBin, binVolume, lightWhy, lightCup, LIGHT, scoopBuilt, dividerPart, dividerPlates, plateLayout, railedMost, railedLimit, dividersBuilt, dividersCounted, countedAs, binDividers, dividersWhy, lipNotched, lidPart, lidSideBits, lidSidesFrom, roundRect, outlineAt, wallSplits, RAMP_RUN, SPEC, BIN_DEFAULTS, LIP_TABLE: LIP,
     lipHeight, binHeights, unitsForInside, unitsForTop, REQUIRED_CORE,
     FOOT_HOLES, SCREW_FLOOR, holeSites, holePlan, builtFloorT, feetBits, feetFrom,
     isHalfSize, binFeet, feetHolesOff,

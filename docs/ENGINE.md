@@ -347,7 +347,10 @@ construction plus overlapping shells, so none of §2 is reachable. Keep it that 
   feet becomes a collar of one convex tile per foot, built the way `holeTiles` builds a
   block of holes (checkerboard overlaps, `tileLoops`, `wallRing`), whose opening sits a
   BLOAT outside the cup's top ring; and the wall ring starts at the slab's old bottom
-  (footH − BLOAT) so the strip between the tiles and the outline is wall. t is LIGHT.t up
+  (footH − BLOAT) so the strip between the tiles and the outline is wall. The tiles reach
+  into the wall, so by the rule below they keep off the ring's start: they start at
+  footH − 0.6 BLOAT (4.72), 0.02 mm over it and still buried in every foot's top, which
+  leaves the collar's underside between the feet 0.02 mm up inside the plain bin. t is LIGHT.t up
   to a 1.26 mm wall and grows with the wall and the clearance, measured, until the
   opening sits a BLOAT inside the cavity; where that leaves the cup's floor under
   LIGHT.open each side, the bin keeps its solid base. So do a solid block, a carved shape,
@@ -355,9 +358,13 @@ construction plus overlapping shells, so none of §2 is reachable. Keep it that 
   built scoop (`lightWhy`, which the page shows in Checks), all of which need the floor
   or the foot whole. A bin that does not ask for it is every shell it was, in the order
   it was, and its link has no new field. The audit builds light bins with every option
-  and holds them closed, wound, on the plain foot's outside triangle for triangle, hollow
-  where the probes say, at least LIGHT.t thick (0.995 to the chords' sagitta), and
-  weighed by `binVolume` within 1.5% of their meshes.
+  and holds them closed, wound, on the plain foot's outside triangle for triangle, on the
+  plain bin's outside crossways from 4.70 to the floor, hollow where the probes say, at
+  least 1 mm thick (0.995 to the chords' sagitta), and weighed by `binVolume` within 1.5%
+  of their meshes. A label shelf's 45 degree underside comes down to the feet's top
+  (`shelfFoot`), so on a light bin whose shelf is deeper than the room over the floor it
+  stands in the back row's pockets; `binVolume` puts that back (`shelfInPockets`), and the audit weighs a
+  grid of 108 shelf, floor and height combinations to hold it there.
 - **No wall, and nothing standing on a bin's floor, starts on the plane the feet end on.**
   The feet's shells end in caps at footH + BLOAT (4.80), and a wall that starts there lies
   face to face with them. The floor clamp in `floorTop` keeps the slab's top off that
