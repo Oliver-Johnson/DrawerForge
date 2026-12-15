@@ -3995,9 +3995,23 @@ console.log('\nopen edges, as the page counts them after a build, and the design
      hold the test that every triangle laid out has area: a floor puzzle key at 44.51 mm
      whose pieces gain triangles with no area without it, and a wall puzzle key at 41.2 mm
      whose A2 reads back with 2 folds with neither that test nor its float32 twin. The
-     last holds ears cut in a face's own plane, where no corner's fan is sound: a wall
+     next holds ears cut in a face's own plane, where no corner's fan is sound: a wall
      puzzle key at 45.99 mm with 2 mm screw holes, whose A1 reads back with 4 folds
-     without them. */
+     without them.
+       The last three are slivers thinner than float32 can hold where they lie (#117).
+     #117's own 42 mm design on 4 x 2 cells with its head 3.267 deep had a line on a magnet
+     pocket's roof across a sliver 8 nanometres high, which with the line's corner in it
+     had no layout float32 leaves the right way up: the line stayed, and A1 read back with
+     3 folds. The sliver is a line as float32 sees it, and goes on, with the line's corner,
+     into the pocket's wall. A 42 mm dovetail plate with a 4.108 mm head 2.755 deep had a
+     sliver with area on A1's floor that float32 turns right over (3 folds read back); it
+     goes into the triangle across its long side. And with a 4.112 mm head, two lines and a
+     sliver along one straight run lay across a sliver 2 microns high and 23 mm long, whose
+     far corner every short triangle on the run reaches, and float32 turns some over (A1
+     read back with 10 folds, A2 with 3); it goes, with all their corners, into the
+     triangle beside it in its plane. That design also keeps lines that fold nothing and
+     that nothing can take (A1 3 triangles with no area, its allowance), which holds that
+     such a line is kept: dropped, it leaves the piece open. */
   const FIXED = [
     ['#89: 37.5 mm, wall bowtie from above, 7.8 mm magnet', { pitch: 37.5, drawerW: 150, drawerD: 75, bedW: 90,
       bedD: 400, connector: 'bowtie', keyMount: 'wall', keyInsert: 'top', magnets: true, magnetD: 7.8,
@@ -4056,6 +4070,16 @@ console.log('\nopen edges, as the page counts them after a build, and the design
       drawerD: 137.97, bedW: 64.39, bedD: 400, mLeft: 0.09, mRight: 0.73, mFront: 1.83, mBack: 0.11, connector: 'puzzlekey',
       keyMount: 'wall', keyInsert: 'bottom', tolerance: 'standard', baseMode: 'bosses', outerRadius: 0.64, screws: true,
       screwHoleD: 2, screwHeadD: 1 }, { A1: 35 }],
+    ['#117: 42 mm, 4 x 2 cells, 3.909 head 3.267 deep (a line across a sliver, into the wall)', { pitch: 42,
+      drawerW: 168, drawerD: 84, bedW: 400, bedD: 400, connector: 'none', magnets: true, screws: true, screwHoleD: 3,
+      screwHeadD: 3.909, screwHeadDepth: 3.267 }, {}],
+    ['#117: 42 mm, dovetail, 4.108 head 2.755 deep (a sliver float32 turns over)', { pitch: 42, drawerW: 84,
+      drawerD: 126, bedW: 96.6, bedD: 96.6, marginMode: 'auto', connector: 'dovetail', tolerance: 'standard',
+      baseMode: 'solid', outerRadius: 2.77, screws: true, screwHoleD: 2, screwHeadD: 4.108, screwHeadDepth: 2.755 }, {}],
+    ['#117: 42 mm, dovetail, 4.112 head 2.755 deep (carried on into its plane)', { pitch: 42, drawerW: 84,
+      drawerD: 126, bedW: 96.6, bedD: 96.6, marginMode: 'auto', connector: 'dovetail', tolerance: 'standard',
+      baseMode: 'solid', outerRadius: 2.77, screws: true, screwHoleD: 2, screwHeadD: 4.112, screwHeadDepth: 2.755 }, {},
+      { A1: 3 }],
   ];
   for (const [name, over, fours, flats = {}] of FIXED) {
     const ps = measure(over);
@@ -4095,27 +4119,78 @@ console.log('\nopen edges, as the page counts them after a build, and the design
       `${p.id} ${p.wind} wound twice, ${p.file.folds} folds read back`).join('; ')}`);
     if (off.length) bad++;
   }
-  /* A line kept (#117's own 42 mm family, its head 3.267 deep, 4 x 2 cells). On a magnet
-     pocket's roof in A1 a three-corner line lies across a polygon that is itself a sliver,
-     |cross| 2.4e-6: with the line's corner in it, the only layout of that polygon with
-     area has a triangle float32 turns right over. So the line stays as it was, and A1
-     reads back with 3 folds (9 on #115's head), the line's own. Held to no open edge and
-     no more than those 3 folds: it is what keeps a line whose polygon cannot take its
-     corners (dropped all the same, A1 has 3 open edges). The next fix shows here. */
-  {
-    const ps = measure({ pitch: 42, drawerW: 168, drawerD: 84, bedW: 400, bedD: 400, connector: 'none',
-      magnets: true, screws: true, screwHoleD: 3, screwHeadD: 3.909, screwHeadDepth: 3.267 });
-    const off = ps.filter((p) => p.open || p.folds || p.wind || p.inverted || p.four || p.file.open ||
-      p.file.folds > (p.id === 'A1' ? 3 : 0) || p.file.wind || p.file.inverted || p.file.four);
-    const a1 = ps.find((p) => p.id === 'A1');
-    console.log(`  ${'#117: 42 mm, 4 x 2, head 3.267 deep, a line kept'.padEnd(58)} ${off.length ? off.map((p) =>
-      `${p.id} ${p.open} open, ${p.folds} folds; read back ${p.file.open} open, ${p.file.folds} folds`).join('; ') +
-      '   FAIL' : ps.map((p) => `${p.id} ${p.file.folds} folds read back`).join('; ') +
-      (a1 && a1.file.folds < 3 ? '   (fewer than on file: lower the 3)' : '')}`);
-    if (off.length) bad++;
-  }
   console.log(`  openEdges against the edges counted as strings, every piece above: ${disagree ? `${disagree} DISAGREE` : 'the same'}`);
   if (disagree) bad++;
+}
+
+/* layFinished (#117) asked directly, on polygons taken out of three real pieces as they
+ * came to it: every polygon with a corner near the faces in question, the corners to the
+ * last bit (test/lay-finished.json; a table of corners, and each polygon as its corners'
+ * places in it, its plane's normal and w). Each holds what no design above can show.
+ *
+ * - A loop carried on is not written. A pinched face's loops are polygons of their own,
+ *   so a line can lie across one, and the loop can be carried on, corners and all, into
+ *   the polygon across its own straight side; then its ground is in that polygon. No page
+ *   design has been found that does this, so this takes the 4 x 2 roof row's magnet pocket
+ *   (A1), whose line lies across an 8 nm sliver [X, Q, R] that goes into the pocket's wall,
+ *   and pinches that sliver: [X, Q, R, X', A, B], X' 0.2 microns from X, splits into the
+ *   loop [X, Q, R] and a small triangle. Written as well, the loop opened 3 edges, in the
+ *   mesh and the file. Held to: every edge used as often as before, odd or even, in the
+ *   mesh and read back, and no fold read back.
+ * - The two gates that keep a clean piece's bytes. A sliver float32 turns over that folds
+ *   nothing goes nowhere: a wall face at 36.37 mm (a wall bowtie and corner pockets, A1)
+ *   leans a hair out of square, float32 turns one triangle of it, and nothing lies back to
+ *   back with it, so layFinished hands back the very array it was given (without the gate,
+ *   97 designs that read back clean changed bytes). And only a line that folds the file
+ *   starts a carry: the 4.112 mm dovetail row's A1 keeps 3 lines that fold nothing and
+ *   that no polygon across can take, each written as it came. */
+console.log('\nlayFinished on polygons taken out of three pieces:');
+{
+  const fx = require('./lay-finished.json');
+  const unpack = (c) => c.p.map(([ix, nx, ny, nz, w]) => ({ verts: ix.map((i) => c.v[i].slice()), plane: { n: [nx, ny, nz], w } }));
+  const key = (v) => v.map((x) => Math.round(x * 1000) / 1000).join(',');
+  // the edges an odd number of triangles use, keyed to a thousandth, and the folds; in the mesh or as written
+  const look = (polys, written) => {
+    const tris = G.polysToTriangles(polys).map((t) => written ? t.map((v) => v.map(Math.fround)) : t);
+    const uses = new Map();
+    for (const t of tris)
+      for (let i = 0; i < 3; i++) {
+        const a = key(t[i]), b = key(t[(i + 1) % 3]), k = a < b ? a + '|' + b : b + '|' + a;
+        uses.set(k, (uses.get(k) || 0) + 1);
+      }
+    return { odd: new Set([...uses].filter(([, c]) => c % 2).map(([k]) => k)),
+      folds: checkOrientation(tris.map((t) => ({ verts: t }))).folds };
+  };
+  const row = (name, fails) => {
+    console.log(`  ${name.padEnd(58)} ${fails.length ? `${fails.join('; ')}   FAIL` : 'holds'}`);
+    if (fails.length) bad++;
+  };
+  {
+    const c = fx.loop, polys = unpack(c), s = polys[c.sliver], [X, Q, R] = s.verts, X2 = [X[0] + 2e-4, X[1], X[2]];
+    polys[c.sliver] = { verts: [X, Q, R, X2, [X2[0] + 0.3, X2[1] + 0.1, X2[2]], [X2[0] + 0.3, X2[1] - 0.1, X2[2]]],
+      plane: s.plane };
+    const out = G.layFinished(polys), fails = [];
+    for (const written of [false, true]) {
+      const a = look(polys, written), b = look(out, written);
+      const moved = [...a.odd].filter((k) => !b.odd.has(k)).length + [...b.odd].filter((k) => !a.odd.has(k)).length;
+      if (moved) fails.push(`${moved} edges ${written ? 'read back' : 'in the mesh'} now used odd where even, or even where odd`);
+      if (written && b.folds) fails.push(`${b.folds} folds read back`);
+    }
+    row('a loop carried on is not written (roof, sliver pinched)', fails);
+  }
+  {
+    const polys = unpack(fx.foldgate);
+    row('a sliver float32 turns over, folding nothing, stays', G.layFinished(polys) === polys ? [] : ['laid out again']);
+  }
+  {
+    const c = fx.badgate, polys = unpack(c), out = G.layFinished(polys), fails = [];
+    const gone = c.lines.filter((i) => !out.includes(polys[i]));
+    if (gone.length) fails.push(`${gone.length} of its ${c.lines.length} lines that fold nothing carried on`);
+    const a = look(polys, true), b = look(out, true);
+    if ([...a.odd].some((k) => !b.odd.has(k)) || [...b.odd].some((k) => !a.odd.has(k))) fails.push('edges opened');
+    if (b.folds) fails.push(`${b.folds} folds read back`);
+    row('a line that folds nothing starts no carry (4.112 dovetail)', fails);
+  }
 }
 
 /* Every parameter in DEFAULTS is read by somebody.
