@@ -5228,6 +5228,30 @@ async function downloadBinZip() {
   saveBlobAsync(await zip.generateAsync({ type: 'blob', ...ZIP_DEFLATE }),
                 `drawerforge-bins-${grid().nx}x${grid().ny}.zip`);
 }
+/* For CAD (#25): one bin type as a STEP solid, and every part in a ZIP, the dividers and
+   lids beside the bins, with a README saying what the files are (DF.stepParts and
+   stepFile in core.js). Named as the STL of the same part is named. */
+async function downloadTypeStep(t, btn) {
+  const polys = geomFor(t.b).polys;
+  const [r] = await DF.stepParts([{ name: fileName(t), polys }]);
+  if (r.error) throw new Error(r.error);
+  saveBlob(r.text, fileName(t) + '.step');
+  DF.stepShow(btn, DF.stepMeta(polys));
+}
+async function downloadStepZip(btn) {
+  if (!scoped().length) return;
+  const names = typeNames();
+  const parts = types().map((t) => ({ name: names.get(t.key), polys: geomFor(t.b).polys }))
+    .concat(dividerParts().map((d) => ({ name: dividerName(d), polys: d.polys })))
+    .concat(lidParts().map((d) => ({ name: lidName(d), polys: L_LID(d.b).polys })));
+  const res = await DF.stepParts(parts);
+  const zip = new JSZip();
+  for (const r of res) if (!r.error) zip.file(r.name + '.step', r.text);
+  zip.file('README.txt', DF.stepReadme(`DRAWERFORGE BINS ${grid().nx} x ${grid().ny}, FOR CAD`, res));
+  saveBlobAsync(await zip.generateAsync({ type: 'blob', ...ZIP_DEFLATE }),
+                `drawerforge-bins-${grid().nx}x${grid().ny}-step.zip`);
+  DF.stepShow(btn, DF.stepZipMeta(res.filter((r) => !r.error && !r.fused).length, 'part'));
+}
 function saveBlobAsync(blob, name) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -5544,6 +5568,19 @@ function renderExport() {
       exRow(typeLabel(t),
             `${DF.bytes(DF.stlBytes(geomFor(t.b).polys))} · STL`, 'STL',
             () => downloadType(t), { 'data-ex': 'stl' });
+    /* For editing in CAD rather than printing: each bin type as a STEP solid (DF.stepMeta
+       says what is exact and what is faceted, and, once a file has been written, how
+       many bodies it holds). The ZIP has the dividers and lids too. */
+    exGroup('For CAD');
+    const several = ts.filter((t) => { const k = DF.stepKnown.get(geomFor(t.b).polys); return k && !k.fused; }).length;
+    const zipBtn = exRow('Every part, for CAD', DF.stepZipMeta(several, 'part'),
+          'Download', () => downloadStepZip(zipBtn),
+          { 'data-ex': 'stepzip', 'aria-label': 'Download every part for CAD (STEP files in a ZIP)' });
+    for (const t of ts) {
+      const btn = exRow(typeLabel(t), DF.stepMeta(geomFor(t.b).polys), 'STEP',
+            () => downloadTypeStep(t, btn),
+            { 'data-ex': 'step', 'aria-label': `Download the ${typeLabel(t)} bin for CAD (STEP)` });
+    }
   }
 }
 function updateExportTail() {

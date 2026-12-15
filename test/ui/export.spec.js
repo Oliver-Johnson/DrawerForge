@@ -263,8 +263,11 @@ test('the baseplates dialog keeps up with a build running behind it', async ({ p
   await expect(page.locator('#exFit')).toHaveClass(/exfit ok/, { timeout: 45000 });
   await expect(page.locator('#exFiles [data-ex="zip"]')).toBeEnabled();
   await expect(page.locator('#exFiles [data-ex="plate"]').first()).toBeVisible();
-  await expect(page.locator('#exFiles .exrow').filter({ hasText: 'Piece A1' }))
+  // the STL row: the For CAD group below it has a row named for the piece too (#25)
+  await expect(page.locator('#exFiles .exrow')
+    .filter({ hasText: 'Piece A1', has: page.locator('[data-ex="piece"]') }))
     .toContainText(/KB|MB/);
+  await expect(page.locator('#exFiles [data-ex="stepzip"]')).toBeEnabled();
   await client.send('Emulation.setCPUThrottlingRate', { rate: 1 });
 });
 

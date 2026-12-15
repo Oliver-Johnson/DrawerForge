@@ -7,7 +7,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-/iZNvQ2B9CNPeeW09W8vlnoRzWSen9WJooDToJ317Cs=' 'sha256-Y5u07w5ldIMteKGJcTBu0FqedIdpvlCpvSELPwTnT9Y=' 'sha256-b6nvi5ZhXuxjEMTgDFEjAJbkHQAa5arHzOSqGxfSONs=' 'sha256-uhAZKxM5pwgFUV8axriG0Z5kBzL87PPZvyS8d+EtiNM=' 'sha256-R3ZqJ10c87rvRz5Scq24ZAejv3ItUUfJ+k3HqUC1iEo=' 'sha256-Vvs3dIipmB1Ngo/THuReJzVBFimaAgl6OStqM+8gcwQ=' 'sha256-A+Gpkhz5zdKZIwL1Cso6yZV7TacB7XHwiqVJL9FDWtA=' 'sha256-ovUUh/m38wcP5prvm4QeDTfixsr9r+VfOWnRK7mUeJc='; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-/iZNvQ2B9CNPeeW09W8vlnoRzWSen9WJooDToJ317Cs=' 'sha256-ejzz9rrvi7A5nbtOVFE3f9K7+zJqJqASOKs4BKMrDpQ=' 'sha256-a7No0mhlJjZnv8xSGm9MseQ4aaJ9/TTyJBmMA52vPBc=' 'sha256-uhAZKxM5pwgFUV8axriG0Z5kBzL87PPZvyS8d+EtiNM=' 'sha256-R3ZqJ10c87rvRz5Scq24ZAejv3ItUUfJ+k3HqUC1iEo=' 'sha256-Vvs3dIipmB1Ngo/THuReJzVBFimaAgl6OStqM+8gcwQ=' 'sha256-kya8BUOd4lA0xwnPoWwsjWtbPP4hcSQbomcRw+r8ABg=' 'sha256-ovUUh/m38wcP5prvm4QeDTfixsr9r+VfOWnRK7mUeJc='; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gridfinity Baseplate Generator for Any Drawer — Drawerforge</title>
 <meta name="description" content="Free Gridfinity baseplate generator. Enter your drawer's internal size and it works out the grid, splits the plate to fit your printer bed, adds printable joints and exports STL and 3MF. Runs entirely in your browser.">
@@ -7586,6 +7586,557 @@ function build3mfXML(items) {
   return { model, contentTypes, rels };
 }
 
+// ---------- STEP ----------
+/* A STEP file for editing in CAD (#25): ISO 10303-21, AP214, a boundary representation
+ * built from the mesh the engines make. What a CAD program receives, and why:
+ *
+ * - Points, edges and faces are shared, so each solid is one closed shell that a kernel
+ *   reads as a solid, not a heap of triangles.
+ * - Neighbouring faces on one plane are merged into one face, with inner loops where the
+ *   flat region has holes in it, and a point left in the middle of a straight edge is
+ *   taken out. So a floor, a wall or the top of a plate arrives as one face you can
+ *   select and sketch on. Curved surfaces stay faceted: the engines build them from
+ *   facets, and nothing here pretends they were cylinders.
+ * - The engines build a part from closed shells that overlap (docs/ENGINE.md section 1),
+ *   which a slicer fuses and a CAD program does not. stepSolids unions them here, for the
+ *   file only: the BSP from csgSubtract, each shell's surface clipped against every shell
+ *   it overlaps, the seams mended by healCsgSeams as every cut is. The union is checked
+ *   before it is used, and where it does not come out as closed solids with the volume
+ *   it should have, the part goes out as one solid per shell instead and `fused` says so,
+ *   so the page can tell you to combine the bodies in your CAD. Nothing open is written:
+ *   a part whose own shells are not closed throws.
+ *
+ * test/step-check.js reads the files back without a kernel; the OpenCascade validation
+ * is in the report on #25.
+ */
+const STEP_WELD = 1000;   // points keyed to a thousandth of a mm, as openEdges keys them
+const STEP_FLAT = 1e-6;   // a point this close to a plane is on it (measured gap: 1e-12 to 1e-3)
+const STEP_EK = 67108864; // edge keys: two point ids in one number, as openEdges makes them
+
+// a face's plane from its corners (Newell's normal, through their average); null if it has no area
+function stepPlane(P, loop) {
+  const m = [0, 0, 0], c = [0, 0, 0], n = loop.length;
+  for (let i = 0; i < n; i++) {
+    const a = P[loop[i]], b = P[loop[(i + 1) % n]];
+    m[0] += (a[1] - b[1]) * (a[2] + b[2]); m[1] += (a[2] - b[2]) * (a[0] + b[0]); m[2] += (a[0] - b[0]) * (a[1] + b[1]);
+    c[0] += a[0] / n; c[1] += a[1] / n; c[2] += a[2] / n;
+  }
+  const l = V.len(m);
+  if (l < 1e-12) return null;
+  const u = V.scale(m, 1 / l);
+  return { n: u, w: V.dot(u, c), area: l / 2 };
+}
+const stepOnPlane = (P, loop, pl) => loop.every((i) => Math.abs(V.dot(pl.n, P[i]) - pl.w) <= STEP_FLAT);
+
+/* The mesh as welded points and planar faces. A polygon whose corners do not lie on one
+   plane, which a weld can leave, is fanned from its average into triangles, which do. */
+function stepFaces(polys) {
+  const ids = new Map(), P = [];
+  const id = (v) => {
+    const k = Math.round(v[0] * STEP_WELD) + ',' + Math.round(v[1] * STEP_WELD) + ',' + Math.round(v[2] * STEP_WELD);
+    let i = ids.get(k);
+    if (i === undefined) { i = P.length; ids.set(k, i); P.push(v); }
+    return i;
+  };
+  const faces = [];
+  let bad = 0;
+  const add = (loop) => {
+    const pl = stepPlane(P, loop);
+    if (!pl) { bad++; return; }
+    faces.push({ loop, n: pl.n, w: pl.w });
+  };
+  for (const p of polys) {
+    const loop = [];
+    for (const v of p.verts) { const i = id(v); if (loop[loop.length - 1] !== i) loop.push(i); }
+    while (loop.length > 1 && loop[0] === loop[loop.length - 1]) loop.pop();
+    if (loop.length < 3) continue;
+    // a loop that retraces every edge it has encloses nothing (healCsgSeams' test)
+    const seen = new Map();
+    for (let i = 0; i < loop.length; i++) {
+      const a = loop[i], b = loop[(i + 1) % loop.length], k = a < b ? a * STEP_EK + b : b * STEP_EK + a;
+      seen.set(k, (seen.get(k) || 0) + 1);
+    }
+    if ([...seen.values()].every((c) => c % 2 === 0)) continue;
+    const pl = stepPlane(P, loop);
+    if (pl && stepOnPlane(P, loop, pl)) { faces.push({ loop, n: pl.n, w: pl.w }); continue; }
+    const c = [0, 0, 0];
+    for (const i of loop) { c[0] += P[i][0] / loop.length; c[1] += P[i][1] / loop.length; c[2] += P[i][2] / loop.length; }
+    const ci = id(c);
+    for (let i = 0; i < loop.length; i++) add([loop[i], loop[(i + 1) % loop.length], ci]);
+  }
+  if (P.length >= STEP_EK) throw new Error('stepFaces: too many points for the edge key');
+  return { P, faces, bad };
+}
+
+/* Each face's neighbour across each of its edges, and the closed shells the faces make.
+   An edge must be used as often one way as the other: once each way is the usual case,
+   and an edge where two shells touch (used twice each way) is paired round the edge, each
+   face with the next one on its own solid's side. Anything else is a hole or a face wound
+   the wrong way, and the answer is null: such a mesh has no closed shell to write. */
+function stepShells(P, faces) {
+  const uses = new Map();
+  faces.forEach((f, fi) => {
+    const L = f.loop, n = L.length;
+    f.nb = new Array(n);
+    for (let k = 0; k < n; k++) {
+      const a = L[k], b = L[(k + 1) % n], key = a < b ? a * STEP_EK + b : b * STEP_EK + a;
+      let u = uses.get(key);
+      if (!u) { u = []; uses.set(key, u); }
+      u.push({ f: fi, k, fw: a < b });
+    }
+  });
+  const par = faces.map((_, i) => i);
+  const find = (i) => { while (par[i] !== i) { par[i] = par[par[i]]; i = par[i]; } return i; };
+  const join = (x, y) => {
+    faces[x.f].nb[x.k] = y.f; faces[y.f].nb[y.k] = x.f;
+    const a = find(x.f), b = find(y.f); if (a !== b) par[a] = b;
+  };
+  for (const [key, u] of uses) {
+    const fw = u.filter((h) => h.fw), bw = u.filter((h) => !h.fw);
+    if (fw.length !== bw.length) return null;
+    if (fw.length === 1) { if (fw[0].f === bw[0].f) return null; join(fw[0], bw[0]); continue; }
+    // round the edge: sort the faces by the direction each leaves the edge in
+    const a = Math.floor(key / STEP_EK), b = key - a * STEP_EK;
+    const e = V.unit(V.sub(P[b], P[a]));
+    const t = Math.abs(e[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+    const s = V.unit(V.cross(e, t)), r = V.cross(e, s);
+    const all = u.map((h) => {
+      const n = faces[h.f].n, d = V.cross(n, h.fw ? e : V.scale(e, -1));   // into the face
+      const ang = Math.atan2(V.dot(d, r), V.dot(d, s));
+      return { h, ang: ang < 1e-9 - Math.PI ? Math.PI : ang, up: V.dot(V.scale(n, -1), V.cross(e, d)) > 0 };
+    /* Two faces back to back (bosses that abut rather than overlap, see plate-audit.js)
+       leave the edge at one angle: the one whose solid lies behind it goes first, so
+       each pairs with the face on its own solid's side. */
+    }).sort((x, y) => (Math.abs(x.ang - y.ang) > 1e-9 ? x.ang - y.ang : x.up - y.up));
+    const m = all.length, next = (i) => (i + (all[i].up ? 1 : m - 1)) % m;
+    for (let i = 0; i < m; i++) {
+      const j = next(i);
+      if (all[i].h.fw === all[j].h.fw || next(j) !== i || all[i].h.f === all[j].h.f) return null;
+      if (all[i].h.fw) join(all[i].h, all[j].h);
+    }
+  }
+  stepFans(P, faces);
+  const byRoot = new Map();
+  faces.forEach((_, i) => { const r = find(i); if (!byRoot.has(r)) byRoot.set(r, []); byRoot.get(r).push(i); });
+  return [...byRoot.values()];
+}
+/* A point a shell passes through twice, as a shell that touches itself along an edge
+   does, is two points of the solid in the same place: each fan of faces round it, joined
+   across the edges paired above, gets a point of its own. Then every edge of a shell is
+   one pair of faces, as a manifold solid's must be. */
+function stepFans(P, faces) {
+  const at = (f, v, from) => {
+    const L = faces[f].loop;
+    for (let k = 0; k < L.length; k++) if (L[k] === v && L[(k + L.length - 1) % L.length] === from) return k;
+    return -1;
+  };
+  const base = [], ids = [];
+  let n = 0;
+  faces.forEach((f) => { base.push(n); n += f.loop.length; });
+  const par = Array.from({ length: n }, (_, i) => i);
+  const find = (i) => { while (par[i] !== i) { par[i] = par[par[i]]; i = par[i]; } return i; };
+  faces.forEach((f, fi) => {
+    const L = f.loop;
+    for (let k = 0; k < L.length; k++) {
+      // the corner at the start of edge k, and the neighbour's corner at the end of it
+      const v = L[k], w = L[(k + 1) % L.length], g = f.nb[k], kg = at(g, v, w);
+      if (kg >= 0) { const a = find(base[fi] + k), b = find(base[g] + kg); if (a !== b) par[a] = b; }
+    }
+  });
+  const fan = new Map();   // point -> the fan that keeps it
+  faces.forEach((f, fi) => {
+    f.loop.forEach((v, k) => {
+      const r = find(base[fi] + k);
+      let m = fan.get(v);
+      if (!m) { m = new Map([[r, v]]); fan.set(v, m); }
+      if (!m.has(r)) { m.set(r, P.length); P.push(P[v]); }
+      ids.push([fi, k, m.get(r)]);
+    });
+  });
+  for (const [fi, k, v] of ids) faces[fi].loop[k] = v;
+}
+
+// the volume a closed shell's faces enclose: positive for a solid wound outward
+function stepVolume(P, faces, shell) {
+  let v = 0;
+  for (const fi of shell) {
+    const L = faces[fi].loop, o = P[L[0]];
+    for (let i = 2; i < L.length; i++) v += V.dot(o, V.cross(P[L[i - 1]], P[L[i]]));
+  }
+  return v / 6;
+}
+function stepBox(P, faces, shell) {
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (const fi of shell) for (const i of faces[fi].loop)
+    for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], P[i][k]); hi[k] = Math.max(hi[k], P[i][k]); }
+  return { lo, hi };
+}
+
+/* One shell's faces merged by plane, as bounded faces: [{ n, bounds: [outer, ...inner] }],
+   each bound a loop of point ids wound about n (outer anticlockwise, inner clockwise).
+   Faces join a face across an edge when they lie on its first face's plane. A merged face
+   whose boundary would pass through one point twice gives up the faces at that point; one
+   that does not come out as one outer loop with holes falls back to its faces as they were.
+   Null if a face of the mesh is itself not a simple loop. */
+function stepMerged(P, faces, shell) {
+  const group = new Map(), out = [];
+  const flat = (seed, fi) => {
+    const f = faces[fi], s = faces[seed];
+    return V.dot(f.n, s.n) > 1 - 1e-9 && f.loop.every((i) => Math.abs(V.dot(s.n, P[i]) - s.w) <= STEP_FLAT);
+  };
+  for (const fi of shell) {
+    if (group.has(fi)) continue;
+    const g = [fi]; group.set(fi, fi);
+    for (let q = 0; q < g.length; q++)
+      for (const nb of faces[g[q]].nb)
+        if (!group.has(nb) && flat(fi, nb)) { group.set(nb, fi); g.push(nb); }
+    let todo = [g];
+    while (todo.length) {
+      const grp = todo.pop();
+      const r = stepLoops(P, faces, grp);
+      if (r.face) { out.push(r.face); continue; }
+      if (grp.length === 1) return null;
+      if (r.pinch === null) { for (const f of grp) todo.push([f]); continue; }
+      // the faces at the pinch go on their own, and what is left regroups by adjacency
+      const rest = new Set();
+      for (const f of grp) {
+        if (faces[f].loop.includes(r.pinch)) todo.push([f]);
+        else rest.add(f);
+      }
+      while (rest.size) {
+        const [s] = rest; rest.delete(s);
+        const sub = [s];
+        for (let q = 0; q < sub.length; q++)
+          for (const nb of faces[sub[q]].nb) if (rest.has(nb)) { rest.delete(nb); sub.push(nb); }
+        todo.push(sub);
+      }
+    }
+  }
+  return out;
+}
+// the boundary of a group of faces on one plane: { face } or { pinch: point id | null }
+function stepLoops(P, faces, grp) {
+  const inG = new Set(grp), next = new Map();
+  for (const fi of grp) {
+    const L = faces[fi].loop, n = L.length;
+    for (let k = 0; k < n; k++) {
+      if (inG.has(faces[fi].nb[k])) continue;
+      const a = L[k];
+      if (next.has(a)) return { pinch: a };
+      next.set(a, L[(k + 1) % n]);
+    }
+  }
+  const n = faces[grp[0]].n, bounds = [];
+  let outer = -1;
+  for (const start of next.keys()) {      // a walked point is deleted, so is not visited
+    const loop = [];
+    let v = start;
+    while (next.has(v)) { loop.push(v); const w = next.get(v); next.delete(v); v = w; }
+    if (v !== start || loop.length < 3) return { pinch: null };
+    const pl = stepPlane(P, loop);
+    if (!pl) return { pinch: null };
+    if (V.dot(pl.n, n) > 0) { if (outer >= 0) return { pinch: null }; outer = bounds.length; }
+    bounds.push(loop);
+  }
+  if (outer < 0) return { pinch: null };
+  if (outer > 0) bounds.unshift(bounds.splice(outer, 1)[0]);
+  return { face: { n, bounds } };
+}
+
+/* A point in the middle of a straight edge, met by that edge's two halves and nothing
+   else, is taken out of both faces' loops: the two halves become one edge. */
+function stepStraighten(P, merged) {
+  const adj = new Map(), at = new Map();
+  const link = (a, b) => { if (!adj.has(a)) adj.set(a, new Set()); adj.get(a).add(b); };
+  for (const f of merged) for (const L of f.bounds) {
+    L.alive = L.length;
+    for (let i = 0; i < L.length; i++) {
+      link(L[i], L[(i + 1) % L.length]); link(L[(i + 1) % L.length], L[i]);
+      if (!at.has(L[i])) at.set(L[i], []);
+      at.get(L[i]).push(L);
+    }
+  }
+  const gone = new Set();
+  for (const [v, s] of adj) {
+    if (s.size !== 2) continue;
+    const [u, w] = s, ls = at.get(v);
+    if (ls.length !== 2 || adj.get(u).has(w) || ls.some((L) => L.alive <= 3)) continue;
+    const d = V.sub(P[w], P[u]), t = V.dot(V.sub(P[v], P[u]), d) / V.dot(d, d);
+    if (!(t > 0 && t < 1) || V.len(V.sub(P[v], V.add(P[u], V.scale(d, t)))) > STEP_FLAT) continue;
+    gone.add(v);
+    for (const L of ls) L.alive--;
+    adj.get(u).delete(v); adj.get(u).add(w); adj.get(w).delete(v); adj.get(w).add(u);
+  }
+  if (gone.size)
+    for (const f of merged) f.bounds = f.bounds.map((L) => L.filter((i) => !gone.has(i)));
+  return gone.size;
+}
+
+/* What makes a shell closed, asked of the bounded faces about to be written: every edge
+   used twice, once each way, and V - E + F - (inner loops) = 2 - 2 x genus. */
+function stepClosed(merged) {
+  const dir = new Map(), pts = new Set();
+  let loops = 0;
+  for (const f of merged) for (const L of f.bounds) {
+    loops++;
+    if (L.length < 3) return false;
+    for (let i = 0; i < L.length; i++) {
+      const a = L[i], b = L[(i + 1) % L.length];
+      if (a === b) return false;
+      pts.add(a);
+      const k = a < b ? a * STEP_EK + b : b * STEP_EK + a, s = a < b ? 1 : 2;
+      const c = dir.get(k) || 0;
+      if (c & s) return false;
+      dir.set(k, c | s);
+    }
+  }
+  for (const c of dir.values()) if (c !== 3) return false;
+  const chi = pts.size - dir.size + merged.length - (loops - merged.length);
+  return chi % 2 === 0 && chi <= 2;
+}
+
+/* A part's polygons as solids: { P, solids, fused, why, shells, faces, voids }. Each solid
+   is a list of shells of bounded faces, the first its outside and any more the voids
+   inside it, wound as the solid's boundary is (facing into the void). `shells` counts the
+   closed shells the engine built; `fused` says whether they went out as their union, one
+   solid for each piece of the part that does not touch another, and `why` why not. */
+function stepSolids(polys, opts) {
+  opts = opts || {};
+  const base = stepFaces(polys);
+  const shells = stepShells(base.P, base.faces);
+  if (!shells || base.bad) throw new Error('the mesh is not closed, so it has no solid to write');
+  for (const s of shells)
+    if (!(stepVolume(base.P, base.faces, s) > 0)) throw new Error('a shell of the mesh is inside out');
+  let use = { P: base.P, faces: base.faces, solids: shells.map((s) => [s]) };
+  let fused = shells.length === 1, why = null;
+  if (shells.length > 1 && opts.union !== false) {
+    const u = stepUnion(base, shells);
+    if (typeof u === 'string') why = u; else { use = u; fused = true; }
+  }
+  const solids = [];
+  let faces = 0, voids = 0;
+  for (const sol of use.solids) {
+    const out = [];
+    for (const s of sol) {
+      let m = opts.merge === false ? null : stepMerged(use.P, use.faces, s);
+      if (m) { stepStraighten(use.P, m); if (!stepClosed(m)) m = null; }
+      if (!m) {
+        m = s.map((fi) => ({ n: use.faces[fi].n, bounds: [use.faces[fi].loop.slice()] }));
+        if (!stepClosed(m)) throw new Error('a shell of the mesh is not closed');
+      }
+      faces += m.length;
+      out.push(m);
+    }
+    voids += out.length - 1;
+    solids.push(out);
+  }
+  return { P: use.P, solids, fused, why, shells: shells.length, faces, voids, polys: polys.length };
+}
+
+/* The union of a part's closed shells, or why not where it is not sound. Each shell's
+   polygons are clipped by the BSP of every shell whose box they meet: what is inside
+   another goes; where two shells share a face facing the same way, the lower-numbered
+   shell keeps it (the second clip, of the faces flipped: csg.js's union does the same);
+   where two touch face to face, both go. Then the seams are mended, and the result is
+   only used if it is closed shells, none inside out, inside the parts' box, with a volume
+   no less than the largest shell's and no more than all of them together. */
+function stepUnion(base, shells) {
+  const { P, faces } = base;
+  const polysOf = (s) => s.map((fi) => ({ verts: faces[fi].loop.map((i) => P[i]),
+                                         plane: { n: faces[fi].n, w: faces[fi].w } }));
+  const boxes = shells.map((s) => stepBox(P, faces, s));
+  const meet = (a, b) => [0, 1, 2].every((k) => a.lo[k] <= b.hi[k] + 0.01 && b.lo[k] <= a.hi[k] + 0.01);
+  const trees = [];
+  const out = [];
+  // a polygon clear of a shell's box is outside it, so only the ones that meet it are clipped
+  const near = (p, b) => {
+    for (let k = 0; k < 3; k++) {
+      let lo = Infinity, hi = -Infinity;
+      for (const v of p.verts) { if (v[k] < lo) lo = v[k]; if (v[k] > hi) hi = v[k]; }
+      if (lo > b.hi[k] + 0.01 || hi < b.lo[k] - 0.01) return false;
+    }
+    return true;
+  };
+  shells.forEach((s, i) => {
+    let ps = polysOf(s);
+    shells.forEach((t, j) => {
+      if (j === i || !ps.length || !meet(boxes[i], boxes[j])) return;
+      const there = [], clear = [];
+      for (const p of ps) (near(p, boxes[j]) ? there : clear).push(p);
+      if (!there.length) return;
+      const tree = trees[j] || (trees[j] = new BspNode(polysOf(t)));
+      let cut = tree.clipPolygons(there);
+      if (j < i) cut = tree.clipPolygons(cut.map(flipPoly)).map(flipPoly);
+      ps = clear.concat(cut);
+    });
+    for (const p of ps) out.push(p);
+  });
+  let healed;
+  try { healed = healCsgSeams(out); } catch (e) { return 'the seams could not be mended'; }
+  const r = stepFaces(healed);
+  if (r.bad) return 'a face of the union has no area';
+  if (!stepCaps(r.P, r.faces)) return 'the union has a gap';
+  const sh = stepShells(r.P, r.faces);
+  if (!sh) return 'the union is not closed';
+  const vols = sh.map((s) => stepVolume(r.P, r.faces, s));
+  if (vols.some((v) => !(Math.abs(v) > 1e-9))) return 'a shell of the union encloses nothing';
+  const was = shells.map((s) => stepVolume(P, faces, s));
+  const vol = vols.reduce((a, b) => a + b, 0), sum = was.reduce((a, b) => a + b, 0);
+  if (vol < Math.max(...was) - 1e-3 || vol > sum + 1e-3) return 'the union has the wrong volume';
+  const all = stepBox(P, faces, shells.flat()), now = stepBox(r.P, r.faces, sh.flat());
+  for (let k = 0; k < 3; k++)
+    if (Math.abs(all.lo[k] - now.lo[k]) > 0.01 || Math.abs(all.hi[k] - now.hi[k]) > 0.01) return 'the union is not the size of the part';
+  /* A shell wound inward is a void: room the overlapping shells close round without
+     filling, such as a column a quarter of a millimetre across where an L-shaped bin's
+     walls meet at its inside corner. It is part of the solid the mesh describes, the one a
+     slicer prints, so it goes in the file as a void, in the one solid whose box holds it. */
+  const boxes2 = sh.map((s) => stepBox(r.P, r.faces, s));
+  const outer = sh.map((_, i) => i).filter((i) => vols[i] > 0);
+  const solids = outer.map((i) => [sh[i]]);
+  for (let i = 0; i < sh.length; i++) {
+    if (vols[i] > 0) continue;
+    const b = boxes2[i];
+    const host = outer.filter((o) => [0, 1, 2].every((k) => boxes2[o].lo[k] <= b.lo[k] && b.hi[k] <= boxes2[o].hi[k]));
+    if (host.length !== 1) return 'a void of the union is not inside one solid';
+    solids[outer.indexOf(host[0])].push(sh[i]);
+  }
+  return { P: r.P, faces: r.faces, solids, volume: vol };
+}
+
+/* The gaps the mended union can still leave: a sliver of a face a few microns wide, where
+   two cuts crossed a face just past the weld's reach (VTOL), so that one side of the gap
+   runs straight and the other bends through a point 3 microns off the line: a 6 x 4 bin
+   with dividers, a scoop and a label shelf has one, 1.2 mm long, in the plane where its
+   feet meet the body. Each gap is closed with a face of its own, on the plane its edges
+   lie in, if it is a simple loop smaller than 0.01 mm2. False for anything else: an open
+   edge with no loop to close, a loop off its plane or larger than that, which leaves the
+   union unused. */
+function stepCaps(P, faces) {
+  const half = new Map();
+  for (const f of faces) {
+    const L = f.loop;
+    for (let i = 0; i < L.length; i++) {
+      const k = L[i] * STEP_EK + L[(i + 1) % L.length];
+      half.set(k, (half.get(k) || 0) + 1);
+    }
+  }
+  const next = new Map();
+  for (const [k, c] of half) {
+    const a = Math.floor(k / STEP_EK), b = k - a * STEP_EK, d = c - (half.get(b * STEP_EK + a) || 0);
+    if (d > 1) return false;
+    if (d === 1) { if (next.has(b)) return false; next.set(b, a); }   // the cap runs b to a
+  }
+  for (const start of next.keys()) {
+    const loop = [];
+    let v = start;
+    while (next.has(v)) { loop.push(v); const w = next.get(v); next.delete(v); v = w; }
+    if (v !== start || loop.length < 3) return false;
+    const pl = stepPlane(P, loop);
+    if (!pl || pl.area > 0.01 || !stepOnPlane(P, loop, pl)) return false;
+    faces.push({ loop, n: pl.n, w: pl.w });
+  }
+  return true;
+}
+
+/* STEP text: names in apostrophes, an apostrophe doubled, a backslash too, and anything
+   outside printable ASCII as \X2\hex\X0\ (ISO 10303-21's encoding). */
+const stepStr = (s) => "'" + [...String(s)].map((ch) => {
+  const c = ch.codePointAt(0);
+  if (ch === "'") return "''";
+  if (ch === '\\') return '\\\\';
+  if (c >= 0x20 && c < 0x7f) return ch;
+  if (c > 0xffff) return '\\X4\\' + c.toString(16).toUpperCase().padStart(8, '0') + '\\X0\\';
+  return '\\X2\\' + c.toString(16).toUpperCase().padStart(4, '0') + '\\X0\\';
+}).join('') + "'";
+// a REAL: never without its point, never -0
+function stepReal(x, d) {
+  let s = x.toFixed(d);
+  if (/^-0\.?0*$/.test(s)) s = s.slice(1);
+  s = s.replace(/(\.\d*?)0+$/, '$1');
+  return s.includes('.') ? s : s + '.';
+}
+
+/* One part as a STEP file: { text, solids, faces, fused, shells, polys }. `name` names
+   the product and its solids. */
+function stepFile(name, polys, opts) {
+  const r = stepSolids(polys, opts);
+  const lines = [];
+  let nid = 0;
+  const ent = (s) => { lines.push(`#${++nid}=${s};`); return '#' + nid; };
+  const pt = (v) => ent(`CARTESIAN_POINT('',(${stepReal(v[0], 6)},${stepReal(v[1], 6)},${stepReal(v[2], 6)}))`);
+  const dirs = new Map();
+  const dir = (d) => {
+    const k = `(${stepReal(d[0], 12)},${stepReal(d[1], 12)},${stepReal(d[2], 12)})`;
+    let e = dirs.get(k);
+    if (!e) { e = ent(`DIRECTION('',${k})`); dirs.set(k, e); }
+    return e;
+  };
+  const nm = stepStr(name);
+  const ctx = ent("APPLICATION_CONTEXT('core data for automotive mechanical design processes')");
+  ent(`APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,${ctx})`);
+  const pctx = ent(`PRODUCT_CONTEXT('',${ctx},'mechanical')`);
+  const prod = ent(`PRODUCT(${nm},${nm},'',(${pctx}))`);
+  ent(`PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,(${prod}))`);
+  const pdf = ent(`PRODUCT_DEFINITION_FORMATION('','',${prod})`);
+  const pdc = ent(`PRODUCT_DEFINITION_CONTEXT('part definition',${ctx},'design')`);
+  const pd = ent(`PRODUCT_DEFINITION('design','',${pdf},${pdc})`);
+  const pds = ent(`PRODUCT_DEFINITION_SHAPE('','',${pd})`);
+  const mm = ent('(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))');
+  const rad = ent('(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.))');
+  const sr = ent('(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_UNIT())');
+  const unc = ent(`UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-05),${mm},'distance_accuracy_value','confusion accuracy')`);
+  const gctx = ent(`(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((${unc}))` +
+                   `GLOBAL_UNIT_ASSIGNED_CONTEXT((${mm},${rad},${sr}))REPRESENTATION_CONTEXT('Context #1','3D Context with UNIT and UNCERTAINTY'))`);
+  const origin = ent(`AXIS2_PLACEMENT_3D('',${pt([0, 0, 0])},${dir([0, 0, 1])},${dir([1, 0, 0])})`);
+  const items = [origin];
+  r.solids.forEach((sol, si) => {
+    const P = r.P, vtx = new Map(), edges = new Map(), pts = new Map();
+    const pOf = (i) => { let e = pts.get(i); if (!e) { e = pt(P[i]); pts.set(i, e); } return e; };
+    const vOf = (i) => { let e = vtx.get(i); if (!e) { e = ent(`VERTEX_POINT('',${pOf(i)})`); vtx.set(i, e); } return e; };
+    const edge = (a, b) => {
+      const k = a < b ? a * STEP_EK + b : b * STEP_EK + a;
+      let e = edges.get(k);
+      if (!e) {
+        const [s, t] = a < b ? [a, b] : [b, a], d = V.sub(P[t], P[s]), l = V.len(d);
+        const line = ent(`LINE('',${pOf(s)},${ent(`VECTOR('',${dir(V.scale(d, 1 / l))},${stepReal(l, 6)})`)})`);
+        e = ent(`EDGE_CURVE('',${vOf(s)},${vOf(t)},${line},.T.)`);
+        edges.set(k, e);
+      }
+      return `ORIENTED_EDGE('',*,*,${e},${a < b ? '.T.' : '.F.'})`;
+    };
+    const face = (f) => {
+      const outer = f.bounds[0], pl = stepPlane(P, outer) || { n: f.n };
+      const n = pl.n, e0 = V.sub(P[outer[1]], P[outer[0]]);
+      let x = V.sub(e0, V.scale(n, V.dot(e0, n)));
+      x = V.len(x) > 1e-12 ? V.unit(x) : V.unit(V.cross(n, Math.abs(n[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]));
+      const plane = ent(`PLANE('',${ent(`AXIS2_PLACEMENT_3D('',${pOf(outer[0])},${dir(n)},${dir(x)})`)})`);
+      const bounds = f.bounds.map((L, bi) => {
+        const oes = L.map((a, i) => ent(edge(a, L[(i + 1) % L.length])));
+        const loop = ent(`EDGE_LOOP('',(${oes.join(',')}))`);
+        return ent(`${bi ? 'FACE_BOUND' : 'FACE_OUTER_BOUND'}('',${loop},.T.)`);
+      });
+      return ent(`ADVANCED_FACE('',(${bounds.join(',')}),${plane},.T.)`);
+    };
+    const shell = ent(`CLOSED_SHELL('',(${sol[0].map(face).join(',')}))`);
+    /* A void's shell is written facing out of the void and named reversed (.F.), as
+       ISO 10303-42 has a brep_with_voids' voids. */
+    const voids = sol.slice(1).map((faces) => ent(`ORIENTED_CLOSED_SHELL('',*,${ent(`CLOSED_SHELL('',(${faces.map((f) =>
+      face({ n: V.scale(f.n, -1), bounds: f.bounds.map((L) => L.slice().reverse()) })).join(',')}))`)},.F.)`));
+    const sn = stepStr(r.solids.length > 1 ? `${name} ${si + 1}` : name);
+    items.push(ent(voids.length ? `BREP_WITH_VOIDS(${sn},${shell},(${voids.join(',')}))`
+                                : `MANIFOLD_SOLID_BREP(${sn},${shell})`));
+  });
+  const rep = ent(`ADVANCED_BREP_SHAPE_REPRESENTATION(${nm},(${items.join(',')}),${gctx})`);
+  ent(`SHAPE_DEFINITION_REPRESENTATION(${pds},${rep})`);
+  const head = ['ISO-10303-21;', 'HEADER;',
+    "FILE_DESCRIPTION(('Drawerforge part: planar faces, curved surfaces faceted'),'2;1');",
+    `FILE_NAME(${stepStr(name + '.step')},'',(''),(''),'Drawerforge','Drawerforge','');`,
+    "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));", 'ENDSEC;', 'DATA;'];
+  const text = head.concat(lines, ['ENDSEC;', 'END-ISO-10303-21;', '']).join('\n');
+  return { text, solids: r.solids.length, faces: r.faces, voids: r.voids, fused: r.fused, why: r.why,
+           shells: r.shells, polys: r.polys };
+}
+
 // ---------- print-plate packing ----------
 /* items: [{id, w, d, h, qty, stackable}] -> plates: [{items:[{id, x, y, rot, z}], used}]
    Shelf packing with rotation; stackable identical footprints pile up with zGap. */
@@ -7854,7 +8405,7 @@ const DEFAULTS = {
 };
 
 if (typeof module !== 'undefined') {
-  module.exports = { computeLayout, gridCells, halfStrips, pieceConnectors, keysMeet, jointsThatFit, buildPiece, buildTestTile, buildFitSample, jointKind, keyOutline, buildKey, puzzleShape, keyHalf, hclipPrm, snapTopClip, snapTopParts, snapTopPrm, keySiteOps, topPocketCup, snapTopPocket, build3mfXML, packPlates, optimizeForPlates, transformPolys, stlBinary, checkManifold, openEdges, DEFAULTS, csgSubtract, csgUnion, extrudePoly, socketCutter, polysToTriangles, layFinished,
+  module.exports = { computeLayout, gridCells, halfStrips, pieceConnectors, keysMeet, jointsThatFit, buildPiece, buildTestTile, buildFitSample, jointKind, keyOutline, buildKey, puzzleShape, keyHalf, hclipPrm, snapTopClip, snapTopParts, snapTopPrm, keySiteOps, topPocketCup, snapTopPocket, build3mfXML, stepFile, stepSolids, packPlates, optimizeForPlates, transformPolys, stlBinary, checkManifold, openEdges, DEFAULTS, csgSubtract, csgUnion, extrudePoly, socketCutter, polysToTriangles, layFinished,
     platePad, cornerBosses, mountLimits, MOUNT_BORE, pieceColumn, compositions, PLATE_RANGES, PLATE_MAX_CELLS, PLATE_MAX_PIECES, MOUNT_SKIN,
     connClrCeiling, fitClearances, PRINT_LAYER,
     // shared mesh primitives — also used by the bins tool
@@ -7965,6 +8516,74 @@ const DF = {
     row.appendChild(left); row.appendChild(btn);
     list.appendChild(row);
     return btn;
+  },
+
+  /* STEP for CAD (#25), for both tools: core.js's stepFile, for one part or a ZIP of
+     them. A part takes up to a second or two to write (the union of its shells and the
+     merging of its flat faces), so the page gets a frame first, for the button's
+     "Working…" to show, and another between parts. What came out of each part is kept
+     against its polygons, which the tools cache, so a row drawn again after a download
+     says how many bodies that file holds. */
+  stepKnown: new WeakMap(),
+  STEP_WHAT: 'flat faces whole, curves as facets',
+  async stepParts(parts) {
+    const out = [];
+    for (const p of parts) {
+      await new Promise((go) => {
+        let done = false;
+        const next = () => { if (!done) { done = true; setTimeout(go, 0); } };
+        requestAnimationFrame(next); setTimeout(next, 60);
+      });
+      let f;
+      try { f = stepFile(p.name, p.polys); } catch (e) { out.push({ name: p.name, error: e.message }); continue; }
+      DF.stepKnown.set(p.polys, { solids: f.solids, fused: f.fused });
+      out.push(Object.assign({ name: p.name }, f));
+    }
+    return out;
+  },
+  // what a part's file holds, once it has been written: the row's one line
+  stepMeta(polys) {
+    const k = polys && DF.stepKnown.get(polys);
+    const what = `${DF.STEP_WHAT} · STEP`;
+    if (!k) return `a solid to edit: ${what}`;
+    if (!k.fused) return `${k.solids} overlapping bodies: combine them in your CAD · ${what}`;
+    return `${k.solids === 1 ? 'one solid' : `${k.solids} separate solids`}: ${what}`;
+  },
+  /* A row says what its file came out as once it has been written: its line is set in
+     place rather than the dialog drawn again, which would take the focus off the button
+     that was just pressed. */
+  stepShow(btn, text) {
+    const mt = btn && btn.parentNode && btn.parentNode.querySelector('.meta');
+    if (mt) mt.textContent = text;
+  },
+  // the ZIP row's line: what every file is, or how many parts came out in several bodies
+  stepZipMeta(several, what) {
+    return (several ? `${DF.plural(several, what)} in overlapping bodies, the README says which · `
+                    : `each a solid to edit: ${DF.STEP_WHAT} · `) + 'STEP in a ZIP';
+  },
+  /* The README beside the STEP files in a ZIP: what they are, and which parts came out
+     as overlapping bodies or could not be written. */
+  stepReadme(title, results) {
+    const L = [title, '',
+      'Each .step file is one part, in millimetres, as a solid for CAD: Fusion, Onshape,',
+      'FreeCAD, SolidWorks and the like open it as a body you can edit.', '',
+      'Flat faces are whole faces: a floor, a wall or the top of a plate is one face you can',
+      'select and sketch on. Curved surfaces (rounded corners, the sockets and feet, holes,',
+      'a scoop) are made of flat facets, as they are in the STL. They are not true arcs or',
+      'cylinders, so fillet and hole tools will not recognise them as such.'];
+    const several = results.filter((r) => !r.error && !r.fused);
+    if (several.length) {
+      L.push('', 'These parts came out as overlapping bodies. Combine (union) the bodies in your CAD',
+             'before you edit them:');
+      for (const r of several) L.push(`  ${r.name}.step: ${r.solids} bodies`);
+    }
+    const failed = results.filter((r) => r.error);
+    if (failed.length) {
+      L.push('', 'These parts are not in this ZIP: their meshes have gaps, so there is no solid to');
+      L.push('write. The STL files have them.');
+      for (const r of failed) L.push(`  ${r.name}`);
+    }
+    return L.join('\n') + '\n';
   },
 
   /* How far back a perspective camera has to stand to see all of a box.
@@ -11772,6 +12391,28 @@ function downloadPiece(id) {
   const b = builds[id];
   if (b) saveBlob(stlBinary(b.polys, `baseplate-${id}`), `baseplate-${id}.stl`);
 }
+/* For CAD (#25): a piece as a STEP solid, and every piece in a ZIP with a README saying
+   what the files are (DF.stepParts and stepFile in core.js). A piece whose mesh has gaps
+   has no solid to write, so its row is off and the ZIP leaves it out and says so. Each
+   row is drawn again afterwards, to say how many bodies its file came out as. */
+async function downloadPieceStep(id, btn) {
+  const b = builds[id];
+  if (!b) return;
+  const [r] = await DF.stepParts([{ name: `baseplate-${id}`, polys: b.polys }]);
+  if (r.error) throw new Error(r.error);
+  saveBlob(r.text, `baseplate-${id}.step`);
+  DF.stepShow(btn, DF.stepMeta(b.polys));
+}
+async function downloadStepZip(btn) {
+  if (Object.keys(builds).length < layout.pieces.length) return;
+  const res = await DF.stepParts(layout.pieces.map((pc) => ({ name: `baseplate-${pc.id}`, polys: builds[pc.id].polys })));
+  const zip = new JSZip();
+  for (const r of res) if (!r.error) zip.file(`${r.name}.step`, r.text);
+  zip.file('README.txt', DF.stepReadme(`GRIDFINITY BASEPLATE ${layout.nx} x ${layout.ny}, FOR CAD - generated by Drawerforge`, res));
+  saveBlobAsync(await zip.generateAsync({ type: 'blob', ...ZIP_DEFLATE }),
+                `gridfinity-baseplate-${layout.nx}x${layout.ny}-step.zip`);
+  DF.stepShow(btn, DF.stepZipMeta(res.filter((r) => !r.error && !r.fused).length, 'piece'));
+}
 function testTilePolys() {
   return buildTestTile(Object.assign({}, state, { drawerW: state.pitch, drawerD: state.pitch,
     marginMode: 'custom', mLeft: 0, mRight: 0, mFront: 0, mBack: 0 })).polys;
@@ -12371,8 +13012,27 @@ function renderExportFiles() {
           { 'data-ex': 'keys', 'aria-label': `Download the ${kn.toLowerCase()} (STL)` });
   }
 
+  /* For editing in CAD rather than printing: each piece as a STEP solid (DF.stepMeta
+     says what is exact and what is faceted, and, once a file has been written, how many
+     bodies it holds). */
+  exGroup('For CAD');
+  const several = layout.pieces.filter((pc) => builds[pc.id] && DF.stepKnown.has(builds[pc.id].polys) &&
+                                               !DF.stepKnown.get(builds[pc.id].polys).fused).length;
+  const zipBtn = exRow('Every piece, for CAD', DF.stepZipMeta(several, 'piece'),
+        'Download', () => downloadStepZip(zipBtn),
+        { 'data-ex': 'stepzip', 'aria-label': 'Download every piece for CAD (STEP files in a ZIP)' });
+  for (const pc of layout.pieces) {
+    const b = builds[pc.id];
+    const btn = exRow(`Piece ${pc.id}`,
+          !b ? 'not built yet' : gappy.has(pc.id) ? 'small gaps in the mesh, so no solid to write · STEP'
+            : DF.stepMeta(b.polys),
+          'STEP', () => downloadPieceStep(pc.id, btn),
+          { 'data-ex': 'step', 'aria-label': `Download piece ${pc.id} for CAD (STEP)` });
+    btn.disabled = !b || gappy.has(pc.id);
+  }
+
   if (!ready)
-    for (const btn of $('exFiles').querySelectorAll('button[data-ex="zip"],button[data-ex="allplates"],button[data-ex="plate"]'))
+    for (const btn of $('exFiles').querySelectorAll('button[data-ex="zip"],button[data-ex="allplates"],button[data-ex="plate"],button[data-ex="stepzip"]'))
       btn.disabled = true;
 }
 

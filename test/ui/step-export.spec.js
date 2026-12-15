@@ -1,0 +1,87 @@
+/* STEP for CAD (#25), on both tools.
+ *
+ * The download dialog has a "For CAD" group: one STEP file per part, and every part in a
+ * ZIP with a README. What the files hold is checked in node (test/step-check.js); this
+ * is the page end: the rows are there, they download a real STEP and a ZIP of them, and
+ * the row says what came out once it has, in place: the dialog is not drawn again under
+ * the button that was pressed.
+ */
+'use strict';
+const fs = require('fs');
+const { test, expect } = require('@playwright/test');
+const H = require('./helpers.js');
+const JSZip = require('../../vendor/jszip.min.js');
+
+// what a STEP file from this tool has to be, at the least, read off its text
+const looksLikeStep = (text, what) => {
+  expect(text.startsWith('ISO-10303-21;\n'), `${what} is not a STEP file`).toBe(true);
+  expect(text.trimEnd().endsWith('END-ISO-10303-21;'), `${what} is cut short`).toBe(true);
+  expect(text).toContain("FILE_SCHEMA(('AUTOMOTIVE_DESIGN");
+  expect(text).toMatch(/=(MANIFOLD_SOLID_BREP|BREP_WITH_VOIDS)\(/);
+  expect(text).toContain('=CLOSED_SHELL(');
+  expect(text).toContain('=ADVANCED_FACE(');
+};
+
+for (const tool of [
+  { name: 'bins', open: H.openBins, zip: /^drawerforge-bins-\d+x\d+-step\.zip$/, one: /^bin-.*\.step$/ },
+  { name: 'baseplates', open: H.openPlates, zip: /^gridfinity-baseplate-\d+x\d+-step\.zip$/, one: /^baseplate-[A-Z]\d+\.step$/ },
+]) {
+  test.describe(tool.name, () => {
+    test.beforeEach(async ({ page }) => {
+      page.__errors = await tool.open(page);
+      if (tool.name === 'bins') {
+        await page.locator('#fillRest').click();
+        await page.waitForTimeout(400);
+      }
+    });
+    test.afterEach(async ({ page }) => {
+      expect(page.__errors, 'the page threw while being driven').toEqual([]);
+    });
+
+    test('the For CAD rows download a STEP solid and a ZIP of them', async ({ page }) => {
+      test.setTimeout(120000);
+      await page.locator('#openExport').click();
+      await expect(page.locator('#exFiles .exgroup', { hasText: 'For CAD' })).toHaveCount(1);
+      const zipBtn = page.locator('#exFiles [data-ex="stepzip"]');
+      await expect(zipBtn).toHaveCount(1);
+      await expect(zipBtn).toBeEnabled({ timeout: 60000 });
+      const rows = page.locator('#exFiles [data-ex="step"]');
+      expect(await rows.count(), 'a STEP row for each part').toBeGreaterThan(0);
+      // the row says what the file is before it has been written: what is exact and what is not
+      const row = rows.first().locator('xpath=..');
+      await expect(row.locator('.meta')).toContainText('flat faces whole, curves as facets');
+      await expect(rows.first()).toHaveAttribute('aria-label', /for CAD \(STEP\)$/);
+
+      await rows.first().evaluate((b) => { b.dataset.pressed = '1'; });
+      const [one] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), rows.first().click()]);
+      expect(one.suggestedFilename()).toMatch(tool.one);
+      const text = fs.readFileSync(await one.path(), 'utf8');
+      looksLikeStep(text, one.suggestedFilename());
+      // and afterwards, how many bodies it came out as, said in place
+      await expect(row.locator('.meta')).toContainText(/one solid|separate solids|overlapping bodies/);
+      await expect(page.locator('#exFiles [data-pressed="1"]'), 'the row was drawn again').toHaveCount(1);
+      await expect(rows.first()).toHaveText('STEP');
+
+      const [z] = await Promise.all([page.waitForEvent('download', { timeout: 90000 }), zipBtn.click()]);
+      expect(z.suggestedFilename()).toMatch(tool.zip);
+      const zip = await JSZip.loadAsync(fs.readFileSync(await z.path()));
+      const names = Object.keys(zip.files);
+      expect(names).toContain('README.txt');
+      const steps = names.filter((n) => n.endsWith('.step'));
+      expect(steps.length, 'a STEP file for every part').toBeGreaterThanOrEqual(await rows.count());
+      for (const n of steps) looksLikeStep(await zip.file(n).async('string'), n);
+      expect(await zip.file('README.txt').async('string')).toMatch(/Flat faces are whole faces/);
+    });
+  });
+}
+
+/* The share link is the design, and a STEP download changes nothing about it. */
+test('a STEP download leaves the share link as it was', async ({ page }) => {
+  const errors = await H.openPlates(page);
+  const before = await page.evaluate(() => location.hash);
+  await page.locator('#openExport').click();
+  await Promise.all([page.waitForEvent('download', { timeout: 60000 }),
+                     page.locator('#exFiles [data-ex="step"]').first().click()]);
+  expect(await page.evaluate(() => location.hash)).toBe(before);
+  expect(errors).toEqual([]);
+});
