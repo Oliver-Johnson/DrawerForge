@@ -5382,7 +5382,7 @@ function unfoldFinished(polys) {
 }
 
 /* The finished piece once more, as the file will have it. stlBinary writes every corner
- * in float32, and polysToTriangles fans each polygon from its first corner. Three kinds
+ * in float32, and polysToTriangles fans each polygon from its first corner. Four kinds
  * of polygon reach the end of the cuts that the mesh's counts pass and the file does not
  * (#117), or that neither passes (#118):
  *
@@ -5415,6 +5415,28 @@ function unfoldFinished(polys) {
  *   2 edges used four times, in the mesh as well as the file. Each loop, wound the face's
  *   way, is a face of its own; split at the corner they share, every edge is used as it
  *   was.
+ * - A sliver with area that float32 turns right over: its corners within a few float32
+ *   steps of one line, so that rounding them puts its middle corner on the other side.
+ *   On a face square to an axis it then lies back to back with the triangles beside it.
+ *   A 42 mm dovetail plate with screws under a 4.108 mm head 2.755 deep had one on A1's
+ *   floor, 14 mm long and half a nanometre high, and read back with 3 folds. Only one
+ *   that folds so is taken: elsewhere float32 turns a sliver at a crease, or tilts it out
+ *   of a face that is not square to an axis, and nothing lies back to back with it (444
+ *   of 9,398 pieces in 5,726 page designs have one, and that dovetail's alone folds);
+ *   those are left as they are, to the byte. Where no layout
+ *   holds it, it is a line as float32 sees it, and goes into the polygon across its long
+ *   side as a line does (below). And where the polygon across a line (or such a sliver)
+ *   that folds the file cannot take its corners, it is carried on, corners and all, into
+ *   the polygon across its own long side, where with them in it is itself a line as
+ *   float32 sees it, or lies in that polygon's plane. On a magnet pocket's roof in #117's
+ *   42 mm family (4 x 2 cells, the head 3.267 deep), a line lay across a sliver 8
+ *   nanometres high, and with the line's corner in it every layout of that sliver had a
+ *   triangle float32 turns over; both go into the pocket's wall, and A1, which read back
+ *   with 3 folds, reads back clean. On a face 2.955 mm up in a 42 mm dovetail plate (a
+ *   4.112 mm head), two lines and a sliver lie along one straight run, across a sliver 2
+ *   microns high and 23 mm long, whose far corner every short triangle on the run would
+ *   reach to and float32 turns over; it goes, with all their corners, into the triangle
+ *   beside it in its plane, and A1 and A2 (10 folds and 3) read back clean.
  *
  * So each polygon of those kinds is laid out again, and every polygon its line goes into,
  * from the first of these that is sound: each of its corners in turn, then ears cut in its
@@ -5426,15 +5448,18 @@ function unfoldFinished(polys) {
  * own triangles may lie back to back either; see below.) A line goes
  * into its polygon, and a pinched polygon is split, only if what comes of it is laid out
  * soundly; otherwise each stays as it was, and so does every other polygon, to the byte:
- * a piece with none of these kinds is handed back as it came. An edge stays an edge and a
- * diagonal is new, used by its own polygon's two triangles only, so nothing here can open
- * a hole or use an edge four times. Positions are keyed to a thousandth, as checkManifold
- * and the orientation test key them. Nothing cuts the piece after this. */
+ * a piece with none of these kinds (or only slivers float32 turns over that fold nothing)
+ * is handed back as it came. An edge stays an edge and a
+ * diagonal is new, used by its own polygon's two triangles only, and a polygon whose
+ * corners have gone into another (a line, a sliver, a loop or polygon carried on) is not
+ * written itself, so nothing here can open a hole or use an edge four times. Positions
+ * are keyed to a thousandth, as checkManifold and the orientation test key them. Nothing
+ * cuts the piece after this. */
 function layFinished(polys) {
   const f32 = (v) => [Math.fround(v[0]), Math.fround(v[1]), Math.fround(v[2])];
-  /* Both asked of every polygon of the piece, so in plain arithmetic: on the largest piece
-     the page builds (576 cells, 1.6 million triangles) they take about a hundredth of the
-     build. */
+  /* These three are asked of every polygon of the piece, so in plain arithmetic: on the
+     largest piece the page builds (576 cells, 1.6 million triangles) they take about a
+     hundredth of the build. */
   // two corners in one thousandth, not side by side: the polygon is pinched there
   const one = (a, b) => Math.round(a[0] * 1000) === Math.round(b[0] * 1000) &&
     Math.round(a[1] * 1000) === Math.round(b[1] * 1000) && Math.round(a[2] * 1000) === Math.round(b[2] * 1000);
@@ -5460,8 +5485,23 @@ function layFinished(polys) {
     }
     return false;
   };
-  const todo = [];
-  polys.forEach((p, i) => { if (flat(p.verts) || pinched(p.verts)) todo.push(i); });
+  // does float32, as stlBinary writes the corners, turn a triangle of that fan against the plane?
+  const fr = Math.fround;
+  const turned = (vs, nn) => {
+    const a = vs[0], ax = fr(a[0]), ay = fr(a[1]), az = fr(a[2]);
+    for (let i = 2; i < vs.length; i++) {
+      const b = vs[i - 1], c = vs[i];
+      const ux = fr(b[0]) - ax, uy = fr(b[1]) - ay, uz = fr(b[2]) - az;
+      const wx = fr(c[0]) - ax, wy = fr(c[1]) - ay, wz = fr(c[2]) - az;
+      if ((uy * wz - uz * wy) * nn[0] + (uz * wx - ux * wz) * nn[1] + (ux * wy - uy * wx) * nn[2] < 0) return true;
+    }
+    return false;
+  };
+  const todo = [], sliver = new Set();
+  polys.forEach((p, i) => {
+    if (flat(p.verts) || pinched(p.verts)) todo.push(i);
+    else if (turned(p.verts, p.plane.n)) { todo.push(i); sliver.add(i); }
+  });
   if (!todo.length) return polys;
 
   const key = (v) => v.map((x) => Math.round(x * 1000) / 1000).join(',');
@@ -5481,7 +5521,10 @@ function layFinished(polys) {
      (keyed to a thousandth, a shared edge's ends are within a thousandth of its corners),
      so the edges are tabled for those alone: a pass over every corner of the piece, asking
      whether it lies in a half-millimetre cell that the polygons in question reach. Once
-     for all of them, and once for each round of lines below. */
+     for all of them, and once for each round of lines below. A polygon carried on (below)
+     is tabled round from an index of every corner by cell instead, made the first time
+     one is: a pass over the piece for each would cost the square of its cells on a big
+     plate that carries on every few cells. */
   const recs = new Array(polys.length);
   const rec = (i) => recs[i] || (recs[i] = { verts: polys[i].verts, plane: polys[i].plane, tris: null });
   const box = (vs, m) => {
@@ -5502,7 +5545,7 @@ function layFinished(polys) {
         const k = ek(t[i], t[(i + 1) % 3]);
         let l = E.get(k);
         if (!l) E.set(k, l = []);
-        l.push({ u, w, r, from: key(t[i]) });
+        l.push({ u, w, r, t, from: key(t[i]) });
       }
     }
   };
@@ -5514,7 +5557,8 @@ function layFinished(polys) {
       }
   };
   const CELL = 0.5, hash = (x, y, z) => ((x * 73856093) ^ (y * 19349663) ^ (z * 83492791)) | 0;
-  const cover = (list) => {
+  let cells = null;   // cell -> the polygons with a corner in it, made the first time a polygon is carried on
+  const cover = (list, deep) => {
     if (!list.length) return;
     const hot = new Set();
     for (const vs of list) {
@@ -5522,6 +5566,24 @@ function layFinished(polys) {
       for (let x = b[0]; x <= b[3]; x++)
         for (let y = b[1]; y <= b[4]; y++)
           for (let z = b[2]; z <= b[5]; z++) hot.add(hash(x, y, z));
+    }
+    if (deep) {   // the same polygons as the pass below, in the same order, from the index
+      if (!cells) {
+        cells = new Map();
+        polys.forEach((p, i) => {
+          for (const v of p.verts) {
+            const h = hash(Math.floor(v[0] / CELL), Math.floor(v[1] / CELL), Math.floor(v[2] / CELL)), l = cells.get(h);
+            if (!l) cells.set(h, [i]); else if (l[l.length - 1] !== i) l.push(i);
+          }
+        });
+      }
+      const want = new Set();
+      for (const h of hot) {
+        const l = cells.get(h);
+        if (l) for (const i of l) if (!(recs[i] && recs[i].tris)) want.add(i);
+      }
+      for (const i of [...want].sort((x, y) => x - y)) { const r = rec(i); r.tris = fan(r.verts); put(r); }
+      return;
     }
     polys.forEach((p, i) => {
       if (recs[i] && recs[i].tris) return;
@@ -5534,6 +5596,23 @@ function layFinished(polys) {
     });
   };
   cover(todo.map((i) => polys[i].verts));
+  // a triangle of r, as written, back to back with the one across an edge of it: a fold in the file
+  const folds = (r) => r.tris.some((t) => {
+    const w = unit(t.map(f32));
+    if (!w) return false;
+    for (let i = 0; i < 3; i++) {
+      const l = E.get(ek(t[i], t[(i + 1) % 3])) || [];
+      if (l.length === 2 && back(w, (l[0].t === t ? l[1] : l[0]).w)) return true;
+    }
+    return false;
+  });
+  /* A sliver float32 turns over goes on only where that folds the file. Elsewhere such a
+     sliver stands at a crease or tilts out of a face that is not square to an axis, and
+     nothing lies back to back with it; it is left as it was, to the byte. */
+  for (const i of sliver)
+    if (folds(rec(i))) rec(i).sliver = true;
+    else todo.splice(todo.indexOf(i), 1);
+  if (!todo.length) return polys;
 
   // the first sound layout of corners `vs` on plane normal `nn`: triangles, or null
   const sound = (ts, vs, nn, steep) => {
@@ -5641,10 +5720,19 @@ function layFinished(polys) {
      against every polygon beside it (each of its edges wound the same way twice): a line
      has no area, and so no way round of its own, and its corners go in in the order that
      polygon runs. Taken over and over, since a line across another line's side goes only
-     once that one has gone. */
+     once that one has gone.
+     A sliver that folds the file and that no layout holds is taken as a line too, where
+     it is one as float32 sees it: every corner within 2^-20 of its largest coordinate (8
+     to 16 float32 steps there) of the line through its farthest two. It has area, and a
+     way round of its own, so the polygon across must run the edge the other way. And
+     where the polygon across a line (or such a sliver) that folds the file cannot take its
+     corners, it is carried on, corners and all, into the polygon across its own straight
+     side, where it is itself a line as float32 sees it, or lies in that polygon's plane
+     (then the two are the same ground, laid out as one); up to three times, each laid out
+     soundly or not at all. */
   // a line's straight side, from e back to s, and the polygon across it, alone there; or null
-  const across = (r) => {
-    const vs = r.verts, n = vs.length;
+  const across = (r, vs) => {
+    const n = vs.length;
     if (new Set(vs.map(key)).size < n) return null;
     let p = 0, q = 1, far = -1;
     for (let a = 0; a < n; a++)
@@ -5664,30 +5752,55 @@ function layFinished(polys) {
     if (o.gone || isLine(o.verts) || pinched(o.verts)) return null;
     return { s, e, run, o, turned: on[0].from === key(vs[e]) };
   };
+  /* a line as float32 sees it: every corner within 2^-20 of the largest coordinate of the line through the farthest
+     two (8 to 16 float32 steps along the largest axis, more along an axis whose coordinates are smaller: about 72 nm
+     at 75 mm, 1 micron on a 1,008 mm plate; sound() still holds whatever comes of it) */
+  const thin = (vs) => {
+    let p = 0, q = 1, far = -1, big = 0;
+    for (let a = 0; a < vs.length; a++) {
+      big = Math.max(big, Math.abs(vs[a][0]), Math.abs(vs[a][1]), Math.abs(vs[a][2]));
+      for (let b = a + 1; b < vs.length; b++) {
+        const d = V.len(V.sub(vs[a], vs[b]));
+        if (d > far) { far = d; p = a; q = b; }
+      }
+    }
+    const d = V.sub(vs[q], vs[p]), tol = big * 2 ** -20 * far;
+    return vs.every((v) => V.len(V.cross(V.sub(v, vs[p]), d)) <= tol);
+  };
+  // put the corners in between of record r (corners vs) into the polygon across its straight side
+  const into = (r, vs, depth) => {
+    if (depth) cover([vs], true);
+    const a = across(r, vs);
+    if (!a) return false;
+    const { s, e, run, o, turned: rev } = a, ov = o.verts, m = ov.length, ks = key(vs[s]), ke = key(vs[e]);
+    // carried on (below), a polygon goes only where it is a line as float32 sees it, or in the plane of the one across
+    if (depth && !thin(vs) && !(V.dot(r.plane.n, o.plane.n) > 1 - 1e-12 && Math.abs(r.plane.w - o.plane.w) < 1e-9))
+      return false;
+    // turned over: a line, each edge of its run used by one polygon beside it, the same way
+    if (rev && (!isLine(vs) || run.some((v, k) => {
+      if (!k) return false;
+      const l = (E.get(ek(run[k - 1], v)) || []).filter((x) => x.r !== r);
+      return l.length !== 1 || l[0].from !== key(run[k - 1]);
+    }))) return false;
+    const [ka, kb] = rev ? [ke, ks] : [ks, ke];
+    let j = 0;
+    while (j < m && !(key(ov[j]) === ka && key(ov[(j + 1) % m]) === kb)) j++;
+    if (j === m) return false;
+    const mid = rev ? run.slice(1, -1).reverse() : run.slice(1, -1), okeys = new Set(ov.map(key));
+    if (mid.some((v) => okeys.has(key(v)))) return false;
+    const nv = ov.slice(0, j + 1).concat(mid, ov.slice(j + 1)), bad = depth || folds(r);
+    drop(r);
+    if (depth) cover([ov], true);
+    if (relay(o, nv) || (bad && depth < 3 && into(o, nv, depth + 1))) { r.gone = true; return true; }
+    put(r);
+    return false;
+  };
   for (let moved = true; moved;) {
     moved = false;
-    const lines = todo.map(rec).filter((r) => !r.gone && isLine(r.verts));
-    cover(lines.map(across).filter(Boolean).map((a) => a.o.verts));
-    for (const r of lines) {
-      const a = across(r);
-      if (!a) continue;
-      const { s, e, run, o, turned } = a, vs = r.verts, ov = o.verts, m = ov.length, ks = key(vs[s]), ke = key(vs[e]);
-      // turned over: each edge of its run used by one polygon beside it, the same way
-      if (turned && run.some((v, k) => {
-        if (!k) return false;
-        const l = (E.get(ek(run[k - 1], v)) || []).filter((x) => x.r !== r);
-        return l.length !== 1 || l[0].from !== key(run[k - 1]);
-      })) continue;
-      const [ka, kb] = turned ? [ke, ks] : [ks, ke];
-      let j = 0;
-      while (j < m && !(key(ov[j]) === ka && key(ov[(j + 1) % m]) === kb)) j++;
-      if (j === m) continue;
-      const mid = turned ? run.slice(1, -1).reverse() : run.slice(1, -1), okeys = new Set(ov.map(key));
-      if (mid.some((v) => okeys.has(key(v)))) continue;
-      drop(r);
-      if (!relay(o, ov.slice(0, j + 1).concat(mid, ov.slice(j + 1)))) { put(r); continue; }
-      r.gone = true; moved = true;
-    }
+    const lines = todo.map(rec).filter((r) => !r.gone &&
+      (isLine(r.verts) || (r.sliver && !r.laid && !pinched(r.verts) && thin(r.verts))));
+    cover(lines.map((r) => across(r, r.verts)).filter(Boolean).map((a) => a.o.verts));
+    for (const r of lines) if (!r.gone && into(r, r.verts, 0)) moved = true;
   }
 
   // a fan from one corner goes out as the polygon turned to start there, ears as triangles
@@ -5702,9 +5815,10 @@ function layFinished(polys) {
   polys.forEach((p, i) => {
     const r = recs[i];
     if (!r) out.push(p);
-    else if (r.loops) for (const q of r.loops) emit(q);
+    else if (r.loops) { for (const q of r.loops) if (!q.gone) emit(q); }   // a loop carried on is in the polygon it went into
+    else if (r.gone) return;
     else if (r.laid) emit(r);
-    else if (!r.gone) out.push(p);
+    else out.push(p);
   });
   return out;
 }
@@ -6326,7 +6440,7 @@ const DEFAULTS = {
 };
 
 if (typeof module !== 'undefined') {
-  module.exports = { computeLayout, gridCells, halfStrips, pieceConnectors, keysMeet, jointsThatFit, buildPiece, buildTestTile, buildFitSample, jointKind, keyOutline, buildKey, puzzleShape, keyHalf, hclipPrm, snapTopClip, snapTopParts, snapTopPrm, keySiteOps, topPocketCup, snapTopPocket, build3mfXML, readSlicerSettings, slicerPlateOrigin, modelSettingsXML, build3mfProject, SLICER_MAX_PLATES, packPlates, optimizeForPlates, transformPolys, stlBinary, checkManifold, openEdges, DEFAULTS, csgSubtract, csgUnion, extrudePoly, socketCutter, polysToTriangles,
+  module.exports = { computeLayout, gridCells, halfStrips, pieceConnectors, keysMeet, jointsThatFit, buildPiece, buildTestTile, buildFitSample, jointKind, keyOutline, buildKey, puzzleShape, keyHalf, hclipPrm, snapTopClip, snapTopParts, snapTopPrm, keySiteOps, topPocketCup, snapTopPocket, build3mfXML, readSlicerSettings, slicerPlateOrigin, modelSettingsXML, build3mfProject, SLICER_MAX_PLATES, packPlates, optimizeForPlates, transformPolys, stlBinary, checkManifold, openEdges, DEFAULTS, csgSubtract, csgUnion, extrudePoly, socketCutter, polysToTriangles, layFinished,
     platePad, cornerBosses, mountLimits, MOUNT_BORE, pieceColumn, compositions, PLATE_RANGES, PLATE_MAX_CELLS, PLATE_MAX_PIECES, MOUNT_SKIN,
     connClrCeiling, fitClearances, PRINT_LAYER,
     // shared mesh primitives — also used by the bins tool
