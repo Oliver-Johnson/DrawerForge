@@ -269,6 +269,28 @@ console.log('\nclaims the prose states outright');
       check(`with ${R2(c.mL + c.mR - P / 2)} mm of margin left`, R2(c.mL + c.mR - P / 2), +ex[3]);
     }
   }
+
+  /* Edge cells, the paragraph after: where they start, and the same worked example, asked
+     of edgeStrips and gridCells as the plate is built. */
+  {
+    const d = text('guide/drawer-sizes/index.html');
+    const from = d.match(/anywhere from ([\d.]+) mm up to a whole cell/);
+    const ex = d.match(/The (\d+)" drawer above gets a ([\d.]+) mm column of edge cells, with ([\d.]+) mm to spare/);
+    if (!from || !ex) {
+      console.log('  the edge-cell paragraph is gone or reworded — reword this check with ' +
+                  'it, do not delete it');
+      bad++;
+    } else {
+      const P = SPEC.pitch, start = +from[1];
+      check(`edge cells start at ${start} mm over`, true,
+            G.edgeStrips(start, 0, P).eX === start && G.edgeStrips(start - 0.1, 0, P).eX === 0);
+      const mm = Math.round(+ex[1] * 25.4 * 10) / 10;
+      const c = G.gridCells({ drawerW: mm, drawerD: mm, pitch: P, marginMode: 'edge',
+                              alignX: 'center', alignY: 'center' });
+      check(`the ${ex[1]} inch drawer gets a ${c.eX} mm column of edge cells`, c.eX, +ex[2]);
+      check(`with ${R2(c.mL + c.mR - c.eX)} mm to spare`, R2(c.mL + c.mR - c.eX), +ex[3]);
+    }
+  }
 }
 
 /* The bin height table, and the worked example that sends a reader to look a row up.

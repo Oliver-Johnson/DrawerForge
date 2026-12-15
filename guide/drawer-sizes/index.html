@@ -485,6 +485,9 @@ footer .mono{font-family:var(--mono);font-size:11px}
 .mapprompt button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
 #fillmap .cell{fill:var(--panel2);stroke:var(--field-edge);stroke-width:1}
 #fillmap .cell.free:hover{fill:rgba(79,195,232,.14)}
+/* an edge cell (issue #16): the leftover past the whole cells, drawn at its own width and
+   dashed, as the Baseplates page draws its half and edge cells on the cut map */
+#fillmap .cell.edgecell{stroke-dasharray:4 3}
 #fillmap .bin{stroke:var(--cyan);stroke-width:2;fill:rgba(79,195,232,.20);cursor:pointer}
 #fillmap .bin.sel{fill:rgba(79,195,232,.42);stroke-width:3}
 #fillmap .bin.clash{stroke:var(--red);fill:rgba(255,107,107,.28)}
@@ -1149,6 +1152,15 @@ menus as before. A half cell takes half-size bins only, the kind with small feet
 fit any standard baseplate; a whole-size bin won't go in one, and there are no magnet or
 screw holes in it. The 18" drawer above, 37.2&nbsp;mm over, gets a column of half cells
 with 16.2&nbsp;mm of margin to spare.</p>
+
+<p>Or use the leftover to the millimetre: pick <strong>Fill with edge cells sized to
+fit</strong>, and the column along the right side and the row along the back are as wide
+as the space left there, rounded down to a whole millimetre, anywhere from 21&nbsp;mm up to
+a whole cell. An edge cell has the same socket as a whole one, cut short, and takes an
+edge bin: a bin made on the Bins page for that drawer, as wide as the edge cell, on a foot
+cut short to match. Edge bins fit no other baseplate, and there are no magnet or screw
+holes in edge cells. The 18" drawer above gets a 37&nbsp;mm column of edge cells, with
+0.2&nbsp;mm to spare.</p>
 
 <h2 id="height">Don't forget the height</h2>
 

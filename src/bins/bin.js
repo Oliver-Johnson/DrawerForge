@@ -1193,10 +1193,46 @@ const isWhole = (x) => Math.abs(x - Math.round(x)) < 1e-9;
    feet 62.5 mm across. A whole size or a half is its own nearest half, so builds as it
    did. Neither the page nor a link hands the engine anything else. */
 const toHalf = (n) => (isFinite(n) ? Math.max(0.5, Math.round(n * 2) / 2) : n);
-const halfSized = (c) => Object.assign(c, { u: toHalf(c.u), v: toHalf(c.v) });
+const halfSized = (c) => (isEdgeSized(c) ? edgeSized(c)
+  : Object.assign(c, { u: toHalf(c.u), v: toHalf(c.v) }));
 /* Half-size as it would be built, so 1.2, which builds as 1, is not. A size that is not
-   a number is nobody's half: the floor and holes it decides stay whole. */
-const isHalfSize = (c) => [c.u, c.v].some((n) => isFinite(n) && !isWhole(toHalf(n)));
+   a number is nobody's half: the floor and holes it decides stay whole. An edge bin
+   (below) is nobody's half either: its fraction is an edge cell's. */
+const isHalfSize = (c) => !isEdgeSized(c) && [c.u, c.v].some((n) => isFinite(n) && !isWhole(toHalf(n)));
+
+/* ---------- edge bins -------------------------------------------------------
+ * A baseplate can fill the leftover along its right side and back with EDGE cells, each
+ * as wide as what is left there, to the millimetre below and no narrower than half a cell
+ * (edgeStrips in core.js; issue #16, step 3). A bin made for one stands on an edge foot:
+ * a whole foot with its straight sides shortened by what the cell is short of a pitch,
+ * half of it each side, keeping the spec profile and each level's corner radius. The
+ * plate's edge socket is the whole socket shortened the same way, so the foot meets it
+ * with every clearance a whole foot has in a whole socket (test/fit-check.js measures it
+ * at several widths). A quarter foot is the same idea at exactly half a pitch, both ways.
+ *
+ * The page hands the engine an edge bin as its span in cells, which is then a fraction —
+ * the whole cells it covers and the edge cell's width over the pitch — with edgeX (or
+ * edgeY) the edge cell's width in millimetres, under its last column (or back row). The
+ * body, lip, lid, dividers, scoop and label all come from the outline, which takes any
+ * span (outlineAt); only the feet are counted cell by cell, and binFeet does that from
+ * edgeX and edgeY. A bin with neither is every bin there was, and goes the way it went.
+ *
+ * Not carved, and no holes in its feet, in this version: the plate's edge cells have no
+ * magnets or screws (buildPiece), and a mask counts whole cells. The other axis is held to
+ * whole cells: a half-size bin is never an edge bin (the page refuses one there). */
+const isEdgeSized = (c) => !!c && (c.edgeX > 0 || c.edgeY > 0);
+function edgeSized(c) {
+  const P = SPEC.pitch;
+  /* whole cells on an axis with no edge cell, and the edge cell's fraction where there is.
+     The span is the page's fraction, whole cells less one plus e / P; but a whole count
+     with edgeX beside it (u = 1, edgeX = 21) is the bin's cells with the last of them the
+     edge cell, never a cell more: read as a fraction, 1 - 21/42 is 0.5, which rounds up,
+     and a 21 mm edge bin was built 62.5 mm wide on two feet. e / P is never whole (an
+     edge cell is at least half a pitch and under one), so a whole n is only ever a count. */
+  const span = (n, e) => (!(e > 0) ? Math.max(1, Math.round(n))
+    : (isWhole(n) ? Math.max(0, Math.round(n) - 1) : Math.max(0, Math.round(n - e / P))) + e / P);
+  return Object.assign(c, { u: span(c.u, c.edgeX), v: span(c.v, c.edgeY), cells: null });
+}
 const QUARTER_IN = SPEC.pitch / 4;      // 10.5: a quarter foot is a whole one less this per side
 
 /* The feet a bin stands on, as { i, j, x, y, inset }: the cell, or for a half-size bin the
@@ -1206,6 +1242,21 @@ const QUARTER_IN = SPEC.pitch / 4;      // 10.5: a quarter foot is a whole one l
    count and weigh feet without building anything. */
 function binFeet(cfg) {
   const c = halfSized(Object.assign({}, BIN_DEFAULTS, cfg || {})), out = [];
+  /* An edge bin's: whole feet under its whole cells and an edge foot under the edge cell,
+     in the same order as a whole bin's. ix and iy are how far in from a whole foot each
+     axis is, where they differ (an edge foot is in only on the axis of its edge). */
+  if (isEdgeSized(c)) {
+    const P = SPEC.pitch, ex = c.edgeX > 0 ? c.edgeX : 0, ey = c.edgeY > 0 ? c.edgeY : 0;
+    const wx = Math.round(c.u - ex / P), wy = Math.round(c.v - ey / P);
+    const W = c.u * P, D = c.v * P;
+    const col = (i, w, e, span) => (i < w ? [i * P + P / 2 - span / 2, 0] : [w * P + e / 2 - span / 2, (P - e) / 2]);
+    for (let i = 0; i < wx + (ex ? 1 : 0); i++)
+      for (let j = 0; j < wy + (ey ? 1 : 0); j++) {
+        const [x, ix] = col(i, wx, ex, W), [y, iy] = col(j, wy, ey, D);
+        out.push({ i, j, x, y, inset: 0, ix, iy });
+      }
+    return out;
+  }
   if (isHalfSize(c)) {
     const p = SPEC.pitch / 2, nx = Math.round(c.u / 0.5), ny = Math.round(c.v / 0.5);
     for (let i = 0; i < nx; i++)
@@ -1239,6 +1290,8 @@ function binFeet(cfg) {
 const feetHolesOff = (c) => (isHalfSize(c)
   ? 'Half-size bins have no magnet or screw holes yet: where a hole would meet a ' +
     'baseplate magnet depends on where the bin sits on the half grid.'
+  : isEdgeSized(c)
+  ? 'Edge bins have no magnet or screw holes: the edge cells they stand in have none.'
   : '');
 
 /* Carved body: a slab per cell and a wall panel per exposed edge, all overlapping.
@@ -1758,9 +1811,11 @@ function holedCell(G, rings, zs, cx, cy, s, columns) {
  * the base stays solid (lightWhy): fixed dividers and removable ones' rails would hang
  * over the openings, the scoop would bridge one, holes across the floor are a block on
  * it, and magnet and screw holes need the foot solid round them. A solid block and a
- * carved shape keep it solid too. The label shelf, finger slots, lowered and open walls,
- * the lip or none, a lid and half sizes (quarter feet, the same cup 10.5 mm in each
- * side) all build as they do on a solid base. A bin not asking for it is every shell it
+ * carved shape keep it solid too, and so does an edge bin (issue #16): its edge feet are
+ * whole feet shortened on one axis, and the cup, its collar tiles and binVolume's pockets
+ * are all made for a foot as wide one way as the other. The label shelf, finger slots,
+ * lowered and open walls, the lip or none, a lid and half sizes (quarter feet, the same
+ * cup 10.5 mm in each side) all build as they do on a solid base. A bin not asking for it is every shell it
  * was, in the order it was. */
 const LIGHT = {
   t: 1,       // the cup's wall, square to its faces: past two lines of a 0.4 mm nozzle
@@ -1832,7 +1887,8 @@ function lightCupFor(s, wall, n, inset) {
 /* Why a bin asking for the light base is built on a solid one, or '' when it is not:
    'solid' (no cavity to open into), 'carved', 'feet' (magnet or screw holes built in
    the feet), 'insert' (holes across the floor built), 'dividers' or 'rails' (fixed or
-   removable dividers built), 'scoop' (a scoop built) or 'wall' (too thick for a cup).
+   removable dividers built), 'scoop' (a scoop built), 'wall' (too thick for a cup) or
+   'edge' (an edge bin: its edge feet are narrowed on one axis, and every cup is square).
    Each settled as buildBin settles it, so a bin asking for something it does not get
    (a half-size bin's magnet holes, removable plates past the most that fit, a scoop
    on an open front) keeps its light base. Pure, for the page to say why. */
@@ -1842,6 +1898,9 @@ function lightWhy(cfg) {
   c.floorT = builtFloorT(c);
   if (isHalfSize(c)) c.cells = null;
   if (builtSolid(c)) return 'solid';
+  /* Before what the panel can take off: moving the bin off the edge cell is what gives it
+     the light base back, and an edge bin is never carved nor holed (edgeSized, feetHolesOff). */
+  if (isEdgeSized(c)) return 'edge';
   if (!isFullRect(c)) return 'carved';
   if (holePlan(c)) return 'feet';
   if (insertOf(c) && insertPlan(c).n) return 'insert';
@@ -3358,10 +3417,12 @@ function buildBin(G, cfg) {
      its corner arcs keep the 17.00 centres (see binFeet). */
   const prof = SPEC.prof;
   const zs = prof.map((p) => p[0]).concat([SPEC.footH + BLOAT]);
-  for (const { i, j, x: cx, y: cy, inset } of binFeet(c)) {
+  for (const { i, j, x: cx, y: cy, inset, ix, iy } of binFeet(c)) {
+    // an edge foot is in on one axis only (ix, iy); every other foot the same both ways
+    const inX = ix === undefined ? inset : ix, inY = iy === undefined ? inset : iy;
     const rings = prof.map(([, w]) => {
       const h = w - c.shrink;
-      return roundRect(h - inset, h - inset, h - SPEC.centre, n).map((p) => [p[0] + cx, p[1] + cy]);
+      return roundRect(h - inX, h - inY, h - SPEC.centre, n).map((p) => [p[0] + cx, p[1] + cy]);
     });
     rings.push(rings[rings.length - 1]);      // BLOAT extension into the body
     if (cup) { polys.push(...lightFoot(G, cup, rings, zs, cx, cy, inset, n)); continue; }
@@ -4052,25 +4113,31 @@ function binVolume(cfg, infill) {
      every side — and the floor slab over the whole outline, from the top of the feet to
      the cavity's floor, or to the top for a bin built as one block. Less what the holes
      in the feet leave empty. */
-  const sizes = new Map();                       // how far in from a whole foot -> how many
-  for (const f of binFeet(c)) sizes.set(f.inset, (sizes.get(f.inset) || 0) + 1);
-  const footAt = (inset, g) => (z) => {
+  /* how far in from a whole foot, each way -> how many; an edge foot is in on one axis
+     (ix, iy), every other foot the same both ways */
+  const sizes = new Map();
+  for (const f of binFeet(c)) {
+    const inX = f.ix === undefined ? f.inset : f.ix, inY = f.iy === undefined ? f.inset : f.iy;
+    const k = inX + ',' + inY, had = sizes.get(k);
+    sizes.set(k, had ? [inX, inY, had[2] + 1] : [inX, inY, 1]);
+  }
+  const footAt = (inX, inY, g) => (z) => {
     let w = SPEC.prof[SPEC.prof.length - 1][1];
     for (let q = 0; q + 1 < SPEC.prof.length; q++) {
       const [z0, w0] = SPEC.prof[q], [z1, w1] = SPEC.prof[q + 1];
       if (z >= z0 && z <= z1) { w = w0 + (w1 - w0) * (z1 > z0 ? (z - z0) / (z1 - z0) : 0); break; }
     }
     const h = w - c.shrink;
-    return g(h - inset, h - inset, h - C);
+    return g(h - inX, h - inY, h - C);
   };
   let footV = 0, footLat = 0, botA = 0;
-  for (const [inset, count] of sizes) {
+  for (const [inX, inY, count] of sizes.values()) {
     for (let q = 0; q + 1 < SPEC.prof.length; q++) {
       const z0 = SPEC.prof[q][0], z1 = SPEC.prof[q + 1][0];
-      footV += count * simpsonOf(footAt(inset, areaRR), z0, z1);
-      footLat += count * simpsonOf(footAt(inset, perimRR), z0, z1);
+      footV += count * simpsonOf(footAt(inX, inY, areaRR), z0, z1);
+      footLat += count * simpsonOf(footAt(inX, inY, perimRR), z0, z1);
     }
-    botA += count * footAt(inset, areaRR)(0);
+    botA += count * footAt(inX, inY, areaRR)(0);
   }
   const plan = holePlan(c), sites = plan ? holeSites(c).length : 0;
   const hole = plan ? holeVoid(plan) : { vol: 0, sides: 0, roof: 0, mouth: 0 };
@@ -4717,7 +4784,7 @@ if (typeof module !== 'undefined') {
   module.exports = { buildBin, binVolume, lightWhy, lightCup, LIGHT, scoopBuilt, dividerPart, dividerPlates, plateLayout, railedMost, railedLimit, dividersBuilt, dividersCounted, countedAs, binDividers, dividersWhy, lipNotched, lidPart, lidSideBits, lidSidesFrom, roundRect, outlineAt, wallSplits, RAMP_RUN, SPEC, BIN_DEFAULTS, LIP_TABLE: LIP,
     lipHeight, binHeights, unitsForInside, unitsForTop, REQUIRED_CORE,
     FOOT_HOLES, SCREW_FLOOR, holeSites, holePlan, builtFloorT, feetBits, feetFrom,
-    isHalfSize, binFeet, feetHolesOff,
+    isHalfSize, isEdgeSized, binFeet, feetHolesOff,
     maskOf, maskCheck, isFullRect, cellKey, maskBits, bitsToCells,
     packBin, unpackBin, packLayers, unpackLayers, LINK_MAX, shelfNote, floorPlan, NOTE_CLEAR,
     INSERTS, INSERT_SPEC, HOLES_MAX, insertPlan, FINGER, FINGER_SIDES, fingerSlotPlan, fingerWall };

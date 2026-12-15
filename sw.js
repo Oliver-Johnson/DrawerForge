@@ -52,7 +52,7 @@
    load from this site, and the app's icons and manifest, as paths from the root. VERSION
    is a hash of all of those files, names and bytes, and of this script as it is served,
    FILES filled in and everything else but VERSION itself. */
-const VERSION = "05fd6e2a36de";
+const VERSION = "998c60d69153";
 const FILES = [
   "./",
   "bins/",

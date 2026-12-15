@@ -206,6 +206,68 @@ const e = quarterReport();
 console.log(`  quarter foot       corner ${e.worstC.toFixed(3)}  flat ${e.worstF.toFixed(3)}` +
             `  (whole foot ${a.worstC.toFixed(3)} and ${a.worstF.toFixed(3)})`);
 
+/* ---- an edge bin's foot in an edge socket ----------------------------------
+ * A baseplate can fill its leftover with edge cells, each as wide as what is left over and
+ * no narrower than half a cell (edgeStrips in core.js; issue #16). Its socket is the spec
+ * socket on a rounded rectangle, the same distance in from each side as a whole socket's
+ * at every level, with the same corner radius law — so at width e it is the whole socket
+ * with its straight sides along x shortened by 42 − e. The bin made for it stands on an
+ * edge foot: the spec foot shortened the same way, keeping the spec's radius at every
+ * level. Derived here from the spec and the socket law above, as the whole foot is, never
+ * from src/: rectRing is the rounded rectangle written out again.
+ *
+ * Every side of an edge foot faces a wall, so every point is measured, at a spread of
+ * widths from the narrowest edge cell to a hair under a whole one, and the foot must fit
+ * each socket with a whole foot's clearance and no point outside. An edge cell is also
+ * an edge row and the corner cell both ways: the same sum turned, and on both axes. */
+function rectRing(hx, hy, r, n) {
+  r = Math.max(0.3, Math.min(r, Math.min(hx, hy) - 0.01));
+  const pts = [];
+  for (const [ox, oy, a0] of [[hx - r, hy - r, 0], [-hx + r, hy - r, 90],
+                              [-hx + r, -hy + r, 180], [hx - r, -hy + r, 270]])
+    for (let k = 0; k < n; k++) {
+      const a = (a0 + 90 * k / n) * Math.PI / 180;
+      pts.push([ox + r * Math.cos(a), oy + r * Math.sin(a)]);
+    }
+  return pts;
+}
+const EDGE_WIDTHS = [21, 22, 24, 27, 30, 33, 36, 39, 41, 41.99];
+function edgeReport() {
+  console.log('\nF. an edge bin\'s foot in an edge socket of its own width (column, row, corner)');
+  console.log('   width   flat gap  corner gap  points outside');
+  let worstF = Infinity, worstC = Infinity, out = 0;
+  for (const e of EDGE_WIDTHS) {
+    const short = (PITCH - e) / 2;                     // how much shorter each side, per axis
+    let flatE = Infinity, cornerE = Infinity, outE = 0;
+    for (const [ix, iy] of [[short, 0], [0, short], [short, short]]) {
+      for (const z of ZS_TEST) {
+        const s = socketAt(z, 4.0, false), b = binAt(z);
+        // the socket's own radius at z is held by its shorter side, as the plate's ring is
+        const sock = rectRing(s.half - ix, s.half - iy, rTopLaw(z), 6);
+        const foot = rectRing(b.half - ix, b.half - iy, b.r, 256);
+        for (const p of foot) {
+          if (!inside(p, sock)) outE++;
+          const d = minDist(p, sock);
+          const cx = BIN_CENTRE - ix, cy = BIN_CENTRE - iy;   // where its corner arcs start
+          if (Math.abs(p[0]) > cx && Math.abs(p[1]) > cy) cornerE = Math.min(cornerE, d);
+          else flatE = Math.min(flatE, d);
+        }
+      }
+    }
+    worstF = Math.min(worstF, flatE); worstC = Math.min(worstC, cornerE); out += outE;
+    console.log(`  ${String(e).padStart(6)}  ${flatE.toFixed(3).padStart(8)}  ` +
+                `${cornerE.toFixed(3).padStart(10)}  ${String(outE).padStart(14)}`);
+  }
+  console.log(`  worst:  flat ${worstF.toFixed(3)} mm   corner ${worstC.toFixed(3)} mm   ` +
+              `points outside the socket ${out}`);
+  return { worstF, worstC, out };
+}
+// the socket's corner radius at z before any clamp: socketAt's law, rTop - (d - cutoff)
+function rTopLaw(z) { return 4.0 - (dAt(z) - TOP_CUTOFF); }
+const f = edgeReport();
+console.log(`  edge foot          corner ${f.worstC.toFixed(3)}  flat ${f.worstF.toFixed(3)}` +
+            `  (whole foot ${a.worstC.toFixed(3)} and ${a.worstF.toFixed(3)})`);
+
 /* CI guard. Deliberately loose: the corner clearance being tighter than the flats is a
    known, documented deviation (docs/socket-clearance.md) and applying the fix should not
    fail the build. What must never happen is clearance going to zero — that is a socket a
@@ -222,4 +284,10 @@ if (!(e.worstC > 0.02) || !(e.worstF > 0.05) || e.out ||
                 `(corner ${e.worstC.toFixed(3)}, flat ${e.worstF.toFixed(3)} mm, ${e.out} points outside)`);
   process.exit(1);
 }
-console.log('\nspec bin fits the shipped socket, and so does a half-size bin\'s quarter foot');
+if (!(f.worstC > 0.02) || !(f.worstF > 0.05) || f.out ||
+    f.worstC < a.worstC - 1e-3 || f.worstF < a.worstF - 1e-3) {
+  console.error(`\n  FAIL: an edge foot no longer fits its edge socket as a whole foot fits a whole one ` +
+                `(corner ${f.worstC.toFixed(3)}, flat ${f.worstF.toFixed(3)} mm, ${f.out} points outside)`);
+  process.exit(1);
+}
+console.log('\nspec bin fits the shipped socket, and so do a half-size bin\'s quarter foot and an edge bin\'s edge foot');
