@@ -234,13 +234,13 @@ const PARTS = [
   { name: 'bin 1x1x4 AA holes, 8 segments (fans)', make: bin({ u: 1, v: 1, hUnits: 4, insert: 1, arcSegs: 8, holes: 4 }), one: true },
   // the light base (feat-21): every foot a hollow cup open into the cavity, not an open shell
   { name: 'bin 1x1x3 light base', make: bin({ u: 1, v: 1, hUnits: 3, lightBase: true }), one: true },
-  /* The union leaves tiny folded slivers (about 1.5e-4 mm², back to back with their
-     neighbours) on the cups' shared underside, so stepMerged keeps that plane's triangles
-     as they are: still one closed solid of the right volume, but not merged (issue #130).
-     Held to the numbers measured on 15 Dec 2026, so it can't get worse unseen and a fix
-     shows as lower counts. */
-  { name: 'bin 2x2x3 light base', make: bin({ u: 2, v: 2, hUnits: 3, lightBase: true }), one: true, ray: 0.1,
-    lim: { faces: 4940, coplanar: 4663, folds: 14 } },
+  /* Folded slivers (issue #130): the union leaves triangles of about 1e-4 mm² back to back
+     with their neighbours on one plane, caps over spots the cups' shared underside covers
+     twice here, and triangles the weld turned over on the edge plate's top and bottom.
+     stepMerged takes them into their plane's face, so each plane is one face, nothing folds,
+     and the volume is unchanged (4,940 faces here and 4,371 on the plate before). */
+  { name: 'bin 2x2x3 light base', make: bin({ u: 2, v: 2, hUnits: 3, lightBase: true }), one: true, ray: 0.1 },
+  { name: 'plate edge cells 21/41, r 4.88', make: plate({ drawerW: 105, drawerD: 125.9, marginMode: 'edge', outerRadius: 4.88 }), one: true, ray: 0.1 },
   // the union can give up (a gap): then one solid per shell, every one closed, never an open shell
   { name: 'bin 2x1x3 light base', make: bin({ u: 2, v: 1, hUnits: 3, lightBase: true }), anyShells: true },
   { name: 'plate bosses that abut', make: plate(Object.assign({ drawerW: 84, drawerD: 84, magnets: true, baseMode: 'bosses' }, ONE)), one: true },
