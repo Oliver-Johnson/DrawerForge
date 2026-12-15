@@ -6330,12 +6330,20 @@ function stepBox(P, faces, shell) {
    Faces join a face across an edge when they lie on its first face's plane. A merged face
    whose boundary would pass through one point twice gives up the faces at that point; one
    that does not come out as one outer loop with holes falls back to its faces as they were.
-   Null if a face of the mesh is itself not a simple loop. */
+   Null if a face of the mesh is itself not a simple loop.
+
+   A face on the plane facing the other way joins too. The union can leave a sliver folded
+   back onto its plane (issue #130): a triangle of about 1e-4 mm2 lying back to back with
+   its neighbours, either turned over by the weld in healCsgSeams or a cap stepCaps put over
+   a spot the plane's faces cover twice. Such a face takes away the area it lies on, so the
+   group's boundary, every edge not shared within it, is the boundary of what the plane
+   covers once, and the folds are gone from the file. The group is wound the way most of its
+   area faces. On a plane with no fold nothing changes. */
 function stepMerged(P, faces, shell) {
   const group = new Map(), out = [];
   const flat = (seed, fi) => {
-    const f = faces[fi], s = faces[seed];
-    return V.dot(f.n, s.n) > 1 - 1e-9 && f.loop.every((i) => Math.abs(V.dot(s.n, P[i]) - s.w) <= STEP_FLAT);
+    const f = faces[fi], s = faces[seed], d = V.dot(f.n, s.n);
+    return (d > 1 - 1e-9 || d < -1 + 1e-9) && f.loop.every((i) => Math.abs(V.dot(s.n, P[i]) - s.w) <= STEP_FLAT);
   };
   for (const fi of shell) {
     if (group.has(fi)) continue;
@@ -6343,10 +6351,17 @@ function stepMerged(P, faces, shell) {
     for (let q = 0; q < g.length; q++)
       for (const nb of faces[g[q]].nb)
         if (!group.has(nb) && flat(fi, nb)) { group.set(nb, fi); g.push(nb); }
+    // which way the group faces: its seed's, unless folded faces hold more of its area
+    let up = faces[fi].n;
+    if (g.some((f) => V.dot(faces[f].n, up) < 0)) {
+      let a = 0;
+      for (const f of g) a += Math.sign(V.dot(faces[f].n, up)) * (stepPlane(P, faces[f].loop) || { area: 0 }).area;
+      if (a < 0) up = V.scale(up, -1);
+    }
     let todo = [g];
     while (todo.length) {
       const grp = todo.pop();
-      const r = stepLoops(P, faces, grp);
+      const r = stepLoops(P, faces, grp, up);
       if (r.face) { out.push(r.face); continue; }
       if (grp.length === 1) return null;
       if (r.pinch === null) { for (const f of grp) todo.push([f]); continue; }
@@ -6367,8 +6382,9 @@ function stepMerged(P, faces, shell) {
   }
   return out;
 }
-// the boundary of a group of faces on one plane: { face } or { pinch: point id | null }
-function stepLoops(P, faces, grp) {
+/* the boundary of a group of faces on one plane, wound about the normal of its first face
+   that faces `up`: { face } or { pinch: point id | null } */
+function stepLoops(P, faces, grp, up) {
   const inG = new Set(grp), next = new Map();
   for (const fi of grp) {
     const L = faces[fi].loop, n = L.length;
@@ -6379,7 +6395,8 @@ function stepLoops(P, faces, grp) {
       next.set(a, L[(k + 1) % n]);
     }
   }
-  const n = faces[grp[0]].n, bounds = [];
+  const f0 = grp.find((fi) => V.dot(faces[fi].n, up) > 0);
+  const n = faces[f0 === undefined ? grp[0] : f0].n, bounds = [];
   let outer = -1;
   for (const start of next.keys()) {      // a walked point is deleted, so is not visited
     const loop = [];
@@ -6563,7 +6580,9 @@ function stepUnion(base, shells) {
    feet meet the body. Each gap is closed with a face of its own, on the plane its edges
    lie in, if it is a simple loop smaller than 0.01 mm2. False for anything else: an open
    edge with no loop to close, a loop off its plane or larger than that, which leaves the
-   union unused. */
+   union unused. Where the plane's faces cover a spot twice rather than leave it bare, the
+   loop runs the other way and its cap faces away from the plane, folded back onto it:
+   stepMerged takes such a cap into the plane's face (issue #130). */
 function stepCaps(P, faces) {
   const half = new Map();
   for (const f of faces) {
