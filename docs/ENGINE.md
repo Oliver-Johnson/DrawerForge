@@ -1654,8 +1654,9 @@ currently installed):
   already has or runs between two corners in one thousandth; and no triangle lies back
   to back with the one across its edge. A line goes, and a face is split, only where what
   comes of it is sound; anything else stays as it was. An edge stays an edge and a
-  diagonal is new, so nothing here can open a hole or use an edge four times, and nothing
-  cuts the piece after it.
+  diagonal is new, and a polygon whose corners went into another (a line, a sliver, or a
+  polygon or a pinched face's loop carried on, below) is not written itself, so nothing
+  here can open a hole or use an edge four times, and nothing cuts the piece after it.
 
   A sliver float32 turns over is taken only where it folds the file: as written, one of
   its triangles lies back to back with the one across an edge of it. Elsewhere float32
@@ -1718,8 +1719,17 @@ currently installed):
   1.9 s of 16 s on that roof at 576 cells. Asking float32 of every polygon (#117) is in
   that scan: measured against main on a loaded machine, the 576-cell piece took 130 to
   136 ms in it here and 105 to 134 there, of builds of about 10 s. Where something is
-  carried on it costs more: the dovetail under a 4.112 mm head, 85 to 103 ms against 41
-  to 44, of about 400.
+  carried on it costs more, and most where a big plate carries on every few cells. A
+  polygon carried on has the polygons round it tabled from an index of every corner by
+  cell, made the first time one is; tabled by a pass over the piece each time, as a round
+  of lines is, the cost grew with the square of the cells: #117's roof at 576 cells (24 ×
+  24 at 42 mm, the head 3.267 deep; 2.2 million triangles, 58 polygons carried on) took
+  31.7 s in it, of a build of 49.6. With the index, measured against main on a quiet
+  machine, that roof takes 2.3 to 2.4 s in it against 1.8, of builds of 18.6 to 18.8 s
+  against 17.4 (the index is 0.6 to 1.1 s of it); the same roof at 9 × 9 cells 325 to
+  417 ms against 257 to 293, of 2.4 to 2.7 s; and the dovetail under a 4.112 mm head on
+  a 336 × 336 mm drawer, 4 pieces of about 50,000 triangles, 115 to 190 ms a piece
+  against 36 to 66, of about half a second.
 
   Swept against #115's head (cbea59b), every piece built on both in one process and
   compared to the bit, and counted in the mesh, in the STL read back, and in the 3MF as
@@ -1751,4 +1761,11 @@ currently installed):
   exactly those 238 change; triangles with no area 91 to 5. The 410 keep every byte.
   Nothing throws, no design that read back clean changes a byte, and no piece is worse in
   any count, in the mesh, the STL or the 3MF. The audit holds all three designs above
-  (the roof, and the dovetail under a 4.108 and a 4.112 mm head) to no fold.
+  (the roof, and the dovetail under a 4.108 and a 4.112 mm head) to no fold. And it asks
+  `layFinished` itself, on polygons taken out of three pieces as they came to it
+  (test/lay-finished.json), what no design shows: that a pinched face's loop carried on
+  is not written as well (the roof's sliver, pinched on purpose: written, it opened 3
+  edges); that a sliver float32 turns over that folds nothing leaves the piece the very
+  array it was (a wall bowtie at 36.37 mm from the sweep; without that gate 97 designs
+  that read back clean changed bytes); and that a line that folds nothing starts no
+  carry (the dovetail under a 4.112 mm head).

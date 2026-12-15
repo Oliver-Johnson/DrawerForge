@@ -5436,7 +5436,7 @@ function unfoldFinished(polys) {
  *   4.112 mm head), two lines and a sliver lie along one straight run, across a sliver 2
  *   microns high and 23 mm long, whose far corner every short triangle on the run would
  *   reach to and float32 turns over; it goes, with all their corners, into the triangle
- *   beside it in its plane, and A1 and A2 (6 folds) read back clean.
+ *   beside it in its plane, and A1 and A2 (10 folds and 3) read back clean.
  *
  * So each polygon of those kinds is laid out again, and every polygon its line goes into,
  * from the first of these that is sound: each of its corners in turn, then ears cut in its
@@ -5450,9 +5450,11 @@ function unfoldFinished(polys) {
  * soundly; otherwise each stays as it was, and so does every other polygon, to the byte:
  * a piece with none of these kinds (or only slivers float32 turns over that fold nothing)
  * is handed back as it came. An edge stays an edge and a
- * diagonal is new, used by its own polygon's two triangles only, so nothing here can open
- * a hole or use an edge four times. Positions are keyed to a thousandth, as checkManifold
- * and the orientation test key them. Nothing cuts the piece after this. */
+ * diagonal is new, used by its own polygon's two triangles only, and a polygon whose
+ * corners have gone into another (a line, a sliver, a loop or polygon carried on) is not
+ * written itself, so nothing here can open a hole or use an edge four times. Positions
+ * are keyed to a thousandth, as checkManifold and the orientation test key them. Nothing
+ * cuts the piece after this. */
 function layFinished(polys) {
   const f32 = (v) => [Math.fround(v[0]), Math.fround(v[1]), Math.fround(v[2])];
   /* These three are asked of every polygon of the piece, so in plain arithmetic: on the
@@ -5519,7 +5521,10 @@ function layFinished(polys) {
      (keyed to a thousandth, a shared edge's ends are within a thousandth of its corners),
      so the edges are tabled for those alone: a pass over every corner of the piece, asking
      whether it lies in a half-millimetre cell that the polygons in question reach. Once
-     for all of them, and once for each round of lines below. */
+     for all of them, and once for each round of lines below. A polygon carried on (below)
+     is tabled round from an index of every corner by cell instead, made the first time
+     one is: a pass over the piece for each would cost the square of its cells on a big
+     plate that carries on every few cells. */
   const recs = new Array(polys.length);
   const rec = (i) => recs[i] || (recs[i] = { verts: polys[i].verts, plane: polys[i].plane, tris: null });
   const box = (vs, m) => {
@@ -5552,7 +5557,8 @@ function layFinished(polys) {
       }
   };
   const CELL = 0.5, hash = (x, y, z) => ((x * 73856093) ^ (y * 19349663) ^ (z * 83492791)) | 0;
-  const cover = (list) => {
+  let cells = null;   // cell -> the polygons with a corner in it, made the first time a polygon is carried on
+  const cover = (list, deep) => {
     if (!list.length) return;
     const hot = new Set();
     for (const vs of list) {
@@ -5560,6 +5566,24 @@ function layFinished(polys) {
       for (let x = b[0]; x <= b[3]; x++)
         for (let y = b[1]; y <= b[4]; y++)
           for (let z = b[2]; z <= b[5]; z++) hot.add(hash(x, y, z));
+    }
+    if (deep) {   // the same polygons as the pass below, in the same order, from the index
+      if (!cells) {
+        cells = new Map();
+        polys.forEach((p, i) => {
+          for (const v of p.verts) {
+            const h = hash(Math.floor(v[0] / CELL), Math.floor(v[1] / CELL), Math.floor(v[2] / CELL)), l = cells.get(h);
+            if (!l) cells.set(h, [i]); else if (l[l.length - 1] !== i) l.push(i);
+          }
+        });
+      }
+      const want = new Set();
+      for (const h of hot) {
+        const l = cells.get(h);
+        if (l) for (const i of l) if (!(recs[i] && recs[i].tris)) want.add(i);
+      }
+      for (const i of [...want].sort((x, y) => x - y)) { const r = rec(i); r.tris = fan(r.verts); put(r); }
+      return;
     }
     polys.forEach((p, i) => {
       if (recs[i] && recs[i].tris) return;
@@ -5728,7 +5752,9 @@ function layFinished(polys) {
     if (o.gone || isLine(o.verts) || pinched(o.verts)) return null;
     return { s, e, run, o, turned: on[0].from === key(vs[e]) };
   };
-  // a line as float32 sees it: every corner within 2^-20 of the largest coordinate of the line through the farthest two
+  /* a line as float32 sees it: every corner within 2^-20 of the largest coordinate of the line through the farthest
+     two (8 to 16 float32 steps along the largest axis, more along an axis whose coordinates are smaller: about 72 nm
+     at 75 mm, 1 micron on a 1,008 mm plate; sound() still holds whatever comes of it) */
   const thin = (vs) => {
     let p = 0, q = 1, far = -1, big = 0;
     for (let a = 0; a < vs.length; a++) {
@@ -5743,7 +5769,7 @@ function layFinished(polys) {
   };
   // put the corners in between of record r (corners vs) into the polygon across its straight side
   const into = (r, vs, depth) => {
-    if (depth) cover([vs]);
+    if (depth) cover([vs], true);
     const a = across(r, vs);
     if (!a) return false;
     const { s, e, run, o, turned: rev } = a, ov = o.verts, m = ov.length, ks = key(vs[s]), ke = key(vs[e]);
@@ -5764,7 +5790,7 @@ function layFinished(polys) {
     if (mid.some((v) => okeys.has(key(v)))) return false;
     const nv = ov.slice(0, j + 1).concat(mid, ov.slice(j + 1)), bad = depth || folds(r);
     drop(r);
-    if (depth) cover([ov]);
+    if (depth) cover([ov], true);
     if (relay(o, nv) || (bad && depth < 3 && into(o, nv, depth + 1))) { r.gone = true; return true; }
     put(r);
     return false;
@@ -5789,7 +5815,7 @@ function layFinished(polys) {
   polys.forEach((p, i) => {
     const r = recs[i];
     if (!r) out.push(p);
-    else if (r.loops) for (const q of r.loops) emit(q);
+    else if (r.loops) { for (const q of r.loops) if (!q.gone) emit(q); }   // a loop carried on is in the polygon it went into
     else if (r.gone) return;
     else if (r.laid) emit(r);
     else out.push(p);
@@ -6325,7 +6351,7 @@ const DEFAULTS = {
 };
 
 if (typeof module !== 'undefined') {
-  module.exports = { computeLayout, gridCells, halfStrips, pieceConnectors, keysMeet, jointsThatFit, buildPiece, buildTestTile, buildFitSample, jointKind, keyOutline, buildKey, puzzleShape, keyHalf, hclipPrm, snapTopClip, snapTopParts, snapTopPrm, keySiteOps, topPocketCup, snapTopPocket, build3mfXML, packPlates, optimizeForPlates, transformPolys, stlBinary, checkManifold, openEdges, DEFAULTS, csgSubtract, csgUnion, extrudePoly, socketCutter, polysToTriangles,
+  module.exports = { computeLayout, gridCells, halfStrips, pieceConnectors, keysMeet, jointsThatFit, buildPiece, buildTestTile, buildFitSample, jointKind, keyOutline, buildKey, puzzleShape, keyHalf, hclipPrm, snapTopClip, snapTopParts, snapTopPrm, keySiteOps, topPocketCup, snapTopPocket, build3mfXML, packPlates, optimizeForPlates, transformPolys, stlBinary, checkManifold, openEdges, DEFAULTS, csgSubtract, csgUnion, extrudePoly, socketCutter, polysToTriangles, layFinished,
     platePad, cornerBosses, mountLimits, MOUNT_BORE, pieceColumn, compositions, PLATE_RANGES, PLATE_MAX_CELLS, PLATE_MAX_PIECES, MOUNT_SKIN,
     connClrCeiling, fitClearances, PRINT_LAYER,
     // shared mesh primitives — also used by the bins tool
